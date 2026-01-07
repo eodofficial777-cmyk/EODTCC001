@@ -32,7 +32,9 @@ export async function getUserTasks(userId: string) {
     
     return { tasks };
   } catch (error: any) {
-    console.error(`Error fetching tasks for user ${userId} with Admin SDK:`, error);
+    console.error(`Error fetching tasks for user ${userId} with Admin SDK:`, error.message);
+    // Log the full error to see the index creation link
+    console.error("Full error object:", error);
     return { error: `無法獲取使用者任務列表：${error.message}` };
   }
 }
