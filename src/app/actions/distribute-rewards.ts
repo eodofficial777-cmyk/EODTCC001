@@ -1,50 +1,9 @@
 
 'use server';
 
-import {
-  getFirestore,
-  writeBatch,
-  collection,
-  getDocs,
-  query,
-  where,
-  serverTimestamp,
-  increment,
-  arrayUnion,
-  doc,
-  runTransaction,
-  getDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { firebaseConfig } from '@/firebase/config';
-import type { User, Item, Title, CombatLog, CombatEncounter } from '@/lib/types';
-
-
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
-const auth = getAuth(app);
-
-async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed during reward distribution:', error);
-      throw new Error('管理員登入失敗，無法發放獎勵。');
-    }
-  }
-}
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import type { User, Item, Title, CombatEncounter } from '@/lib/types';
+import { FieldValue } from 'firebase-admin/firestore';
 
 export interface RewardPayload {
   honorPoints?: number;
@@ -116,49 +75,40 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     processedUsers?: { id: string; roleName: string }[]
 }> {
   try {
-    await ensureAdminAuth();
     const { targetUserIds, filters, rewards } = payload;
-    let finalUsersDataForPreview: { id: string; roleName: string }[] = [];
+    const db = getAdminDb();
+    let finalUsersData: { id: string; roleName: string }[] = [];
 
-    // --- Preview Logic ---
-    if (rewards.logMessage === 'Preview') {
-        let userPool: User[] = [];
+    // --- Data Fetching Logic ---
+    if (targetUserIds && targetUserIds.length > 0) {
+        const userDocs = await Promise.all(targetUserIds.map(id => db.collection('users').doc(id).get()));
+        finalUsersData = userDocs
+            .filter(snap => snap.exists)
+            .map(snap => ({ id: snap.id, roleName: snap.data()!.roleName }));
 
-        if (targetUserIds && targetUserIds.length > 0) {
-            const userDocs = await Promise.all(targetUserIds.map(id => getDoc(doc(db, 'users', id))));
-            userPool = userDocs
-                .filter(snap => snap.exists())
-                .map(snap => ({ ...snap.data(), id: snap.id } as User));
-        } else if (filters) {
-            const usersQuery = query(collection(db, 'users'), where('approved', '==', true));
-            const usersSnapshot = await getDocs(usersQuery);
-            userPool = usersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User));
-        }
+    } else if (filters) {
+        let usersQuery: FirebaseFirestore.Query = db.collection('users').where('approved', '==', true);
         
-        finalUsersDataForPreview = userPool
-            .filter(user => applyFilters(user, filters || {}))
+        // This is complex filtering, so we fetch and filter in memory.
+        // For very large user bases, this should be optimized.
+        const usersSnapshot = await usersQuery.get();
+        const allUsers = usersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User));
+        finalUsersData = allUsers
+            .filter(user => applyFilters(user, filters))
             .map(user => ({ id: user.id, roleName: user.roleName }));
-
-        return {
-            success: true,
-            processedCount: finalUsersDataForPreview.length,
-            processedUsers: finalUsersDataForPreview,
-        };
     }
     
-    // --- Actual Distribution Logic ---
-    let finalUserIds: string[] = [];
-
-    if (targetUserIds && targetUserIds.length > 0) {
-        finalUserIds = targetUserIds;
-    } else if (filters) {
-        const usersQuery = query(collection(db, 'users'), where('approved', '==', true));
-        const usersSnapshot = await getDocs(usersQuery);
-        finalUserIds = usersSnapshot.docs
-            .map(doc => ({ ...doc.data(), id: doc.id } as User))
-            .filter(user => applyFilters(user, filters || {}))
-            .map(user => user.id);
+    // --- Preview Logic ---
+    if (rewards.logMessage === 'Preview') {
+        return {
+            success: true,
+            processedCount: finalUsersData.length,
+            processedUsers: finalUsersData,
+        };
     }
+
+    // --- Actual Distribution Logic ---
+    const finalUserIds = finalUsersData.map(u => u.id);
        
     if (finalUserIds.length === 0) {
       return { success: true, processedCount: 0, processedUsers: [] };
@@ -166,12 +116,12 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     
     let itemName = '';
     if (rewards.itemId) {
-      const itemSnap = await getDoc(doc(db, 'items', rewards.itemId));
-      if (itemSnap.exists()) itemName = (itemSnap.data() as Item).name;
+      const itemSnap = await db.collection('items').doc(rewards.itemId).get();
+      if (itemSnap.exists) itemName = (itemSnap.data() as Item).name;
     }
     let titleName = '';
     if (rewards.titleId) {
-        const titleSnap = await getDoc(doc(db, 'titles', rewards.titleId));
+        const titleSnap = await db.collection('titles').doc(rewards.titleId).get();
         if (titleSnap.exists()) titleName = (titleSnap.data() as Title).name;
     }
 
@@ -179,47 +129,47 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     
     for (const userId of finalUserIds) {
         try {
-            await runTransaction(db, async (transaction) => {
-                const userRef = doc(db, 'users', userId);
+            await db.runTransaction(async (transaction) => {
+                const userRef = db.collection('users').doc(userId);
                 const userSnap = await transaction.get(userRef);
-                if (!userSnap.exists()) return;
+                if (!userSnap.exists) return;
 
                 const user = userSnap.data() as User;
                 const updates: { [key: string]: any } = {};
                 let changeLog = [];
 
                 if (rewards.honorPoints) {
-                    updates.honorPoints = (user.honorPoints || 0) + rewards.honorPoints;
+                    updates.honorPoints = FieldValue.increment(rewards.honorPoints);
                     changeLog.push(`+${rewards.honorPoints} 榮譽點`);
                 }
                 if (rewards.currency) {
-                    updates.currency = (user.currency || 0) + rewards.currency;
-                    updates.totalCurrencyEarned = (user.totalCurrencyEarned || 0) + rewards.currency;
+                    updates.currency = FieldValue.increment(rewards.currency);
+                    updates.totalCurrencyEarned = FieldValue.increment(rewards.currency);
                     changeLog.push(`+${rewards.currency} 貨幣`);
                 }
 
                 if (rewards.itemId) {
-                    updates.items = [...(user.items || []), rewards.itemId];
+                    updates.items = FieldValue.arrayUnion(rewards.itemId);
                     changeLog.push(`獲得道具「${itemName || rewards.itemId}」`);
                 }
 
                 if (rewards.titleId) {
                     const currentTitles = user.titles || [];
                     if (!currentTitles.includes(rewards.titleId)) {
-                        updates.titles = [...currentTitles, rewards.titleId];
+                         updates.titles = FieldValue.arrayUnion(rewards.titleId);
+                         changeLog.push(`獲得稱號「${titleName || rewards.titleId}」`);
                     }
-                    changeLog.push(`獲得稱號「${titleName || rewards.titleId}」`);
                 }
                 
                 if (Object.keys(updates).length > 0) {
                     transaction.update(userRef, updates);
                 }
                 
-                const activityLogRef = doc(collection(db, `users/${userId}/activityLogs`));
+                const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
                 transaction.set(activityLogRef, {
                     id: activityLogRef.id,
                     userId: userId,
-                    timestamp: serverTimestamp(),
+                    timestamp: FieldValue.serverTimestamp(),
                     description: rewards.logMessage,
                     change: changeLog.join(', ') || '系統發放'
                 });
@@ -232,7 +182,7 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     
     return { success: true, processedCount };
   } catch (error: any) {
-    console.error('Reward distribution failed:', error);
+    console.error('Reward distribution failed with Admin SDK:', error);
     return { success: false, error: error.message || '發放獎勵時發生未知錯誤。' };
   }
 }

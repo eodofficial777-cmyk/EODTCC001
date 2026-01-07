@@ -1,100 +1,63 @@
 
 'use server';
 
-import { getFirestore, doc, updateDoc } from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth as getClientAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import { firebaseConfig } from '@/firebase/config';
-
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
-const clientAuth = getClientAuth(app);
-
-async function ensureAdminAuth() {
-  if (clientAuth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(clientAuth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed during user update:', error);
-      throw new Error('管理員登入失敗，無法更新使用者。');
-    }
-  }
-}
+import { getAuth } from 'firebase-admin/auth';
+import { revalidatePath } from 'next/cache';
 
 interface UserUpdatePayload {
-    approved?: boolean;
-    factionId?: string;
-    raceId?: string;
-    titles?: string[];
-    avatarUrl?: string;
-    characterSheetUrl?: string;
-    isAdmin?: boolean;
-    // Add other fields that can be updated by an admin here
+  approved?: boolean;
+  factionId?: string;
+  raceId?: string;
+  titles?: string[];
+  avatarUrl?: string;
+  characterSheetUrl?: string;
+  isAdmin?: boolean;
 }
 
-export async function updateUser(userId: string, payload: UserUpdatePayload, asAdmin: boolean = false) {
+export async function updateUser(userId: string, payload: UserUpdatePayload, skipRevalidate?: boolean) {
   if (!userId) {
     return { error: '缺少使用者ID' };
   }
 
   try {
-    // If action is administrative, ensure admin auth.
-    // Regular users can update their own data without this check.
-    if (asAdmin) {
-        await ensureAdminAuth();
-    }
-    
-    const userRef = doc(db, 'users', userId);
+    const adminDb = getAdminDb();
     
     const updateData: { [key: string]: any } = {};
-    if (payload.approved !== undefined) {
-      updateData.approved = payload.approved;
-    }
-    if (payload.factionId) {
-      updateData.factionId = payload.factionId;
-    }
-    if (payload.raceId) {
-      updateData.raceId = payload.raceId;
-    }
-    if (payload.titles) {
-        updateData.titles = payload.titles;
-    }
-    if (payload.avatarUrl) {
-      updateData.avatarUrl = payload.avatarUrl;
-    }
-     if (payload.characterSheetUrl) {
-      updateData.characterSheetUrl = payload.characterSheetUrl;
-    }
-    if (payload.isAdmin !== undefined) {
-      updateData.isAdmin = payload.isAdmin;
-      // Also set the custom claim on Firebase Auth for security rules
-      getAdminDb(); // Ensures app is initialized
-      await getAdminAuth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
-    }
-
-
+    
+    if (payload.approved !== undefined) updateData.approved = payload.approved;
+    if (payload.factionId) updateData.factionId = payload.factionId;
+    if (payload.raceId) updateData.raceId = payload.raceId;
+    if (payload.titles) updateData.titles = payload.titles;
+    if (payload.avatarUrl) updateData.avatarUrl = payload.avatarUrl;
+    if (payload.characterSheetUrl) updateData.characterSheetUrl = payload.characterSheetUrl;
+    if (payload.isAdmin !== undefined) updateData.isAdmin = payload.isAdmin;
+    
+    // 如果沒有任何資料要更新，直接返回
     if (Object.keys(updateData).length === 0) {
         return { error: '沒有提供任何更新資料' };
     }
 
-    await updateDoc(userRef, updateData);
+    // 執行更新
+    await adminDb.collection('users').doc(userId).update(updateData);
+    
+    // 如果是設定管理員權限，要同步到 Firebase Auth Custom Claims
+    if (payload.isAdmin !== undefined) {
+      try {
+        await getAuth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
+      } catch (authError) {
+        console.error("⚠️ Failed to set auth custom claims:", authError);
+      }
+    }
+
+    if (!skipRevalidate) {
+        revalidatePath('/dashboard/admin');
+    }
 
     return { success: true };
+    
   } catch (error: any) {
-    console.error(`Failed to update user ${userId}:`, error);
+    console.error(`Failed to update user ${userId} with Admin SDK:`, error);
     return { error: error.message || '更新使用者失敗。' };
   }
 }
-
-    
