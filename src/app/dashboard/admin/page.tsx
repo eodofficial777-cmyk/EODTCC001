@@ -37,7 +37,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FACTIONS, RACES } from '@/lib/game-data';
-import { RefreshCw, Trash2, Edit, Plus, X, Hammer, ArrowRight, WandSparkles, Check, ThumbsUp, ThumbsDown, PackagePlus, Wrench, History, Award, KeyRound, BarChart, Archive, RotateCcw, Bell } from 'lucide-react';
+import { RefreshCw, Trash2, Edit, Plus, X, Hammer, ArrowRight, WandSparkles, Check, ThumbsUp, ThumbsDown, PackagePlus, Wrench, History, Award, KeyRound, BarChart, Archive, RotateCcw, Bell, ShieldCheck } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -204,6 +204,7 @@ function AccountApproval() {
         approved: userToUpdate.approved,
         factionId: userToUpdate.factionId,
         raceId: userToUpdate.raceId,
+        isAdmin: userToUpdate.isAdmin,
       }, true);
 
       if (result.error) {
@@ -271,6 +272,7 @@ function AccountApproval() {
               <TableHead>角色卡</TableHead>
               <TableHead>註冊日期</TableHead>
               <TableHead>狀態</TableHead>
+              <TableHead>管理員</TableHead>
               <TableHead>陣營</TableHead>
               <TableHead>種族</TableHead>
               <TableHead>操作</TableHead>
@@ -280,14 +282,14 @@ function AccountApproval() {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={10}>
                     <Skeleton className="h-10 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : filteredUsers.length === 0 ? (
                 <TableRow>
-                    <TableCell colSpan={9} className="text-center h-24">找不到符合條件的使用者</TableCell>
+                    <TableCell colSpan={10} className="text-center h-24">找不到符合條件的使用者</TableCell>
                 </TableRow>
             ) : (
               filteredUsers.map((user) => (
@@ -328,6 +330,13 @@ function AccountApproval() {
                              {user.approved ? '已啟用' : '未啟用'}
                          </span>
                      </div>
+                  </TableCell>
+                  <TableCell>
+                    <Switch
+                        checked={user.isAdmin}
+                        onCheckedChange={(value) => handleFieldChange(user.id, 'isAdmin', value)}
+                        aria-label="設為管理員"
+                    />
                   </TableCell>
                   <TableCell>
                     <Select
@@ -2932,16 +2941,16 @@ export default function AdminPage() {
   }
 
   const tabs = [
-    { value: 'notifications', label: '系統通知' },
-    { value: 'accounts', label: '帳號審核' },
-    { value: 'tasks', label: '任務中心' },
-    { value: 'store', label: '商店道具' },
-    { value: 'crafting', label: '裝備合成' },
-    { value: 'battle', label: '共鬥管理' },
-    { value: 'skills', label: '技能管理' },
-    { value: 'titles', label: '稱號管理' },
-    { value: 'rewards', label: '獎勵發放' },
-    { value: 'history', label: '歷史紀錄' },
+    { value: 'notifications', label: '系統通知', icon: Bell },
+    { value: 'accounts', label: '帳號審核', icon: ShieldCheck },
+    { value: 'tasks', label: '任務中心', icon: Hammer },
+    { value: 'store', label: '商店道具', icon: PackagePlus },
+    { value: 'crafting', label: '裝備合成', icon: WandSparkles },
+    { value: 'battle', label: '共鬥管理', icon: Swords },
+    { value: 'skills', label: '技能管理', icon: Sparkles },
+    { value: 'titles', label: '稱號管理', icon: Trophy },
+    { value: 'rewards', label: '獎勵發放', icon: Award },
+    { value: 'history', label: '歷史紀錄', icon: History },
   ];
 
   return (
@@ -3004,3 +3013,5 @@ export default function AdminPage() {
     </div>
   );
 }
+
+    

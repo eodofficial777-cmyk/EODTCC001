@@ -1,0 +1,116 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =============================================================
+    // Helper Functions
+    // =============================================================
+
+    // isAdmin() - Checks if the requesting user's custom claim `isAdmin` is true.
+    // This is the most secure and performant way to check for admin privileges in list queries.
+    function isAdmin() {
+      return request.auth.token.isAdmin == true;
+    }
+
+    // isOwner(userId) - Checks if the requesting user is the owner of the document.
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // isSignedIn() - Checks if the user is authenticated.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // =============================================================
+    // Collection Rules
+    // =============================================================
+
+    // --- User Data (/users/{userId}) ---
+    match /users/{userId} {
+      // GET (Read single document): A user can get their own profile, or an admin can get any profile.
+      allow get: if isOwner(userId) || isAdmin();
+      
+      // LIST (Read collection): Only admins can list all users. This rule works for collection queries.
+      allow list: if isAdmin();
+
+      // CREATE (Register): A new user can create their own profile document.
+      allow create: if isOwner(userId);
+
+      // UPDATE: A user can update their own profile, or an admin can update any.
+      allow update: if isOwner(userId) || isAdmin();
+
+      // DELETE: Only admins can delete user profiles.
+      allow delete: if isAdmin();
+      
+      // --- Nested Activity Logs ---
+      match /activityLogs/{logId} {
+        allow read, create: if isOwner(userId) || isAdmin();
+        allow update, delete: if false; // Logs are immutable
+      }
+    }
+    
+    // --- Public Game Data (Read-Only for players, Writable by Admins) ---
+    // This pattern applies to all public data collections.
+    match /factions/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /races/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /items/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /itemTypes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /taskTypes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /craftRecipes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /skills/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /titles/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+
+    // --- Shared Collections ---
+    match /tasks/{taskId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn(); // Any signed-in user can submit a task
+      allow update, delete: if isAdmin(); // Only admins can approve/reject
+    }
+
+    // --- Global Settings ---
+    match /globals/{docId} {
+      allow read: if true; // E.g., for maintenance mode check before login
+      allow write: if isAdmin();
+    }
+    
+    // --- Combat System ---
+    match /combatEncounters/{encounterId} {
+        allow read: if isSignedIn();
+        // Players can join/attack (update), Admins can create/end (write).
+        allow write: if isSignedIn();
+
+        match /combatLogs/{logId} {
+            allow read: if isSignedIn();
+            // Logs should only be written by a trusted backend/server action context.
+            // Assuming admin server actions handle this.
+            allow write: if isAdmin();
+        }
+    }
+    
+    // --- War Season Data ---
+    match /war-seasons/{seasonId} {
+        allow read: if true;
+        allow write: if isAdmin();
+    }
+    
+    match /war-seasons-archive/{archiveId} {
+        allow read: if true;
+        allow write: if isAdmin();
+    }
+    
+    // --- Admin-only Collections ---
+    match /admin-notifications/{notificationId} {
+        allow list, get, write: if isAdmin();
+    }
+
+    // Fallback for roles_admin, though it's deprecated by custom claims
+    match /roles_admin/{userId} {
+        allow read, write: if isAdmin();
+    }
+  }
+}
+
+    

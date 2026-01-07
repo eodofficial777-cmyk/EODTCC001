@@ -6,6 +6,16 @@ import { initializeApp, getApps, App } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { firebaseConfig } from '@/firebase/config';
 
+// Use require for firebase-admin to avoid potential ESM/CJS issues in Next.js Server Actions
+const admin = require('firebase-admin');
+
+// Initialize Admin SDK if not already initialized
+if (!admin.apps.length) {
+  admin.initializeApp({
+    projectId: firebaseConfig.projectId,
+  });
+}
+
 const ADMIN_EMAIL = 'admin@eodtcc.com';
 const ADMIN_PASSWORD = 'password';
 
@@ -37,6 +47,7 @@ interface UserUpdatePayload {
     titles?: string[];
     avatarUrl?: string;
     characterSheetUrl?: string;
+    isAdmin?: boolean;
     // Add other fields that can be updated by an admin here
 }
 
@@ -73,6 +84,11 @@ export async function updateUser(userId: string, payload: UserUpdatePayload, asA
      if (payload.characterSheetUrl) {
       updateData.characterSheetUrl = payload.characterSheetUrl;
     }
+    if (payload.isAdmin !== undefined) {
+      updateData.isAdmin = payload.isAdmin;
+      // Also set the custom claim on Firebase Auth for security rules
+      await admin.auth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
+    }
 
 
     if (Object.keys(updateData).length === 0) {
@@ -87,3 +103,5 @@ export async function updateUser(userId: string, payload: UserUpdatePayload, asA
     return { error: error.message || '更新使用者失敗。' };
   }
 }
+
+    

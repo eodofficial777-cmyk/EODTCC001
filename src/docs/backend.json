@@ -44,6 +44,10 @@
           "type": "boolean",
           "description": "Indicates whether the user's account has been approved by an administrator."
         },
+        "isAdmin": {
+          "type": "boolean",
+          "description": "Indicates whether the user has administrator privileges."
+        },
         "honorPoints": {
           "type": "number",
           "description": "The character's honor points."
@@ -516,3 +520,5 @@
     ]
   }
 }
+
+    
