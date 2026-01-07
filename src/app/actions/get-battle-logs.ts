@@ -1,17 +1,14 @@
 
 'use server';
 
-import { initAdmin } from '@/lib/firebase-admin-config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { CombatLog } from '@/lib/types';
-
-const admin = require('firebase-admin');
 
 export async function getBattleLogs(
   battleId: string
 ): Promise<{ logs?: CombatLog[]; error?: string }> {
   try {
-    initAdmin();
-    const db = admin.firestore();
+    const db = getAdminDb();
 
     if (!battleId) {
       throw new Error('缺少戰場 ID。');

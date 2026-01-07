@@ -1,15 +1,13 @@
 
 'use server';
 
-import { initAdmin } from '@/lib/firebase-admin-config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { ArchivedSeason, Task, User } from '@/lib/types';
-
-const admin = require('firebase-admin');
+import { firestore } from 'firebase-admin';
 
 export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]; error?: string }> {
   try {
-    initAdmin();
-    const db = admin.firestore();
+    const db = getAdminDb();
 
     const archiveQuery = db.collection('war-seasons-archive').orderBy('archivedAt', 'desc');
     const snapshot = await archiveQuery.get();
@@ -82,11 +80,10 @@ export async function getSeasonMvpDetails(playerIds: string[]): Promise<{ player
     }
     
     try {
-        initAdmin();
-        const db = admin.firestore();
+        const db = getAdminDb();
         
         // Firestore 'in' query can take up to 30 items
-        const playerDocs = await db.collection('users').where(admin.firestore.FieldPath.documentId(), 'in', playerIds).get();
+        const playerDocs = await db.collection('users').where(firestore.FieldPath.documentId(), 'in', playerIds).get();
 
         const players: Record<string, string> = {};
         playerDocs.forEach((docSnap: any) => {

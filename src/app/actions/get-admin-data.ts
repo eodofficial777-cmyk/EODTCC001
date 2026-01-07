@@ -1,6 +1,6 @@
 'use server';
 
-import { initAdmin, adminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { User, Task, TaskType, CraftRecipe, Skill, Title, Item, CombatEncounter, Timestamp } from '@/lib/types';
 
 export async function getAdminData(): Promise<{ 
@@ -15,7 +15,7 @@ export async function getAdminData(): Promise<{
     error?: string 
 }> {
   try {
-    initAdmin();
+    const db = getAdminDb();
 
     const [
         usersSnapshot, 
@@ -27,14 +27,14 @@ export async function getAdminData(): Promise<{
         pendingTasksSnapshot, 
         combatEncountersSnapshot
     ] = await Promise.all([
-        adminDb.collection('users').orderBy('registrationDate', 'desc').get(),
-        adminDb.collection('taskTypes').get(),
-        adminDb.collection('items').get(),
-        adminDb.collection('titles').get(),
-        adminDb.collection('craftRecipes').get(),
-        adminDb.collection('skills').get(),
-        adminDb.collection('tasks').where('status', '==', 'pending').orderBy('submissionDate', 'asc').get(),
-        adminDb.collection('combatEncounters').orderBy('startTime', 'desc').get()
+        db.collection('users').orderBy('registrationDate', 'desc').get(),
+        db.collection('taskTypes').get(),
+        db.collection('items').get(),
+        db.collection('titles').get(),
+        db.collection('craftRecipes').get(),
+        db.collection('skills').get(),
+        db.collection('tasks').where('status', '==', 'pending').orderBy('submissionDate', 'asc').get(),
+        db.collection('combatEncounters').orderBy('startTime', 'desc').get()
     ]);
 
     // Process users

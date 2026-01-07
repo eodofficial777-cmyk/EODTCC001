@@ -1,7 +1,7 @@
 
 'use server';
 
-import { initAdmin, adminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { User } from '@/lib/types';
 
 // In-memory cache for roster data
@@ -28,10 +28,8 @@ export async function getRosterData(): Promise<{
   }
   
   try {
-    // 1. 確保 Admin SDK 已啟動
-    initAdmin();
-
-    // 2. 使用 Admin SDK 讀取 (無視安全規則)
+    const adminDb = getAdminDb();
+    
     const usersQuery = adminDb.collection('users')
       .where('approved', '==', true)
       .orderBy('honorPoints', 'desc');

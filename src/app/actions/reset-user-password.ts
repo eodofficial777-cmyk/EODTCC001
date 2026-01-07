@@ -1,17 +1,11 @@
 'use server';
 
-const admin = require('firebase-admin');
-import { firebaseConfig } from '@/firebase/config';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { initializeApp, getApps, App } from 'firebase/app';
+import { getAuth as getClientAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import { firebaseConfig } from '@/firebase/config';
 
-
-// Initialize Admin SDK only if not already initialized
-if (!admin.apps.length) {
-  admin.initializeApp({
-    projectId: firebaseConfig.projectId,
-  });
-}
 
 // Client SDK for admin user authentication, if needed for other admin tasks
 let app: App;
@@ -20,7 +14,7 @@ if (!getApps().length) {
 } else {
   app = getApps()[0];
 }
-const clientAuth = getAuth(app);
+const clientAuth = getClientAuth(app);
 const ADMIN_EMAIL = 'admin@eodtcc.com';
 const ADMIN_PASSWORD = 'password';
 
@@ -59,8 +53,11 @@ export async function resetUserPassword(payload: ResetPasswordPayload): Promise<
     // 1. Ensure the calling context is from an authenticated admin
     await ensureAdminAuth();
 
-    // 2. Use the Admin SDK to update the user's password
-    await admin.auth().updateUser(userId, {
+    // 2. Initialize admin app to get admin auth instance
+    getAdminDb(); // This ensures app is initialized
+    
+    // 3. Use the Admin SDK to update the user's password
+    await getAdminAuth().updateUser(userId, {
       password: newPassword,
     });
 

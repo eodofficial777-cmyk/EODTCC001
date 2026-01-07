@@ -3,18 +3,10 @@
 
 import { getFirestore, doc, updateDoc } from 'firebase/firestore';
 import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { getAuth as getClientAuth, signInWithEmailAndPassword } from 'firebase/auth';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { firebaseConfig } from '@/firebase/config';
-
-// Use require for firebase-admin to avoid potential ESM/CJS issues in Next.js Server Actions
-const admin = require('firebase-admin');
-
-// Initialize Admin SDK if not already initialized
-if (!admin.apps.length) {
-  admin.initializeApp({
-    projectId: firebaseConfig.projectId,
-  });
-}
 
 const ADMIN_EMAIL = 'admin@eodtcc.com';
 const ADMIN_PASSWORD = 'password';
@@ -27,12 +19,12 @@ if (!getApps().length) {
 }
 
 const db = getFirestore(app);
-const auth = getAuth(app);
+const clientAuth = getClientAuth(app);
 
 async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
+  if (clientAuth.currentUser?.email !== ADMIN_EMAIL) {
     try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
+      await signInWithEmailAndPassword(clientAuth, ADMIN_EMAIL, ADMIN_PASSWORD);
     } catch (error) {
       console.error('Admin sign-in failed during user update:', error);
       throw new Error('管理員登入失敗，無法更新使用者。');
@@ -87,7 +79,8 @@ export async function updateUser(userId: string, payload: UserUpdatePayload, asA
     if (payload.isAdmin !== undefined) {
       updateData.isAdmin = payload.isAdmin;
       // Also set the custom claim on Firebase Auth for security rules
-      await admin.auth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
+      getAdminDb(); // Ensures app is initialized
+      await getAdminAuth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
     }
 
 

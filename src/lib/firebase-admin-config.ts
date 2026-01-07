@@ -1,9 +1,8 @@
-
 // src/lib/firebase-admin-config.ts
-import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { initializeApp, getApps, cert, getApp, App } from 'firebase-admin/app';
+import { getFirestore, Firestore } from 'firebase-admin/firestore';
 
-// 確保金鑰格式正確 (處理換行符號的坑)
+// 1. 處理私鑰換行問題 (這段保留，寫得很好)
 const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
   ? process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
   : undefined;
@@ -19,24 +18,37 @@ const serviceAccount = {
   privateKey: privateKey,
 };
 
-export function initAdmin() {
+// 2. 定義全域變數來暫存實體 (Singleton 模式)
+let app: App;
+let firestore: Firestore;
+
+// 3. 這是唯一的出口函式
+export function getAdminDb() {
+  // A. 第一步：確保 App 已初始化
   if (getApps().length === 0) {
-    // 如果還沒初始化，就用憑證 (cert) 初始化
-    if (privateKey && serviceAccount.clientEmail) {
-        try {
-            initializeApp({
-                credential: cert(serviceAccount),
-            });
-            console.log("✅ Firebase Admin SDK Initialized Successfully.");
-        } catch (e: any) {
-            console.error("🔥 Firebase Admin SDK Initialization Error:", e.message);
-        }
+    if (!privateKey || !serviceAccount.clientEmail) {
+      throw new Error("⚠️ Firebase Admin Key is missing! Check .env.local");
+    }
+    
+    try {
+      app = initializeApp({
+        credential: cert(serviceAccount),
+      });
+      console.log("✅ Firebase Admin App Initialized");
+    } catch (error) {
+      console.error("🔥 Admin Init Error:", error);
+      throw error;
     }
   } else {
-    // 已經初始化過就直接回傳
-    return getApp(); 
+    app = getApp(); // 已經初始化過，直接抓回來
   }
-}
 
-// 匯出 Admin 版的 Firestore 實例
-export const adminDb = getFirestore();
+  // B. 第二步：確保 Firestore 實體存在
+  // 這時候因為上面已經保證 app 存在且有憑證，所以 getFirestore 一定會成功
+  if (!firestore) {
+    firestore = getFirestore(app);
+  }
+
+  // C. 回傳這個帶著權限的 DB
+  return firestore;
+}
