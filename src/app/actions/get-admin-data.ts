@@ -1,4 +1,3 @@
-
 'use server';
 
 import { initAdmin, adminDb } from '@/lib/firebase-admin-config';
@@ -17,20 +16,26 @@ export async function getAdminData(): Promise<{
 }> {
   try {
     initAdmin();
-    const db = adminDb;
 
-    // Fetch all required data
-    const usersPromise = db.collection('users').orderBy('registrationDate', 'desc').get();
-    const taskTypesPromise = db.collection('taskTypes').get();
-    const itemsPromise = db.collection('items').get();
-    const titlesPromise = db.collection('titles').get();
-    const craftRecipesPromise = db.collection('craftRecipes').get();
-    const skillsPromise = db.collection('skills').get();
-    const pendingTasksPromise = db.collection('tasks').where('status', '==', 'pending').orderBy('submissionDate', 'asc').get();
-    const combatEncountersPromise = db.collection('combatEncounters').orderBy('startTime', 'desc').get();
-
-
-    const [usersSnapshot, taskTypesSnapshot, itemsSnapshot, titlesSnapshot, craftRecipesSnapshot, skillsSnapshot, pendingTasksSnapshot, combatEncountersSnapshot] = await Promise.all([usersPromise, taskTypesPromise, itemsPromise, titlesPromise, craftRecipesPromise, skillsPromise, pendingTasksPromise, combatEncountersPromise]);
+    const [
+        usersSnapshot, 
+        taskTypesSnapshot, 
+        itemsSnapshot, 
+        titlesSnapshot, 
+        craftRecipesSnapshot, 
+        skillsSnapshot, 
+        pendingTasksSnapshot, 
+        combatEncountersSnapshot
+    ] = await Promise.all([
+        adminDb.collection('users').orderBy('registrationDate', 'desc').get(),
+        adminDb.collection('taskTypes').get(),
+        adminDb.collection('items').get(),
+        adminDb.collection('titles').get(),
+        adminDb.collection('craftRecipes').get(),
+        adminDb.collection('skills').get(),
+        adminDb.collection('tasks').where('status', '==', 'pending').orderBy('submissionDate', 'asc').get(),
+        adminDb.collection('combatEncounters').orderBy('startTime', 'desc').get()
+    ]);
 
     // Process users
     const users = usersSnapshot.docs.map((doc: any) => {
@@ -38,7 +43,7 @@ export async function getAdminData(): Promise<{
       return {
         ...data,
         id: doc.id,
-        registrationDate: data.registrationDate?.toDate().toISOString() || new Date().toISOString(),
+        registrationDate: data.registrationDate?.toDate ? data.registrationDate.toDate().toISOString() : new Date().toISOString(),
       } as User;
     });
 
@@ -78,7 +83,7 @@ export async function getAdminData(): Promise<{
         return {
             ...data,
             id: doc.id,
-            submissionDate: data.submissionDate?.toDate().toISOString() || new Date().toISOString(),
+            submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : new Date().toISOString(),
         } as Task;
     });
     
@@ -88,9 +93,9 @@ export async function getAdminData(): Promise<{
        return {
          ...data,
          id: doc.id,
-         startTime: (data.startTime as Timestamp)?.toDate().toISOString() || null,
-         preparationEndTime: (data.preparationEndTime as Timestamp)?.toDate().toISOString() || null,
-         endTime: (data.endTime as Timestamp)?.toDate().toISOString() || null,
+         startTime: data.startTime?.toDate ? data.startTime.toDate().toISOString() : null,
+         preparationEndTime: data.preparationEndTime?.toDate ? data.preparationEndTime.toDate().toISOString() : null,
+         endTime: data.endTime?.toDate ? data.endTime.toDate().toISOString() : null,
        } as CombatEncounter;
     });
 
