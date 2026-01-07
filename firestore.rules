@@ -1,3 +1,4 @@
+
 rules_version = '2';
 
 service cloud.firestore {
@@ -29,13 +30,16 @@ service cloud.firestore {
 
     // --- User Data ---
     match /users/{userId} {
-      // READ: User can read their own profile. Admin can read any profile.
-      allow read: if isOwner(userId) || isAdmin();
+      // GET: A user can read their own profile, and an admin can read any single profile.
+      allow get: if isOwner(userId) || isAdmin();
+
+      // LIST: Only admins can query and list all users.
+      allow list: if isAdmin();
 
       // CREATE (Register): A new user can create their own profile document.
       allow create: if isOwner(userId);
 
-      // UPDATE: User can update their own profile. Admin can update any profile.
+      // UPDATE: A user can update their own profile. An admin can update any profile.
       allow update: if isOwner(userId) || isAdmin();
 
       // DELETE: No one can delete user profiles for data integrity.
@@ -141,12 +145,6 @@ service cloud.firestore {
     match /war-seasons-archive/{archiveId} {
         allow read: if true; // Publicly readable
         allow write: if isAdmin();
-    }
-
-
-    // Default deny all other paths
-    match /{document=**} {
-      allow read, write: if false;
     }
   }
 }
