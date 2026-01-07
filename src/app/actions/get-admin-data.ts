@@ -1,10 +1,8 @@
 
 'use server';
 
-import { initAdmin } from '@/lib/firebase-admin-config';
+import { initAdmin, adminDb } from '@/lib/firebase-admin-config';
 import type { User, Task, TaskType, CraftRecipe, Skill, Title, Item, CombatEncounter, Timestamp } from '@/lib/types';
-
-const admin = require('firebase-admin');
 
 export async function getAdminData(): Promise<{ 
     users?: User[]; 
@@ -19,7 +17,7 @@ export async function getAdminData(): Promise<{
 }> {
   try {
     initAdmin();
-    const db = admin.firestore();
+    const db = adminDb;
 
     // Fetch all required data
     const usersPromise = db.collection('users').orderBy('registrationDate', 'desc').get();

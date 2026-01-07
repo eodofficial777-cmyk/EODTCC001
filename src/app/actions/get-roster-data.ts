@@ -1,11 +1,8 @@
 
 'use server';
 
-import { initAdmin } from '@/lib/firebase-admin-config';
+import { initAdmin, adminDb } from '@/lib/firebase-admin-config';
 import type { User } from '@/lib/types';
-
-// Using require for firebase-admin to avoid Turbopack issues with CJS/ESM modules in Server Actions.
-const admin = require('firebase-admin');
 
 // In-memory cache for roster data
 let rosterCache: {
@@ -32,7 +29,7 @@ export async function getRosterData(): Promise<{
   
   try {
     initAdmin();
-    const db = admin.firestore();
+    const db = adminDb;
 
     const usersQuery = db.collection('users')
       .where('approved', '==', true)

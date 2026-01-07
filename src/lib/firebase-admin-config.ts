@@ -1,23 +1,42 @@
-// Using require for firebase-admin to avoid Turbopack issues with CJS/ESM modules in Server Actions.
-const admin = require('firebase-admin');
-import { firebaseConfig } from '@/firebase/config';
 
-// Helper to initialize Firebase Admin SDK
-// This should be outside the action function to be initialized only once per server instance.
+// src/lib/firebase-admin-config.ts
+import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+// 確保金鑰格式正確 (處理換行符號的坑)
+const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
+  ? process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
+  : undefined;
+
+if (!process.env.FIREBASE_ADMIN_CLIENT_EMAIL || !privateKey) {
+  // 如果在 Build 階段或沒有金鑰，印出警告 (防止 Vercel Build 失敗)
+  console.warn('⚠️ Firebase Admin SDK missing credentials. Check your .env.local file.');
+}
+
+const serviceAccount = {
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+  privateKey: privateKey,
+};
+
 export function initAdmin() {
-    if (!admin.apps.length) {
-        // In a real production environment, you would use service account credentials from environment variables.
-        // For development or environments where service account files aren't feasible,
-        // using the project ID is a common fallback, relying on Application Default Credentials.
+  if (getApps().length === 0) {
+    // 如果還沒初始化，就用憑證 (cert) 初始化
+    if (privateKey && serviceAccount.clientEmail) {
         try {
-            admin.initializeApp({
-                projectId: firebaseConfig.projectId,
-                databaseURL: firebaseConfig.databaseURL,
+            initializeApp({
+                credential: cert(serviceAccount),
             });
-        } catch (error) {
-            console.error("Firebase Admin initialization error:", error);
-            // This might happen if the environment is not set up correctly.
-            // For example, missing GOOGLE_APPLICATION_CREDENTIALS env var.
+            console.log("✅ Firebase Admin SDK Initialized Successfully.");
+        } catch (e: any) {
+            console.error("🔥 Firebase Admin SDK Initialization Error:", e.message);
         }
     }
+  } else {
+    // 已經初始化過就直接回傳
+    return getApp(); 
+  }
 }
+
+// 匯出 Admin 版的 Firestore 實例
+export const adminDb = getFirestore();
