@@ -1,25 +1,7 @@
+
 'use server';
 
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  orderBy,
-  limit,
-  query,
-  where,
-} from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
-
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
+import { getAdminDb } from '@/lib/firebase-admin-config';
 
 export async function getUserTasks(userId: string) {
   if (!userId) {
@@ -27,14 +9,13 @@ export async function getUserTasks(userId: string) {
   }
 
   try {
-    const tasksSnapshot = await getDocs(
-      query(
-        collection(db, 'tasks'),
-        where('userId', '==', userId),
-        // orderBy('submissionDate', 'desc'), // Temporarily removed to prevent index error
-        limit(20)
-      )
-    );
+    const db = getAdminDb();
+    
+    const tasksSnapshot = await db.collection('tasks')
+        .where('userId', '==', userId)
+        .orderBy('submissionDate', 'desc')
+        .limit(20)
+        .get();
 
     if (tasksSnapshot.empty) {
       return { tasks: [] };
@@ -45,20 +26,13 @@ export async function getUserTasks(userId: string) {
       return {
         ...data,
         id: doc.id,
-        submissionDate: data.submissionDate?.toDate().toISOString() || null,
+        submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
       };
     });
     
-    // Sort manually since we removed orderBy from the query
-    tasks.sort((a, b) => {
-        if (!a.submissionDate || !b.submissionDate) return 0;
-        return new Date(b.submissionDate).getTime() - new Date(a.submissionDate).getTime();
-    });
-
-
     return { tasks };
   } catch (error: any) {
-    console.error(`Error fetching tasks for user ${userId}:`, error);
+    console.error(`Error fetching tasks for user ${userId} with Admin SDK:`, error);
     return { error: `無法獲取使用者任務列表：${error.message}` };
   }
 }
