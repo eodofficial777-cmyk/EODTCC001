@@ -1,26 +1,11 @@
 
 'use server';
 
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  query,
-  where,
-  orderBy,
-} from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
+import { initAdmin } from '@/lib/firebase-admin-config';
 import type { User } from '@/lib/types';
-import { FACTIONS } from '@/lib/game-data';
 
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const db = getFirestore(app);
+// Using require for firebase-admin to avoid Turbopack issues with CJS/ESM modules in Server Actions.
+const admin = require('firebase-admin');
 
 // In-memory cache for roster data
 let rosterCache: {
@@ -46,15 +31,16 @@ export async function getRosterData(): Promise<{
   }
   
   try {
-    const usersQuery = query(
-      collection(db, 'users'),
-      where('approved', '==', true),
-      orderBy('honorPoints', 'desc')
-    );
+    initAdmin();
+    const db = admin.firestore();
 
-    const usersSnapshot = await getDocs(usersQuery);
+    const usersQuery = db.collection('users')
+      .where('approved', '==', true)
+      .orderBy('honorPoints', 'desc');
 
-    const approvedUsers = usersSnapshot.docs.map((doc) => {
+    const usersSnapshot = await usersQuery.get();
+
+    const approvedUsers = usersSnapshot.docs.map((doc: any) => {
       const data = doc.data();
       return {
         ...data,
@@ -68,10 +54,11 @@ export async function getRosterData(): Promise<{
     // Filter out admins in the code instead of in the query
     const allUsers = approvedUsers.filter(user => user.isAdmin !== true);
 
+    const FACTIONS_FOR_ROSTER = ['yelu', 'association', 'wanderer'];
     const rosterByFaction: Record<string, User[]> = {};
-    for (const factionId in FACTIONS) {
-      rosterByFaction[factionId] = [];
-    }
+    FACTIONS_FOR_ROSTER.forEach(id => {
+      rosterByFaction[id] = [];
+    });
 
     allUsers.forEach((user) => {
       if (rosterByFaction[user.factionId]) {
@@ -92,7 +79,7 @@ export async function getRosterData(): Promise<{
 
     return newData;
   } catch (error: any) {
-    console.error('Error fetching roster data:', error);
+    console.error('Error fetching roster data with Admin SDK:', error);
     return { error: `無法獲取名冊資料：${error.message}` };
   }
 }

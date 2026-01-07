@@ -1,82 +1,36 @@
 
 'use server';
 
-import { getFirestore, collection, getDocs, orderBy, query, Timestamp, where, doc, getDoc } from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { firebaseConfig } from '@/firebase/config';
-import type { User, Task } from '@/lib/types';
+import { initAdmin } from '@/lib/firebase-admin-config';
+import type { ArchivedSeason, Task, User } from '@/lib/types';
 
-
-// Define the shape of the archived season data
-export interface ArchivedSeason {
-    id: string;
-    archivedAt: string;
-    startDate: string;
-    yelu: {
-        rawScore: number;
-        weightedScore?: number;
-        activePlayers: string[];
-        mvp?: string; // Add MVP field
-    };
-    association: {
-        rawScore: number;
-        weightedScore?: number;
-        activePlayers: string[];
-        mvp?: string; // Add MVP field
-    };
-}
-
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
-const auth = getAuth(app);
-
-// Helper function to ensure admin is signed in
-async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed:', error);
-      throw new Error('管理員登入失敗，無法獲取歷史資料。');
-    }
-  }
-}
+const admin = require('firebase-admin');
 
 export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]; error?: string }> {
   try {
-    await ensureAdminAuth();
+    initAdmin();
+    const db = admin.firestore();
 
-    const archiveQuery = query(collection(db, 'war-seasons-archive'), orderBy('archivedAt', 'desc'));
-    const snapshot = await getDocs(archiveQuery);
+    const archiveQuery = db.collection('war-seasons-archive').orderBy('archivedAt', 'desc');
+    const snapshot = await archiveQuery.get();
 
     if (snapshot.empty) {
       return { seasons: [] };
     }
 
-    const seasons = await Promise.all(snapshot.docs.map(async (doc) => {
+    const seasons = await Promise.all(snapshot.docs.map(async (doc: any) => {
       const data = doc.data();
-      const seasonStartDate = data.startDate ? (data.startDate as Timestamp).toDate() : new Date(0);
-      const seasonEndDate = (data.archivedAt as Timestamp).toDate();
+      const seasonStartDate = data.startDate ? data.startDate.toDate() : new Date(0);
+      const seasonEndDate = data.archivedAt.toDate();
 
       // Get all tasks within the season's timeframe
-      const tasksQuery = query(
-        collection(db, 'tasks'),
-        where('submissionDate', '>=', seasonStartDate),
-        where('submissionDate', '<=', seasonEndDate),
-        where('status', '==', 'approved')
-      );
-      const tasksSnapshot = await getDocs(tasksQuery);
-      const seasonTasks = tasksSnapshot.docs.map(d => d.data() as Task);
+      const tasksQuery = db.collection('tasks')
+        .where('submissionDate', '>=', seasonStartDate)
+        .where('submissionDate', '<=', seasonEndDate)
+        .where('status', '==', 'approved');
+      
+      const tasksSnapshot = await tasksQuery.get();
+      const seasonTasks = tasksSnapshot.docs.map((d: any) => d.data() as Task);
 
       // Calculate contribution per user
       const contributions: { [userId: string]: { honor: number, factionId: string } } = {};
@@ -117,7 +71,7 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
     return { seasons };
 
   } catch (error: any) {
-    console.error('Error fetching archived seasons:', error);
+    console.error('Error fetching archived seasons with Admin SDK:', error);
     return { error: error.message || '無法獲取過往月度紀錄。' };
   }
 }
@@ -128,12 +82,15 @@ export async function getSeasonMvpDetails(playerIds: string[]): Promise<{ player
     }
     
     try {
-        await ensureAdminAuth();
-        const playerDocs = await Promise.all(playerIds.map(id => getDoc(doc(db, 'users', id))));
+        initAdmin();
+        const db = admin.firestore();
         
+        // Firestore 'in' query can take up to 30 items
+        const playerDocs = await db.collection('users').where(admin.firestore.FieldPath.documentId(), 'in', playerIds).get();
+
         const players: Record<string, string> = {};
-        playerDocs.forEach(docSnap => {
-            if (docSnap.exists()) {
+        playerDocs.forEach((docSnap: any) => {
+            if (docSnap.exists) {
                 const user = docSnap.data() as User;
                 players[docSnap.id] = user.roleName;
             }
@@ -141,9 +98,7 @@ export async function getSeasonMvpDetails(playerIds: string[]): Promise<{ player
         
         return { players };
     } catch (error: any) {
-        console.error('Error fetching MVP details:', error);
+        console.error('Error fetching MVP details with Admin SDK:', error);
         return { players: {}, error: error.message || '無法獲取 MVP 玩家資料。' };
     }
 }
-
-    
