@@ -1,7 +1,7 @@
 
 'use server';
 
-import { getFirestore, collection, getDocs, orderBy, query, where, Timestamp } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, orderBy, query, where, Timestamp, setDoc, doc } from 'firebase/firestore';
 import { initializeApp, getApps, App } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { firebaseConfig } from '@/firebase/config';
@@ -34,7 +34,12 @@ async function ensureAdminAuth() {
           console.log('Admin user not found, creating a new one...');
           try {
              const { createUserWithEmailAndPassword } = await import('firebase/auth');
-             await createUserWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
+             const userCredential = await createUserWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
+             const adminUid = userCredential.user.uid;
+
+             // Grant admin role by creating a document in `roles_admin` collection.
+             await setDoc(doc(db, 'roles_admin', adminUid), { role: 'admin' });
+
              await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
           } catch(creationError) {
              console.error('Failed to create admin user:', creationError);
