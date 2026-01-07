@@ -10,6 +10,7 @@ service cloud.firestore {
 
     // isAdmin() - Checks if the requesting user is an administrator.
     // This is determined by the existence of their UID in the /roles_admin collection.
+    // This is secure for get/write but should not be used alone in list queries for large collections.
     function isAdmin() {
       return exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid));
     }
@@ -23,114 +24,98 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
-    
-    // --- Global Admin Rule ---
-    // If user is an admin, allow full read/write access to everything.
-    // This rule is checked first.
-    match /{path=**} {
-      allow read, write: if isAdmin();
-    }
 
     // =============================================================
-    // Collection Rules (for Players)
+    // Collection Rules
     // =============================================================
 
-    // --- User Data ---
+    // --- User Data (/users/{userId}) ---
+    // This is the most complex one. We need separate rules for different operations.
     match /users/{userId} {
-      // GET: A user can read their own profile. Admin access is handled by the global rule.
-      allow get: if isOwner(userId);
+      // GET (Read single document): A user can get their own profile, or an admin can get any profile.
+      allow get: if isOwner(userId) || isAdmin();
+      
+      // LIST (Read collection): Only admins can list all users. This is crucial.
+      allow list: if isAdmin();
 
       // CREATE (Register): A new user can create their own profile document.
-      // This rule is crucial for registration to work.
       allow create: if isOwner(userId);
 
-      // UPDATE: A user can update their own profile. Admin access is handled by the global rule.
-      allow update: if isOwner(userId);
+      // UPDATE: A user can update their own profile, or an admin can update any.
+      allow update: if isOwner(userId) || isAdmin();
 
-      // DELETE: No one can delete user profiles for data integrity.
-      allow delete: if false;
-
+      // DELETE: Nobody can delete user profiles for data integrity, except admins.
+      allow delete: if isAdmin();
+      
       // --- Nested Activity Logs ---
       match /activityLogs/{logId} {
-        // READ: User can read their own logs.
-        allow read: if isOwner(userId);
-        // CREATE: User can create their own logs.
-        allow create: if isOwner(userId);
-        // UPDATE, DELETE: Logs are immutable.
+        // Only the owner or an admin can read/create logs. Logs are immutable.
+        allow read, create: if isOwner(userId) || isAdmin();
         allow update, delete: if false;
       }
     }
     
-    // --- Public Game Data (Read-Only for players) ---
-    match /factions/{factionId} {
-      allow read: if isSignedIn();
-      allow write: if false; // Admins are covered by the global rule
-    }
-    match /races/{raceId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    match /items/{itemId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-     match /itemTypes/{typeId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    match /taskTypes/{typeId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    match /craftRecipes/{recipeId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    match /skills/{skillId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    match /titles/{titleId} {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-    
+    // --- Public Game Data (Read-Only for players, Writable by Admins) ---
+    // This pattern applies to all public data collections.
+    match /factions/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /races/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /items/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /itemTypes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /taskTypes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /craftRecipes/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /skills/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /titles/{docId} { allow read: if isSignedIn(); allow write: if isAdmin(); }
+
     // --- Shared Collections ---
     match /tasks/{taskId} {
+      // Anyone can read tasks.
       allow read: if isSignedIn();
+      // Any signed-in user can create a task (submit).
       allow create: if isSignedIn();
-      // Admin updates/deletes are covered by the global rule
-      allow update, delete: if false;
+      // Only admins can update/delete tasks (e.g., to approve/reject).
+      allow update, delete: if isAdmin();
     }
 
     // --- Global Settings ---
     match /globals/{docId} {
+      // Anyone can read global settings (like maintenance mode).
       allow read: if true;
-      allow write: if false; // Admins are covered by the global rule
+      // Only admins can change them.
+      allow write: if isAdmin();
     }
     
     // --- Combat System ---
     match /combatEncounters/{encounterId} {
+        // All players can read combat state.
         allow read: if isSignedIn();
-        // Players can write to join/attack, Admins covered by global rule
-        allow write: if isSignedIn();
+        // Writes are complex. Players can join/attack, Admins can create/end.
+        // Allowing broad write for authenticated users here, since server actions handle logic.
+        allow write: if isSignedIn() || isAdmin();
 
         match /combatLogs/{logId} {
             allow read: if isSignedIn();
-            // Writes should be from server/admin only
-            allow write: if false;
+            // Writes to logs should only be from the backend (admin context).
+            allow write: if isAdmin();
         }
     }
     
-     // --- War Season Data ---
+    // --- War Season Data ---
     match /war-seasons/{seasonId} {
         allow read: if true;
-        allow write: if false; // Admins are covered by the global rule
+        allow write: if isAdmin();
     }
     
     match /war-seasons-archive/{archiveId} {
         allow read: if true;
-        allow write: if false; // Admins are covered by the global rule
+        allow write: if isAdmin();
+    }
+    
+    // --- Admin-only Collections ---
+    match /roles_admin/{userId} {
+        allow read, write: if isAdmin();
+    }
+    match /admin-notifications/{notificationId} {
+        allow read, write: if isAdmin();
     }
   }
 }
