@@ -1,0 +1,14 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "battle_buffer": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "battle_state": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    }
+  }
+}
