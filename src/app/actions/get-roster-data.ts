@@ -28,10 +28,11 @@ export async function getRosterData(): Promise<{
   }
   
   try {
+    // 1. 確保 Admin SDK 已啟動
     initAdmin();
-    const db = adminDb;
 
-    const usersQuery = db.collection('users')
+    // 2. 使用 Admin SDK 讀取 (無視安全規則)
+    const usersQuery = adminDb.collection('users')
       .where('approved', '==', true)
       .orderBy('honorPoints', 'desc');
 
