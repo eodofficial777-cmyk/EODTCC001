@@ -140,22 +140,22 @@ export default function StorePage() {
   const userFactionId = userData?.factionId;
 
   const factionItemsQuery = useMemoFirebase(() => {
-    if (!firestore || !userFactionId) return null;
+    if (!firestore || !userFactionId || !user) return null;
     return query(
       collection(firestore, 'items'),
       where('isPublished', '==', true),
       where('factionId', '==', userFactionId)
     );
-  }, [firestore, userFactionId]);
+  }, [firestore, userFactionId, user]);
 
   const commonItemsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
+    if (!firestore || !user) return null;
     return query(
       collection(firestore, 'items'),
       where('isPublished', '==', true),
       where('factionId', '==', 'common')
     );
-  }, [firestore]);
+  }, [firestore, user]);
 
   const { data: factionItems, isLoading: areFactionItemsLoading } = useCollection<Item>(factionItemsQuery);
   const { data: commonItems, isLoading: areCommonItemsLoading } = useCollection<Item>(commonItemsQuery);

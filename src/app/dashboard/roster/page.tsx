@@ -32,7 +32,7 @@ import { FACTIONS, RACES } from '@/lib/game-data';
 import { getRosterData } from '@/app/actions/get-roster-data';
 import type { User, Title } from '@/lib/types';
 import { RefreshCw, Terminal, Crown, Shield, User as UserIcon, WandSparkles, Bird, Users } from 'lucide-react';
-import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
+import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { collection } from 'firebase/firestore';
 
 function CharacterCard({ user, titlesById }: { user: User; titlesById: Map<string, Title> }) {
@@ -119,8 +119,9 @@ export default function RosterPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const firestore = useFirestore();
+  const { user } = useUser();
 
-  const titlesQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'titles') : null), [firestore]);
+  const titlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
   const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(titlesQuery);
 
   const titlesById = useMemo(() => {

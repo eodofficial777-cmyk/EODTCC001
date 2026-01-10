@@ -563,15 +563,15 @@ export default function MissionsPage() {
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
 
   const taskTypesQuery = useMemoFirebase(
-    () => (firestore ? collection(firestore, 'taskTypes') : null),
-    [firestore]
+    () => (firestore && user ? collection(firestore, 'taskTypes') : null),
+    [firestore, user]
   );
   const { data: taskTypes, isLoading: areTaskTypesLoading } = useCollection<TaskType>(taskTypesQuery);
   
-  const allItemsQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'items') : null), [firestore]);
+  const allItemsQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'items') : null), [firestore, user]);
   const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(allItemsQuery);
   
-  const allTitlesQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'titles') : null), [firestore]);
+  const allTitlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
   const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(allTitlesQuery);
 
   const { toast } = useToast();

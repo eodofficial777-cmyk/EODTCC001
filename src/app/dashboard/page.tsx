@@ -368,10 +368,10 @@ export default function DashboardPage() {
   );
   const { data: userData, isLoading: isUserDataLoading, mutate } = useDoc(userDocRef);
 
-  const itemsQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'items') : null), [firestore]);
+  const itemsQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'items') : null), [firestore, user]);
   const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(itemsQuery);
   
-  const titlesQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'titles') : null), [firestore]);
+  const titlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
   const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(titlesQuery);
 
 

@@ -1,4 +1,3 @@
-
 'use client';
 
 import {
@@ -80,7 +79,7 @@ import { Badge } from '@/components/ui/badge';
 import { distributeRewards, FilterCriteria } from '@/app/actions/distribute-rewards';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
-import { useDoc, useFirestore, useMemoFirebase, useCollection } from '@/firebase';
+import { useDoc, useFirestore, useMemoFirebase, useCollection, useUser } from '@/firebase';
 import { doc, collection, query, orderBy, limit, writeBatch, Timestamp } from 'firebase/firestore';
 import { createBattle, startBattle, endBattle, addMonsterToBattle } from '@/app/actions/manage-battle';
 import { getBattleLogs } from '@/app/actions/get-battle-logs';
@@ -215,7 +214,7 @@ function AccountApproval() {
         title: '成功',
         description: `已更新使用者 ${userToUpdate.roleName} 的資料。`,
       });
-    } catch (error: any) {
+    } catch (error: any) => {
       toast({
         variant: 'destructive',
         title: '更新失敗',
@@ -2595,7 +2594,7 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
             if (result.error) throw new Error(result.error);
             toast({ title: '操作成功', description: result.message || `戰役 ${battleId} 的日誌已成功封存與結算。`, duration: 8000 });
         } catch (error: any) {
-            toast({ variant: 'destructive', title: '手動封存失敗', description: error.message });
+            toast({ variant: 'destructive', title: '手動封存失败', description: error.message });
         } finally {
             setIsArchiving(false);
         }
@@ -2628,7 +2627,7 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
                                     <Input type="number" value={monster.hp} onChange={(e) => updateMonsterList(setter, index, 'hp', parseInt(e.target.value))} />
                                 </div>
                                 <div className="space-y-1">
-                                    <Label>ATK (格式: 20+1D10)</Label>
+                                    <Label>ATK (格式: 20+1d10)</Label>
                                     <Input value={monster.atk} onChange={(e) => updateMonsterList(setter, index, 'atk', e.target.value)} />
                                 </div>
                             </div>
@@ -2886,8 +2885,9 @@ export default function AdminPage() {
   const [adminData, setAdminData] = useState<Awaited<ReturnType<typeof getAdminData>>>({});
   const [isLoading, setIsLoading] = useState(true);
   const firestore = useFirestore();
+  const { user } = useUser();
 
-  const notificationsQuery = useMemoFirebase(() => (firestore ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore]);
+  const notificationsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore, user]);
   const { data: notifications, mutate: mutateNotifications } = useCollection<AdminNotification>(notificationsQuery);
 
 
