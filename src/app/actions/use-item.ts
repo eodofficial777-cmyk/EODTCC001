@@ -1,26 +1,9 @@
 
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-  increment,
-  arrayRemove,
-  collection,
-} from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import { FieldValue } from 'firebase-admin/firestore';
 import type { User, Item, AttributeEffect } from '@/lib/types';
-
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const db = getFirestore(app);
 
 interface UseItemPayload {
   userId: string;
@@ -33,18 +16,19 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
     return { success: false, error: '缺少使用者或道具資訊。', message: '' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const itemRef = doc(db, 'items', itemId);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(userId);
+  const itemRef = db.collection('items').doc(itemId);
 
   try {
-    const resultMessage = await runTransaction(db, async (transaction) => {
+    const resultMessage = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const itemDoc = await transaction.get(itemRef);
 
-      if (!userDoc.exists()) {
+      if (!userDoc.exists) {
         throw new Error('找不到您的角色資料。');
       }
-      if (!itemDoc.exists()) {
+      if (!itemDoc.exists) {
         throw new Error('找不到該道具。');
       }
 
@@ -69,14 +53,14 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
       const userUpdate: { [key: string]: any } = {};
       let logChanges: string[] = [];
 
-      if (isStatBoost) {
+      if (isStatBoost && item.effects) {
         item.effects.forEach(effect => {
             if ('attribute' in effect && (effect as AttributeEffect).operator === '+') {
                 const attrEffect = effect as AttributeEffect;
                 const key = `attributes.${attrEffect.attribute}`;
                 const value = Number(attrEffect.value);
                 if (!isNaN(value)) {
-                    userUpdate[key] = increment(value);
+                    userUpdate[key] = FieldValue.increment(value);
                     logChanges.push(`${attrEffect.attribute.toUpperCase()} +${value}`);
                 }
             }
@@ -95,29 +79,29 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
       transaction.update(userRef, userUpdate);
 
       // Create activity log
-      const activityLogRef = doc(collection(db, `users/${userId}/activityLogs`));
+      const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
       const description = `使用了道具「${item.name}」`;
       const change = logChanges.length > 0 ? logChanges.join(', ') : '消耗 1 個';
 
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
         userId: userId,
-        timestamp: serverTimestamp(),
+        timestamp: FieldValue.serverTimestamp(),
         description: description,
         change: change,
       });
 
       // If it's a usable special item, create an admin notification
       if (isUsableSpecial) {
-        const adminNotificationRef = doc(collection(db, 'admin-notifications'));
+        const adminNotificationRef = db.collection('admin-notifications').doc();
         transaction.set(adminNotificationRef, {
             id: adminNotificationRef.id,
             type: 'special_item_used',
-            userId: userId, // Use payload userId for robustness
-            itemId: itemId, // Use payload itemId for robustness and correct spelling
+            userId: userId,
+            itemId: itemId,
             userName: user.roleName || '未知玩家',
             itemName: item.name || '未知道具',
-            timestamp: serverTimestamp(),
+            timestamp: FieldValue.serverTimestamp(),
             read: false
         });
       }
@@ -128,7 +112,7 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
     return { success: true, message: resultMessage };
 
   } catch (error: any) {
-    console.error('Item usage failed:', error);
+    console.error('Item usage failed with Admin SDK:', error);
     return { success: false, error: error.message || '使用道具失敗，請稍後再試。', message: '' };
   }
 }
