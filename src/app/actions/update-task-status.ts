@@ -67,20 +67,25 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       // Update war season score
       if (task.honorPointsAwarded > 0) {
         let factionToContributeTo = 'none';
+        
+        // Determine which faction gets the points
         if (task.userFactionId === 'wanderer') {
-            if (task.factionContribution && task.factionContribution !== 'none') factionToContributeTo = task.factionContribution;
-        } else {
+            // Wanderers contribute to a chosen faction or none
+            if (task.factionContribution && task.factionContribution !== 'none') {
+                factionToContributeTo = task.factionContribution;
+            }
+        } else if (task.userFactionId === 'yelu' || task.userFactionId === 'association') {
+            // Yelu and Association members contribute to their own faction
             factionToContributeTo = task.userFactionId;
         }
 
+        // If a valid faction is to be contributed to, update its score
         if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
             const seasonRef = adminDb.collection('war-seasons').doc('current');
             const seasonUpdate: { [key: string]: any } = { 
-                [`${factionToContributeTo}.rawScore`]: FieldValue.increment(task.honorPointsAwarded) 
+                [`${factionToContributeTo}.rawScore`]: FieldValue.increment(task.honorPointsAwarded),
+                [`${factionToContributeTo}.activePlayers`]: FieldValue.arrayUnion(task.userId)
             };
-            if (task.userFactionId !== 'wanderer' && task.userId) {
-                 seasonUpdate[`${factionToContributeTo}.activePlayers`] = FieldValue.arrayUnion(task.userId);
-            }
             transaction.update(seasonRef, seasonUpdate);
         }
       }

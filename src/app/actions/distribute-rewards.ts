@@ -89,8 +89,6 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     } else if (filters) {
         let usersQuery: FirebaseFirestore.Query = db.collection('users').where('approved', '==', true);
         
-        // This is complex filtering, so we fetch and filter in memory.
-        // For very large user bases, this should be optimized.
         const usersSnapshot = await usersQuery.get();
         const allUsers = usersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User));
         finalUsersData = allUsers
@@ -122,10 +120,11 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     let titleName = '';
     if (rewards.titleId) {
         const titleSnap = await db.collection('titles').doc(rewards.titleId).get();
-        if (titleSnap.exists()) titleName = (titleSnap.data() as Title).name;
+        if (titleSnap.exists) titleName = (titleSnap.data() as Title).name;
     }
 
     let processedCount = 0;
+    const seasonRef = db.collection('war-seasons').doc('current');
     
     for (const userId of finalUserIds) {
         try {
@@ -141,6 +140,15 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
                 if (rewards.honorPoints) {
                     updates.honorPoints = FieldValue.increment(rewards.honorPoints);
                     changeLog.push(`+${rewards.honorPoints} 榮譽點`);
+                    
+                    // Update faction score if user is not a wanderer
+                    if (user.factionId === 'yelu' || user.factionId === 'association') {
+                        const seasonUpdate: { [key: string]: any } = {
+                            [`${user.factionId}.rawScore`]: FieldValue.increment(rewards.honorPoints),
+                            [`${user.factionId}.activePlayers`]: FieldValue.arrayUnion(userId)
+                        };
+                        transaction.update(seasonRef, seasonUpdate);
+                    }
                 }
                 if (rewards.currency) {
                     updates.currency = FieldValue.increment(rewards.currency);
