@@ -168,8 +168,8 @@ export default function ConflictPage() {
                         return (
                           <TableRow key={season.id}>
                             <TableCell>{!isNaN(archivedDate.getTime()) ? archivedDate.toLocaleDateString() : 'N/A'}</TableCell>
-                            <TableCell>{season.yelu?.finalScore.toLocaleString() ?? 0}</TableCell>
-                            <TableCell>{season.association?.finalScore.toLocaleString() ?? 0}</TableCell>
+                            <TableCell>{(season.yelu?.finalScore ?? 0).toLocaleString()}</TableCell>
+                            <TableCell>{(season.association?.finalScore ?? 0).toLocaleString()}</TableCell>
                             <TableCell className="text-center">{getWinnerBadge(season)}</TableCell>
                           </TableRow>
                         )
