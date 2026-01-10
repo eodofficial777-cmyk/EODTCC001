@@ -1,32 +1,14 @@
+
 'use server';
 
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  query,
-  where,
-} from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { CraftRecipe } from '@/lib/types';
-
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
 
 export async function getCraftRecipes(): Promise<{ recipes?: CraftRecipe[], error?: string }> {
   try {
-    const q = query(
-      collection(db, 'craftRecipes'),
-      where('isPublished', '==', true)
-    );
-    const snapshot = await getDocs(q);
+    const db = getAdminDb();
+    const q = db.collection('craftRecipes').where('isPublished', '==', true);
+    const snapshot = await q.get();
 
     if (snapshot.empty) {
       return { recipes: [] };
@@ -40,7 +22,7 @@ export async function getCraftRecipes(): Promise<{ recipes?: CraftRecipe[], erro
     return { recipes };
 
   } catch (error: any) {
-    console.error('Error fetching craft recipes:', error);
+    console.error('Error fetching craft recipes with Admin SDK:', error);
     return { error: '無法獲取合成配方列表' };
   }
 }
