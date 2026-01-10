@@ -150,43 +150,24 @@ function PasswordResetDialog({ user, isOpen, onOpenChange }: { user: User, isOpe
     );
 }
 
-function AccountApproval() {
+function AccountApproval({ users, onRefresh, isLoading }: { users: User[], onRefresh: () => Promise<void>, isLoading: boolean }) {
   const { toast } = useToast();
-  const [users, setUsers] = useState<User[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [internalUsers, setInternalUsers] = useState(users);
   const [isUpdating, setIsUpdating] = useState<Record<string, boolean>>({});
   const [resettingUser, setResettingUser] = useState<User | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const fetchUsers = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const result = await getAdminData();
-      if (result.error) {
-        throw new Error(result.error);
-      }
-      setUsers(result.users || []);
-    } catch (error: any) {
-      setError(error.message);
-      setUsers([]); // Clear users on error
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+    setInternalUsers(users);
+  }, [users]);
 
   const filteredUsers = useMemo(() => {
-    if (!searchTerm) return users;
-    return users.filter(user => user.roleName.toLowerCase().includes(searchTerm.toLowerCase()));
-  }, [users, searchTerm]);
+    if (!searchTerm) return internalUsers;
+    return internalUsers.filter(user => user.roleName.toLowerCase().includes(searchTerm.toLowerCase()));
+  }, [internalUsers, searchTerm]);
 
   const handleFieldChange = (userId: string, field: keyof User, value: any) => {
-    setUsers((prevUsers) =>
+    setInternalUsers((prevUsers) =>
       prevUsers.map((user) =>
         user.id === userId ? { ...user, [field]: value } : user
       )
@@ -194,7 +175,7 @@ function AccountApproval() {
   };
 
   const handleUpdateUser = async (userId: string) => {
-    const userToUpdate = users.find((user) => user.id === userId);
+    const userToUpdate = internalUsers.find((user) => user.id === userId);
     if (!userToUpdate) return;
 
     setIsUpdating((prev) => ({ ...prev, [userId]: true }));
@@ -214,30 +195,18 @@ function AccountApproval() {
         title: '成功',
         description: `已更新使用者 ${userToUpdate.roleName} 的資料。`,
       });
+      await onRefresh();
     } catch (error: any) {
       toast({
         variant: 'destructive',
         title: '更新失敗',
         description: error.message,
       });
-      fetchUsers();
+      await onRefresh();
     } finally {
       setIsUpdating((prev) => ({ ...prev, [userId]: false }));
     }
   };
-  
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <Terminal className="h-4 w-4" />
-        <AlertTitle>讀取失敗</AlertTitle>
-        <AlertDescription>
-          無法從後端讀取使用者列表。請檢查伺服器日誌以獲取更多詳細資訊。
-          <pre className="mt-2 text-xs bg-black/20 p-2 rounded-md font-mono">{error}</pre>
-        </AlertDescription>
-      </Alert>
-    );
-  }
 
   return (
     <div>
@@ -248,7 +217,7 @@ function AccountApproval() {
             審核新註冊的帳號，或手動修改現有使用者的狀態與資料。
           </p>
         </div>
-        <Button onClick={fetchUsers} variant="outline" size="icon" disabled={isLoading}>
+        <Button onClick={onRefresh} variant="outline" size="icon" disabled={isLoading}>
           <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
         </Button>
       </div>
@@ -514,42 +483,11 @@ function TaskTypeEditor({
   );
 }
 
-function TaskManagement() {
+function TaskManagement({ taskTypes, items, titles, pendingTasks, onRefresh, isLoading }: { taskTypes: TaskType[], items: Item[], titles: Title[], pendingTasks: Task[], onRefresh: () => Promise<void>, isLoading: boolean }) {
   const { toast } = useToast();
-  const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
-  const [items, setItems] = useState<any[]>([]);
-  const [titles, setTitles] = useState<any[]>([]);
-  const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isProcessing, setIsProcessing] = useState<Record<string, boolean>>({});
   const [editingTask, setEditingTask] = useState<Partial<TaskType> | null>(null);
-
-  const fetchAdminData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const result = await getAdminData();
-      if (result.error) throw new Error(result.error);
-      setTaskTypes(result.taskTypes || []);
-      setItems(result.items || []);
-      setTitles(result.titles || []);
-      setPendingTasks(result.pendingTasks || []);
-    } catch (error: any) {
-      setError(error.message);
-      setTaskTypes([]);
-      setItems([]);
-      setTitles([]);
-      setPendingTasks([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAdminData();
-  }, [fetchAdminData]);
 
   const handleUpdateStatus = async (task: Task, status: 'approved' | 'rejected') => {
     setIsProcessing(prev => ({...prev, [task.id]: true}));
@@ -557,7 +495,7 @@ function TaskManagement() {
         const result = await updateTaskStatus({ taskId: task.id, status });
         if (result.error) throw new Error(result.error);
         toast({ title: '成功', description: `任務「${task.title}」已${status === 'approved' ? '批准' : '拒絕'}`});
-        fetchAdminData(); // Refresh all data
+        await onRefresh();
     } catch(e: any) {
         toast({ variant: 'destructive', title: '操作失敗', description: e.message });
     } finally {
@@ -572,26 +510,13 @@ function TaskManagement() {
         if (result.error) throw new Error(result.error);
         toast({ title: '成功', description: '任務類型已儲存。' });
         setEditingTask(null);
-        fetchAdminData(); // Refresh list
+        await onRefresh();
     } catch (error: any) {
         toast({ variant: 'destructive', title: '儲存失败', description: error.message });
     } finally {
         setIsSaving(false);
     }
   };
-
-  if (error) {
-    return (
-       <Alert variant="destructive">
-        <Terminal className="h-4 w-4" />
-        <AlertTitle>讀取失敗</AlertTitle>
-        <AlertDescription>
-          無法從後端讀取任務資料。請檢查伺服器日誌以獲取更多詳細資訊。
-          <pre className="mt-2 text-xs bg-black/20 p-2 rounded-md font-mono">{error}</pre>
-        </AlertDescription>
-      </Alert>
-    );
-  }
 
   const getTaskTypeName = (id: string) => taskTypes.find(t => t.id === id)?.name || id;
 
@@ -604,7 +529,7 @@ function TaskManagement() {
                 審核玩家提交的任務，並管理可用的任務類型。
             </p>
           </div>
-          <Button onClick={fetchAdminData} variant="outline" size="icon" disabled={isLoading}>
+          <Button onClick={onRefresh} variant="outline" size="icon" disabled={isLoading}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
@@ -993,33 +918,11 @@ function ItemEditor({
 }
 
 
-function StoreManagement() {
+function StoreManagement({ items, onRefresh, isLoading }: { items: Item[], onRefresh: () => Promise<void>, isLoading: boolean }) {
     const { toast } = useToast();
-    const [items, setItems] = useState<Item[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [editingItem, setEditingItem] = useState<Partial<Item> | null>(null);
     const [activeFactionTab, setActiveFactionTab] = useState<string>('yelu');
-
-    const fetchAdminData = useCallback(async () => {
-        setIsLoading(true);
-        setError(null);
-        try {
-            const result = await getAdminData();
-            if (result.error) throw new Error(result.error);
-            setItems(result.items || []);
-        } catch (error: any) {
-            setError(error.message);
-            setItems([]);
-        } finally {
-            setIsLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        fetchAdminData();
-    }, [fetchAdminData]);
 
     const handleSave = async (itemData: Partial<Item>) => {
         setIsSaving(true);
@@ -1028,7 +931,7 @@ function StoreManagement() {
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '道具已儲存。' });
             setEditingItem(null);
-            fetchAdminData(); // Refresh list
+            await onRefresh();
         } catch (error: any) {
             toast({ variant: 'destructive', title: '儲存失敗', description: error.message });
         } finally {
@@ -1058,19 +961,6 @@ function StoreManagement() {
         return grouped;
 
     }, [items, activeFactionTab]);
-
-    if (error) {
-        return (
-            <Alert variant="destructive">
-                <Terminal className="h-4 w-4" />
-                <AlertTitle>讀取失敗</AlertTitle>
-                <AlertDescription>
-                    無法從後端讀取道具列表。
-                    <pre className="mt-2 text-xs bg-black/20 p-2 rounded-md font-mono">{error}</pre>
-                </AlertDescription>
-            </Alert>
-        );
-    }
     
     return (
         <div>
@@ -1256,35 +1146,12 @@ function RecipeEditor({
 }
 
 
-function CraftingManagement() {
+function CraftingManagement({ items, craftRecipes, onRefresh, isLoading }: { items: Item[], craftRecipes: CraftRecipe[], onRefresh: () => Promise<void>, isLoading: boolean }) {
   const { toast } = useToast();
-  const [items, setItems] = useState<Item[]>([]);
-  const [recipes, setRecipes] = useState<CraftRecipe[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Partial<CraftRecipe> | null>(null);
 
   const itemsById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
-
-  const fetchAdminData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const result = await getAdminData();
-      if (result.error) throw new Error(result.error);
-      setItems(result.items || []);
-      setRecipes(result.craftRecipes || []);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAdminData();
-  }, [fetchAdminData]);
   
   const handleSave = async (recipeData: Partial<CraftRecipe>) => {
     setIsSaving(true);
@@ -1293,26 +1160,13 @@ function CraftingManagement() {
         if (result.error) throw new Error(result.error);
         toast({ title: '成功', description: '合成配方已儲存。' });
         setEditingRecipe(null);
-        fetchAdminData();
+        await onRefresh();
     } catch (e: any) {
         toast({ variant: 'destructive', title: '儲存失敗', description: e.message });
     } finally {
         setIsSaving(false);
     }
   };
-
-  if (error) {
-    return (
-       <Alert variant="destructive">
-        <Terminal className="h-4 w-4" />
-        <AlertTitle>讀取失败</AlertTitle>
-        <AlertDescription>
-          無法讀取資料，請檢查後端日誌。
-          <pre className="mt-2 text-xs bg-black/20 p-2 rounded-md font-mono">{error}</pre>
-        </AlertDescription>
-      </Alert>
-    );
-  }
 
   return (
     <div>
@@ -1349,10 +1203,10 @@ function CraftingManagement() {
             <TableBody>
                 {isLoading ? (
                   Array.from({ length: 2 }).map((_, i) => <TableRow key={i}><TableCell colSpan={4}><Skeleton className="h-8 w-full"/></TableCell></TableRow>)
-                ) : recipes.length === 0 ? (
+                ) : craftRecipes.length === 0 ? (
                   <TableRow><TableCell colSpan={4} className="h-24 text-center">尚未建立任何配方</TableCell></TableRow>
                 ) : (
-                  recipes.map(recipe => (
+                  craftRecipes.map(recipe => (
                     <TableRow key={recipe.id}>
                         <TableCell className="font-medium">{itemsById.get(recipe.resultItemId)?.name || 'N/A'}</TableCell>
                         <TableCell>
@@ -1538,33 +1392,12 @@ function SkillEditor({
 }
 
 
-function SkillManagement() {
+function SkillManagement({ skills, onRefresh, isLoading }: { skills: Skill[], onRefresh: () => Promise<void>, isLoading: boolean }) {
     const { toast } = useToast();
-    const [skills, setSkills] = useState<Skill[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [editingSkill, setEditingSkill] = useState<Partial<Skill> | null>(null);
     const [activeFactionTab, setActiveFactionTab] = useState<string>('yelu');
     const [activeRaceTab, setActiveRaceTab] = useState<string>('corruptor');
-
-    const fetchAdminData = useCallback(async () => {
-        setIsLoading(true);
-        setError(null);
-        try {
-            const result = await getAdminData();
-            if (result.error) throw new Error(result.error);
-            setSkills(result.skills || []);
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setIsLoading(false);
-        }
-    }, []);
-    
-    useEffect(() => {
-        fetchAdminData();
-    }, [fetchAdminData]);
 
     const handleFactionTabChange = (value: string) => {
         setActiveFactionTab(value);
@@ -1584,7 +1417,7 @@ function SkillManagement() {
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '技能已儲存。' });
             setEditingSkill(null);
-            fetchAdminData();
+            await onRefresh();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {
@@ -1771,33 +1604,10 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
 }
 
 
-function TitleManagement() {
+function TitleManagement({ titles, items, onRefresh, isLoading }: { titles: Title[], items: Item[], onRefresh: () => Promise<void>, isLoading: boolean }) {
     const { toast } = useToast();
-    const [titles, setTitles] = useState<Title[]>([]);
-    const [items, setItems] = useState<Item[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [editingTitle, setEditingTitle] = useState<Partial<Title> | null>(null);
-
-    const fetchAdminData = useCallback(async () => {
-        setIsLoading(true);
-        setError(null);
-        try {
-            const result = await getAdminData();
-            if (result.error) throw new Error(result.error);
-            setTitles(result.titles || []);
-            setItems(result.items || []);
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setIsLoading(false);
-        }
-    }, []);
-
-    useEffect(() => {
-        fetchAdminData();
-    }, [fetchAdminData]);
 
     const handleSave = async (titleData: Partial<Title>) => {
         setIsSaving(true);
@@ -1806,7 +1616,7 @@ function TitleManagement() {
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '稱號已儲存。' });
             setEditingTitle(null);
-            fetchAdminData();
+            await onRefresh();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {
@@ -1892,31 +1702,14 @@ function TitleManagement() {
     );
 }
 
-function RewardDistribution() {
+function RewardDistribution({ users, items, titles, isLoading, onRefresh }: { users: User[], items: Item[], titles: Title[], isLoading: boolean, onRefresh: () => void }) {
     const { toast } = useToast();
-    const [allUsers, setAllUsers] = useState<User[]>([]);
-    const [allItems, setAllItems] = useState<Item[]>([]);
-    const [allTitles, setAllTitles] = useState<Title[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
     const [mode, setMode] = useState<'filter' | 'single'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
     const [rewards, setRewards] = useState({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
     const [selectedUser, setSelectedUser] = useState<string>('');
     const [preview, setPreview] = useState<{ count: number; users: { id: string; roleName: string }[] } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
-
-    const fetchData = useCallback(async () => {
-        setIsLoading(true);
-        const data = await getAdminData();
-        if (data.users) setAllUsers(data.users.filter(u => !u.isAdmin)); // Exclude admins from list
-        if (data.items) setAllItems(data.items);
-        if (data.titles) setAllTitles(data.titles);
-        setIsLoading(false);
-    }, []);
-
-    useEffect(() => {
-        fetchData();
-    }, [fetchData]);
 
     const handleReset = () => {
         setFilters({});
@@ -1991,6 +1784,7 @@ function RewardDistribution() {
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: `已向 ${result.processedCount} 位玩家發放獎勵。` });
             handleReset();
+            await onRefresh();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '發放失敗', description: e.message });
         } finally {
@@ -2060,7 +1854,7 @@ function RewardDistribution() {
                                   <SelectTrigger><SelectValue placeholder="選擇道具"/></SelectTrigger>
                                   <SelectContent>
                                     <SelectItem value="none">無</SelectItem>
-                                    {allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                                    {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
                                   </SelectContent>
                                 </Select>
                                 <Label className="shrink-0 whitespace-nowrap">&gt;=</Label>
@@ -2072,7 +1866,7 @@ function RewardDistribution() {
                         <Select onValueChange={setSelectedUser} value={selectedUser}>
                             <SelectTrigger><SelectValue placeholder="選擇一個玩家..." /></SelectTrigger>
                             <SelectContent>
-                                {allUsers.map(u => <SelectItem key={u.id} value={u.id}>{u.roleName}</SelectItem>)}
+                                {users.map(u => <SelectItem key={u.id} value={u.id}>{u.roleName}</SelectItem>)}
                             </SelectContent>
                         </Select>
                     )}
@@ -2103,7 +1897,7 @@ function RewardDistribution() {
                                 <SelectTrigger><SelectValue placeholder="選擇道具"/></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="none">無</SelectItem>
-                                    {allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                                    {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
                                 </SelectContent>
                             </Select>
                          </div>
@@ -2113,7 +1907,7 @@ function RewardDistribution() {
                                 <SelectTrigger><SelectValue placeholder="選擇稱號"/></SelectTrigger>
                                 <SelectContent>
                                      <SelectItem value="none">無</SelectItem>
-                                     {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                                     {titles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                                 </SelectContent>
                             </Select>
                          </div>
@@ -2437,7 +2231,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
     )
 }
 
-function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh }: { allItems: Item[], allTitles: Title[], allCombatEncounters: CombatEncounter[], onRefresh: () => void }) {
+function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh, isLoading }: { allItems: Item[], allTitles: Title[], allCombatEncounters: CombatEncounter[], onRefresh: () => Promise<void>, isLoading: boolean }) {
     const { toast } = useToast();
     const storage = useStorage();
     const [battleName, setBattleName] = useState('');
@@ -2445,7 +2239,7 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
     const [associationMonsters, setAssociationMonsters] = useState<Partial<Monster>[]>([]);
     const [commonMonsters, setCommonMonsters] = useState<Partial<Monster>[]>([]);
     const [rewards, setRewards] = useState<EndOfBattleRewards>({ honorPoints: 0, currency: 0, logMessage: '' });
-    const [isLoading, setIsLoading] = useState(false);
+    const [isActionLoading, setIsActionLoading] = useState(false);
     
     // State for the reinforcement form
     const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>>>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '' });
@@ -2490,7 +2284,7 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
             return;
         }
         
-        setIsLoading(true);
+        setIsActionLoading(true);
         try {
             
             const result = await createBattle({ name: battleName, monsters: allMonsters as Omit<Monster, 'monsterId' | 'originalHp'>[], rewards });
@@ -2508,41 +2302,41 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
             setAssociationMonsters([]);
             setCommonMonsters([]);
             setRewards({ honorPoints: 0, currency: 0, logMessage: '' });
-            onRefresh();
+            await onRefresh();
         } catch (error: any) {
              toast({ variant: 'destructive', title: '開啟失敗', description: error.message });
         } finally {
-            setIsLoading(false);
+            setIsActionLoading(false);
         }
     };
     
     const handleStartBattle = async () => {
         if (!currentBattle) return;
-        setIsLoading(true);
+        setIsActionLoading(true);
         try {
             const result = await startBattle(currentBattle.id);
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '戰場已正式開始！' });
-            onRefresh();
+            await onRefresh();
         } catch (error: any) {
              toast({ variant: 'destructive', title: '操作失敗', description: error.message });
         } finally {
-            setIsLoading(false);
+            setIsActionLoading(false);
         }
     }
 
     const handleEndBattle = async () => {
         if (!currentBattle) return;
-        setIsLoading(true);
+        setIsActionLoading(true);
         try {
             const result = await endBattle(currentBattle.id);
             if (result.error) throw new Error(result.error);
             toast({ title: '操作成功', description: result.message, duration: 8000 });
-            onRefresh();
+            await onRefresh();
         } catch (error: any) {
              toast({ variant: 'destructive', title: '操作失敗', description: error.message });
         } finally {
-            setIsLoading(false);
+            setIsActionLoading(false);
         }
     }
     
@@ -2579,7 +2373,7 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
             setNewMonster({ name: '', factionId: 'yelu', ...lastUsedMonsterSpecs, imageUrl: '' });
             setNewMonsterImageFile(null);
 
-            onRefresh();
+            await onRefresh();
         } catch (error: any) {
              toast({ variant: 'destructive', title: '增援失敗', description: error.message });
         } finally {
@@ -2712,11 +2506,11 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
                   </CardContent>
                   <CardFooter className="gap-2">
                         {currentBattle.status === 'preparing' && (
-                            <Button onClick={handleStartBattle} disabled={isLoading} variant="destructive">手動開始戰鬥</Button>
+                            <Button onClick={handleStartBattle} disabled={isActionLoading} variant="destructive">手動開始戰鬥</Button>
                         )}
                          <AlertDialog>
                             <AlertDialogTrigger asChild>
-                                <Button variant="destructive" disabled={isLoading}>結束戰場並發放獎勵</Button>
+                                <Button variant="destructive" disabled={isActionLoading}>結束戰場並發放獎勵</Button>
                             </AlertDialogTrigger>
                             <AlertDialogContent>
                                 <AlertDialogHeader>
@@ -2783,8 +2577,8 @@ function BattleManagement({ allItems, allTitles, allCombatEncounters, onRefresh 
                     </div>
                 </CardContent>
                 <CardFooter>
-                    <Button onClick={handleCreateBattle} disabled={isLoading || (!!currentBattle && currentBattle.status !== 'ended')} className="w-full">
-                        {isLoading ? "開啟中..." : (!!currentBattle && currentBattle.status !== 'ended') ? '有戰場正在進行中' : "確認并開啟戰場"}
+                    <Button onClick={handleCreateBattle} disabled={isActionLoading || (!!currentBattle && currentBattle.status !== 'ended')} className="w-full">
+                        {isActionLoading ? "開啟中..." : (!!currentBattle && currentBattle.status !== 'ended') ? '有戰場正在進行中' : "確認并開啟戰場"}
                     </Button>
                 </CardFooter>
             </Card>
@@ -2975,16 +2769,28 @@ export default function AdminPage() {
                  <AdminNotifications notifications={notifications || []} users={adminData.users || []} onMarkRead={handleMarkNotificationRead} />
               </TabsContent>
               <TabsContent value="accounts">
-                <AccountApproval />
+                <AccountApproval users={adminData.users || []} onRefresh={fetchAllData} isLoading={isLoading} />
               </TabsContent>
               <TabsContent value="tasks">
-                <TaskManagement />
+                <TaskManagement
+                    taskTypes={adminData.taskTypes || []}
+                    items={adminData.items || []}
+                    titles={adminData.titles || []}
+                    pendingTasks={adminData.pendingTasks || []}
+                    onRefresh={fetchAllData}
+                    isLoading={isLoading}
+                />
               </TabsContent>
               <TabsContent value="store">
-                 <StoreManagement />
+                 <StoreManagement items={adminData.items || []} onRefresh={fetchAllData} isLoading={isLoading} />
               </TabsContent>
                <TabsContent value="crafting">
-                 <CraftingManagement />
+                 <CraftingManagement
+                    items={adminData.items || []}
+                    craftRecipes={adminData.craftRecipes || []}
+                    onRefresh={fetchAllData}
+                    isLoading={isLoading}
+                 />
               </TabsContent>
               <TabsContent value="battle">
                  <BattleManagement 
@@ -2992,19 +2798,31 @@ export default function AdminPage() {
                     allTitles={adminData.titles || []}
                     allCombatEncounters={adminData.combatEncounters || []}
                     onRefresh={fetchAllData}
+                    isLoading={isLoading}
                  />
               </TabsContent>
               <TabsContent value="history">
                 <Link href="/dashboard/admin/history">前往歷史賽季與資料庫管理</Link>
               </TabsContent>
                <TabsContent value="skills">
-                 <SkillManagement />
+                 <SkillManagement skills={adminData.skills || []} onRefresh={fetchAllData} isLoading={isLoading} />
               </TabsContent>
                <TabsContent value="titles">
-                 <TitleManagement />
+                 <TitleManagement
+                    titles={adminData.titles || []}
+                    items={adminData.items || []}
+                    onRefresh={fetchAllData}
+                    isLoading={isLoading}
+                 />
               </TabsContent>
                <TabsContent value="rewards">
-                  <RewardDistribution />
+                  <RewardDistribution
+                    users={adminData.users || []}
+                    items={adminData.items || []}
+                    titles={adminData.titles || []}
+                    isLoading={isLoading}
+                    onRefresh={fetchAllData}
+                  />
               </TabsContent>
             </div>
           </Tabs>
