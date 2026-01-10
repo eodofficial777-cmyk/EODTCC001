@@ -43,7 +43,7 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
 
       const taskTypeRef = adminDb.collection('taskTypes').doc(task.taskTypeId);
       const taskTypeSnap = await transaction.get(taskTypeRef);
-      if (!taskTypeSnap.exists()) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
+      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
       const taskType = taskTypeSnap.data() as TaskType;
 
       // Update task status
