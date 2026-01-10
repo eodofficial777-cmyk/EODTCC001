@@ -89,6 +89,9 @@ export default function ConflictPage() {
         return <Badge variant="secondary">平手</Badge>;
     }
     const faction = FACTIONS[winnerId as keyof typeof FACTIONS];
+    if (!faction) {
+        return <Badge variant="secondary">{winnerId || '未知'}</Badge>;
+    }
     return <Badge style={{ backgroundColor: faction.color, color: 'white' }}>{faction.name}</Badge>;
   }
 
