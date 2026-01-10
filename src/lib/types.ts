@@ -1,4 +1,5 @@
 
+
 export interface User {
   id: string;
   roleName: string;
@@ -38,9 +39,9 @@ export interface Task {
   submissionUrl: string;
   honorPointsAwarded: number;
   currencyAwarded: number;
-  submissionDate: string;
+  submissionDate: any; // Firestore Timestamp
   status: 'pending' | 'approved' | 'rejected';
-  factionContribution?: string;
+  factionContribution?: 'yelu' | 'association' | 'none';
 }
 
 export interface TaskType {
@@ -220,7 +221,32 @@ export interface AdminNotification {
     read: boolean;
 }
 
-// Add this type to fix the error
+export interface ArchivedSeason {
+  id: string;
+  startDate: string;
+  archivedAt: string;
+  winner: 'yelu' | 'association' | 'draw';
+  yelu: {
+    rawScore: number;
+    activeCount: number;
+    weight: number;
+    finalScore: number;
+    activePlayers: string[];
+    contributingWanderers: string[];
+    mvp?: string; 
+  };
+  association: {
+    rawScore: number;
+    activeCount: number;
+    weight: number;
+    finalScore: number;
+    activePlayers: string[];
+    contributingWanderers: string[];
+    mvp?: string;
+  };
+}
+
+
 export interface Faction {
     id: string;
     name: string;

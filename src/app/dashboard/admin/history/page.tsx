@@ -18,7 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RefreshCw, Trophy, Database, Wrench, UserPlus } from 'lucide-react';
-import { getArchivedSeasons, getSeasonMvpDetails, ArchivedSeason } from '@/app/actions/get-archived-seasons';
+import { getArchivedSeasons, getSeasonMvpDetails } from '@/app/actions/get-archived-seasons';
 import { FACTIONS } from '@/lib/game-data';
 import {
   Table,
@@ -46,7 +46,7 @@ import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status
 import { updateRegistrationStatus } from '@/app/actions/update-registration-status';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import type { MaintenanceStatus, RegistrationStatus } from '@/lib/types';
+import type { MaintenanceStatus, RegistrationStatus, ArchivedSeason } from '@/lib/types';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 
@@ -80,7 +80,7 @@ function ConflictManagement({ onActionComplete }: { onActionComplete: () => void
         <CardHeader>
             <CardTitle>陣營對抗管理</CardTitle>
             <CardDescription>
-                重置陣營積分以開啟新賽季，並存檔當前賽季的結果。此動作會將目前的原始分數與玩家列表封存，並計算加權分數後一併儲存。
+                重置陣營積分以開啟新賽季，並存檔當前賽季的結果。此動作會將目前的活躍玩家與原始分數封存，並計算加權分數後一併儲存。
             </CardDescription>
         </CardHeader>
         <CardContent>
@@ -260,16 +260,12 @@ export default function HistoryPage() {
   }, [fetchData]);
 
   const getWinnerBadge = (season: ArchivedSeason) => {
-    const yeluScore = season.yelu?.weightedScore ?? season.yelu?.rawScore ?? 0;
-    const associationScore = season.association?.weightedScore ?? season.association?.rawScore ?? 0;
-
-    if (yeluScore > associationScore) {
-      return <Badge style={{ backgroundColor: FACTIONS.yelu.color, color: 'white' }}>夜鷺</Badge>;
+    const winnerId = season.winner;
+    if (winnerId === 'draw') {
+        return <Badge variant="secondary">平手</Badge>;
     }
-    if (associationScore > yeluScore) {
-      return <Badge style={{ backgroundColor: FACTIONS.association.color, color: 'white' }}>協會</Badge>;
-    }
-    return <Badge variant="secondary">平手</Badge>;
+    const faction = FACTIONS[winnerId as keyof typeof FACTIONS];
+    return <Badge style={{ backgroundColor: faction.color, color: 'white' }}>{faction.name}</Badge>;
   }
 
   return (
@@ -308,8 +304,8 @@ export default function HistoryPage() {
                               {archivedSeasons.map(season => (
                                 <TableRow key={season.id}>
                                   <TableCell>{new Date(season.archivedAt).toLocaleDateString()}</TableCell>
-                                  <TableCell>{(season.yelu?.weightedScore ?? season.yelu?.rawScore ?? 0).toLocaleString()}</TableCell>
-                                  <TableCell>{(season.association?.weightedScore ?? season.association?.rawScore ?? 0).toLocaleString()}</TableCell>
+                                  <TableCell>{(season.yelu?.finalScore ?? 0).toLocaleString()}</TableCell>
+                                  <TableCell>{(season.association?.finalScore ?? 0).toLocaleString()}</TableCell>
                                   <TableCell className="text-center">{getWinnerBadge(season)}</TableCell>
                                   <TableCell className="text-right">
                                     <AlertDialog>

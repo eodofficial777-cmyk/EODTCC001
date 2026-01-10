@@ -1,6 +1,7 @@
+
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   Card,
   CardContent,
@@ -52,7 +53,7 @@ export default function ConflictPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
@@ -71,11 +72,11 @@ export default function ConflictPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
   const yelu = data?.yelu;
   const association = data?.association;
@@ -83,15 +84,12 @@ export default function ConflictPage() {
   const yeluPercentage = totalWeightedScore > 0 ? (yelu?.weightedScore ?? 0) / totalWeightedScore * 100 : 50;
 
   const getWinnerBadge = (season: ArchivedSeason) => {
-    const yeluScore = season.yelu?.rawScore ?? 0;
-    const associationScore = season.association?.rawScore ?? 0;
-    if (yeluScore > associationScore) {
-      return <Badge style={{ backgroundColor: FACTIONS.yelu.color, color: 'white' }}>夜鷺</Badge>;
+    const winnerId = season.winner;
+    if (winnerId === 'draw') {
+        return <Badge variant="secondary">平手</Badge>;
     }
-    if (associationScore > yeluScore) {
-      return <Badge style={{ backgroundColor: FACTIONS.association.color, color: 'white' }}>協會</Badge>;
-    }
-    return <Badge variant="secondary">平手</Badge>;
+    const faction = FACTIONS[winnerId as keyof typeof FACTIONS];
+    return <Badge style={{ backgroundColor: faction.color, color: 'white' }}>{faction.name}</Badge>;
   }
 
   return (
@@ -155,8 +153,8 @@ export default function ConflictPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>紀錄結束日期</TableHead>
-                        <TableHead>夜鷺分數</TableHead>
-                        <TableHead>協會分數</TableHead>
+                        <TableHead>夜鷺分數 (加權)</TableHead>
+                        <TableHead>協會分數 (加權)</TableHead>
                         <TableHead className="text-center">當期贏家</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -164,8 +162,8 @@ export default function ConflictPage() {
                       {archivedSeasons.map(season => (
                         <TableRow key={season.id}>
                           <TableCell>{new Date(season.archivedAt).toLocaleDateString()}</TableCell>
-                          <TableCell>{season.yelu?.rawScore.toLocaleString() ?? 0}</TableCell>
-                          <TableCell>{season.association?.rawScore.toLocaleString() ?? 0}</TableCell>
+                          <TableCell>{season.yelu?.finalScore.toLocaleString() ?? 0}</TableCell>
+                          <TableCell>{season.association?.finalScore.toLocaleString() ?? 0}</TableCell>
                           <TableCell className="text-center">{getWinnerBadge(season)}</TableCell>
                         </TableRow>
                       ))}

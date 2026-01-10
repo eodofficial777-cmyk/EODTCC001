@@ -2,8 +2,24 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import type { ArchivedSeason, Task, User } from '@/lib/types';
+import type { ArchivedSeason, User } from '@/lib/types';
 import { firestore } from 'firebase-admin';
+
+function findMvp(players: string[], contributions: Record<string, number>): string | undefined {
+  if (players.length === 0) return undefined;
+  
+  let mvpId: string | undefined = undefined;
+  let maxHonor = -1;
+
+  for (const userId of players) {
+    const userHonor = contributions[userId] || 0;
+    if (userHonor > maxHonor) {
+      maxHonor = userHonor;
+      mvpId = userId;
+    }
+  }
+  return mvpId;
+}
 
 export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]; error?: string }> {
   try {
@@ -17,52 +33,33 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
     }
 
     const seasons = await Promise.all(snapshot.docs.map(async (doc: any) => {
-      const data = doc.data();
-      const seasonStartDate = data.startDate ? data.startDate.toDate() : new Date(0);
-      const seasonEndDate = data.archivedAt.toDate();
-
-      // Get all tasks within the season's timeframe
-      const tasksQuery = db.collection('tasks')
-        .where('submissionDate', '>=', seasonStartDate)
-        .where('submissionDate', '<=', seasonEndDate)
-        .where('status', '==', 'approved');
+      const data = doc.data() as Omit<ArchivedSeason, 'id' | 'mvp'>;
       
-      const tasksSnapshot = await tasksQuery.get();
-      const seasonTasks = tasksSnapshot.docs.map((d: any) => d.data() as Task);
-
-      // Calculate contribution per user
-      const contributions: { [userId: string]: { honor: number, factionId: string } } = {};
-      for (const task of seasonTasks) {
-          if (!contributions[task.userId]) {
-              contributions[task.userId] = { honor: 0, factionId: task.userFactionId };
-          }
-          contributions[task.userId].honor += task.honorPointsAwarded;
-      }
+      const allActivePlayers = [...(data.yelu.activePlayers || []), ...(data.association.activePlayers || []), ...(data.yelu.contributingWanderers || []), ...(data.association.contributingWanderers || [])];
       
-      // Find MVP for each faction
-      let yeluMvp: { id: string, honor: number } | null = null;
-      let associationMvp: { id: string, honor: number } | null = null;
+      const contributions: Record<string, number> = {};
+      if (allActivePlayers.length > 0) {
+        const tasksQuery = db.collection('tasks')
+          .where('submissionDate', '>=', new Date(data.startDate))
+          .where('submissionDate', '<=', new Date(data.archivedAt))
+          .where('status', '==', 'approved')
+          .where('userId', 'in', allActivePlayers);
 
-      for (const userId in contributions) {
-          const { honor, factionId } = contributions[userId];
-          if (factionId === 'yelu') {
-              if (!yeluMvp || honor > yeluMvp.honor) {
-                  yeluMvp = { id: userId, honor };
-              }
-          } else if (factionId === 'association') {
-              if (!associationMvp || honor > associationMvp.honor) {
-                  associationMvp = { id: userId, honor };
-              }
-          }
+        const tasksSnapshot = await tasksQuery.get();
+        tasksSnapshot.forEach(taskDoc => {
+          const task = taskDoc.data();
+          contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
+        });
       }
+
+      const yeluMvp = findMvp([...(data.yelu.activePlayers || []), ...(data.yelu.contributingWanderers || [])], contributions);
+      const associationMvp = findMvp([...(data.association.activePlayers || []), ...(data.association.contributingWanderers || [])], contributions);
 
       return {
         ...data,
         id: doc.id,
-        archivedAt: seasonEndDate.toISOString(),
-        startDate: seasonStartDate.toISOString(),
-        yelu: { ...data.yelu, mvp: yeluMvp?.id },
-        association: { ...data.association, mvp: associationMvp?.id },
+        yelu: { ...data.yelu, mvp: yeluMvp },
+        association: { ...data.association, mvp: associationMvp },
       } as ArchivedSeason;
     }));
     
@@ -82,8 +79,9 @@ export async function getSeasonMvpDetails(playerIds: string[]): Promise<{ player
     try {
         const db = getAdminDb();
         
-        // Firestore 'in' query can take up to 30 items
-        const playerDocs = await db.collection('users').where(firestore.FieldPath.documentId(), 'in', playerIds).get();
+        const uniquePlayerIds = [...new Set(playerIds)];
+
+        const playerDocs = await db.collection('users').where(firestore.FieldPath.documentId(), 'in', uniquePlayerIds).get();
 
         const players: Record<string, string> = {};
         playerDocs.forEach((docSnap: any) => {
