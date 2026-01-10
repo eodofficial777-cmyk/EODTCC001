@@ -38,6 +38,8 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
       const data = doc.data() as Omit<ArchivedSeason, 'id' | 'yelu' | 'association'> & {
           yelu: Omit<ArchivedSeason['yelu'], 'mvp'>;
           association: Omit<ArchivedSeason['association'], 'mvp'>;
+          archivedAt: Timestamp;
+          startDate: Timestamp;
       };
       
       const allActivePlayers = [...(data.yelu.activePlayers || []), ...(data.association.activePlayers || []), ...(data.yelu.contributingWanderers || []), ...(data.association.contributingWanderers || [])];
@@ -45,9 +47,10 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
       const contributions: Record<string, number> = {};
       if (allActivePlayers.length > 0) {
         
-        const startDate = (data.startDate as Timestamp)?.toDate() || new Date(0);
-        const endDate = (data.archivedAt as Timestamp)?.toDate() || new Date();
+        const startDate = data.startDate?.toDate() || new Date(0);
+        const endDate = data.archivedAt?.toDate() || new Date();
 
+        // 🔥 修正：只查詢此賽季相關玩家的任務，而不是所有任務
         const tasksQuery = db.collection('tasks')
           .where('submissionDate', '>=', startDate)
           .where('submissionDate', '<=', endDate)
@@ -68,8 +71,8 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
         ...data,
         id: doc.id,
         // Convert Timestamps to ISO strings for client-side serialization
-        startDate: (data.startDate as Timestamp)?.toDate().toISOString() || new Date().toISOString(),
-        archivedAt: (data.archivedAt as Timestamp)?.toDate().toISOString() || new Date().toISOString(),
+        startDate: data.startDate?.toDate().toISOString() || new Date().toISOString(),
+        archivedAt: data.archivedAt?.toDate().toISOString() || new Date().toISOString(),
         yelu: { ...data.yelu, mvp: yeluMvp },
         association: { ...data.association, mvp: associationMvp },
       } as ArchivedSeason;

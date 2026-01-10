@@ -62,6 +62,7 @@ export async function resetSeason() {
     const yeluWeight = yeluCount > 0 ? (totalActive / yeluCount) : 1;
     const assocWeight = assocCount > 0 ? (totalActive / assocCount) : 1;
 
+    // 🔥 修正：讀取正確的 rawScore 欄位
     const yeluRawScore = currentData.yelu?.rawScore || 0;
     const assocRawScore = currentData.association?.rawScore || 0;
 
@@ -97,6 +98,7 @@ export async function resetSeason() {
 
     await db.collection('war-seasons-archive').doc(archiveData.id).set(archiveData);
 
+    // 🔥 修正：重置時使用正確的 rawScore 欄位
     await currentSeasonRef.set({
       id: 'current',
       startDate: Timestamp.now(),
