@@ -112,10 +112,10 @@ function SystemSettingsManagement() {
     const { toast } = useToast();
     const firestore = useFirestore();
     
-    const maintenanceDocRef = useMemoFirebase(() => doc(firestore, 'globals', 'maintenance'), [firestore]);
+    const maintenanceDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'globals', 'maintenance') : null, [firestore]);
     const { data: maintenanceStatus, isLoading: isMaintenanceLoading } = useDoc<MaintenanceStatus>(maintenanceDocRef);
     
-    const registrationDocRef = useMemoFirebase(() => doc(firestore, 'globals', 'registration'), [firestore]);
+    const registrationDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'globals', 'registration') : null, [firestore]);
     const { data: registrationStatus, isLoading: isRegistrationLoading } = useDoc<RegistrationStatus>(registrationDocRef);
     
     const [isSaving, setIsSaving] = useState<Record<string, boolean>>({});
@@ -265,6 +265,9 @@ export default function HistoryPage() {
         return <Badge variant="secondary">平手</Badge>;
     }
     const faction = FACTIONS[winnerId as keyof typeof FACTIONS];
+    if (!faction) {
+        return <Badge variant="secondary">{winnerId || '未知'}</Badge>;
+    }
     return <Badge style={{ backgroundColor: faction.color, color: 'white' }}>{faction.name}</Badge>;
   }
 
