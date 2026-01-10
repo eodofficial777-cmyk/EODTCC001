@@ -1,3 +1,4 @@
+
 'use client';
     
 import { useState, useEffect, useCallback } from 'react';
@@ -41,16 +42,19 @@ export interface UseDocResult<T> {
  * @returns {UseDocResult<T>} Object with data, isLoading, error, and mutate function.
  */
 export function useDoc<T = any>(
-  memoizedDocRef: DocumentReference<DocumentData> | null | undefined,
+  memoizedDocRef: (DocumentReference<DocumentData> & {__memo?: boolean}) | null | undefined,
 ): UseDocResult<T> {
   type StateDataType = WithId<T> | null;
 
   const [data, setData] = useState<StateDataType>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true); // Start as loading
   const [error, setError] = useState<FirestoreError | Error | null>(null);
 
   const fetchData = useCallback(async () => {
     if (!memoizedDocRef) {
+        setData(null);
+        setIsLoading(false);
+        setError(null);
         return;
     }
     setIsLoading(true);
@@ -108,5 +112,9 @@ export function useDoc<T = any>(
     return () => unsubscribe();
   }, [memoizedDocRef]);
 
+  if(memoizedDocRef && !memoizedDocRef.__memo) {
+     console.warn('`useDoc` received a reference that was not created with `useMemoFirebase`. This can lead to infinite loops.', memoizedDocRef);
+  }
+  
   return { data, isLoading, error, mutate: fetchData };
 }

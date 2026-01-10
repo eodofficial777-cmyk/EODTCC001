@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
@@ -60,11 +61,14 @@ export function useCollection<T = any>(
   type StateDataType = ResultItemType[] | null;
 
   const [data, setData] = useState<StateDataType>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true); // Start as loading
   const [error, setError] = useState<FirestoreError | Error | null>(null);
 
   const fetchData = useCallback(async () => {
     if (!memoizedTargetRefOrQuery) {
+        setData(null);
+        setIsLoading(false);
+        setError(null);
         return;
     }
     setIsLoading(true);
@@ -107,11 +111,17 @@ export function useCollection<T = any>(
         setIsLoading(false);
       },
       (error: FirestoreError) => {
-        const path: string =
-          memoizedTargetRefOrQuery.type === 'collection'
-            ? (memoizedTargetRefOrQuery as CollectionReference).path
-            : (memoizedTargetRefOrQuery as unknown as InternalQuery)._query.path.canonicalString()
-
+        let path = 'unknown_path';
+        try {
+          if (memoizedTargetRefOrQuery.type === 'collection') {
+            path = (memoizedTargetRefOrQuery as CollectionReference).path;
+          } else {
+            path = (memoizedTargetRefOrQuery as unknown as InternalQuery)._query.path.canonicalString();
+          }
+        } catch (e) {
+          // Ignore if path extraction fails
+        }
+        
         const contextualError = new FirestorePermissionError({
           operation: 'list',
           path,
@@ -129,7 +139,7 @@ export function useCollection<T = any>(
   }, [memoizedTargetRefOrQuery]);
 
   if(memoizedTargetRefOrQuery && !memoizedTargetRefOrQuery.__memo) {
-    throw new Error(memoizedTargetRefOrQuery + ' was not properly memoized using useMemoFirebase');
+    console.warn('`useCollection` received a query/reference that was not created with `useMemoFirebase`. This can lead to infinite loops.', memoizedTargetRefOrQuery);
   }
   
   return { data, isLoading, error, mutate: fetchData };

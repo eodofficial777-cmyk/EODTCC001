@@ -15,8 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { Shield, Gem, ScrollText, Package, Check, Hammer } from 'lucide-react';
-import { useDoc, useFirestore, useUser, useMemoFirebase, useCollection, useStorage } from '@/firebase';
-import { doc, collection, query, orderBy, limit, runTransaction } from 'firebase/firestore';
+import { useDoc, useFirestore, useUser, useMemoFirebase, useStorage } from '@/firebase';
+import { doc, collection, query, orderBy, limit } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { FACTIONS, RACES } from '@/lib/game-data';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -49,7 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -57,6 +57,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { updateUser } from '../actions/update-user';
 import { useToast } from '@/hooks/use-toast';
 import { useItem } from '../actions/use-item';
+import { getGameMetadata } from '../actions/get-game-metadata';
 
 
 function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
@@ -360,42 +361,61 @@ export default function DashboardPage() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
-  const [isUsingItem, setIsUsingItem] = useState<string | null>(null);
 
+  const [gameMetadata, setGameMetadata] = useState<{items: Item[], titles: Title[]} | null>(null);
+  const [isMetadataLoading, setIsMetadataLoading] = useState(true);
+
+  // Keep user data real-time
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
     [user, firestore]
   );
   const { data: userData, isLoading: isUserDataLoading, mutate } = useDoc(userDocRef);
 
-  const itemsQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'items') : null), [firestore, user]);
-  const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(itemsQuery);
-  
-  const titlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
-  const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(titlesQuery);
+  // Fetch static game data once on mount
+  useEffect(() => {
+    const fetchMetadata = async () => {
+      setIsMetadataLoading(true);
+      const { data, error } = await getGameMetadata();
+      if (error) {
+        toast({
+          variant: 'destructive',
+          title: '錯誤',
+          description: `無法載入遊戲資料: ${error}`,
+        });
+      } else {
+        setGameMetadata(data || { items: [], titles: [] });
+      }
+      setIsMetadataLoading(false);
+    };
 
+    fetchMetadata();
+  }, [toast]);
+  
+
+  const [isUsingItem, setIsUsingItem] = useState<string | null>(null);
 
   const activityLogQuery = useMemoFirebase(
     () => (user ? query(collection(firestore, `users/${user.uid}/activityLogs`), orderBy('timestamp', 'desc'), limit(5)) : null),
     [user, firestore]
   );
-  const { data: recentLogs, isLoading: isLogsLoading } = useCollection(activityLogQuery);
+  const { data: recentLogs, isLoading: isLogsLoading } = useDoc(activityLogQuery);
   
   const faction = userData?.factionId ? FACTIONS[userData.factionId as keyof typeof FACTIONS] : null;
   const race = userData?.raceId ? RACES[userData.raceId as keyof typeof RACES] : null;
   
   const currentTitleId = userData?.titles?.[0];
-  const currentTitle = allTitles?.find(t => t.id === currentTitleId);
+  const currentTitle = gameMetadata?.titles?.find(t => t.id === currentTitleId);
   
   const processedInventory = useMemo(() => {
-    if (!userData?.items || !allItems) return [];
+    if (!userData?.items || !gameMetadata?.items) return [];
     
     const itemCounts: { [id: string]: number } = userData.items.reduce((acc, id) => {
         acc[id] = (acc[id] || 0) + 1;
         return acc;
     }, {} as { [id: string]: number });
 
-    const allItemsMap = new Map(allItems.map(item => [item.id, item]));
+    const allItemsMap = new Map(gameMetadata.items.map(item => [item.id, item]));
 
     return Object.keys(itemCounts).map(id => {
         const itemData = allItemsMap.get(id);
@@ -405,7 +425,7 @@ export default function DashboardPage() {
             data: itemData
         }
     }).filter(item => item.data); // Filter out items that might not exist in allItems yet
-  }, [userData?.items, allItems]);
+  }, [userData?.items, gameMetadata?.items]);
   
   const handleUseItem = async (itemId: string) => {
     if (!user) return;
@@ -430,7 +450,7 @@ export default function DashboardPage() {
   };
 
 
-  const isLoading = isUserLoading || isUserDataLoading || areItemsLoading || areTitlesLoading;
+  const isLoading = isUserLoading || isUserDataLoading || isMetadataLoading;
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -485,7 +505,7 @@ export default function DashboardPage() {
              <div className="text-left w-full">
               <h4 className="font-semibold mb-2 text-center">當前稱號</h4>
                {isLoading ? <Skeleton className="h-7 w-36 mx-auto" /> : <p className="text-center text-primary text-lg font-medium">{currentTitle?.name ?? '無'}</p>}
-               {user && userData && allTitles && userData.titles && userData.titles.length > 0 && <ChangeTitleDialog user={user} userData={userData} allTitles={allTitles} onTitleChanged={mutate} />}
+               {user && userData && gameMetadata?.titles && userData.titles && userData.titles.length > 0 && <ChangeTitleDialog user={user} userData={userData} allTitles={gameMetadata.titles} onTitleChanged={mutate} />}
             </div>
           </CardContent>
           <CardFooter>
@@ -603,7 +623,7 @@ export default function DashboardPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recentLogs.map((log) => (
+                  {recentLogs.map((log: any) => (
                     <TableRow key={log.id}>
                       <TableCell className="text-muted-foreground">
                         {new Date(log.timestamp.toDate()).toLocaleDateString()}
