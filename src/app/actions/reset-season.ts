@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import { Timestamp, FieldValue } from 'firebase-admin/firestore';
+import { Timestamp } from 'firebase-admin/firestore';
 
 export async function resetSeason(): Promise<{ success: boolean; error?: string }> {
   try {
@@ -17,34 +17,54 @@ export async function resetSeason(): Promise<{ success: boolean; error?: string 
       }
       const currentSeasonData = currentSeasonSnap.data()!;
 
-      // 2. Calculate weighted scores before archiving
-      const yeluPlayerCount = currentSeasonData.yelu.activePlayers.length;
-      const associationPlayerCount = currentSeasonData.association.activePlayers.length;
+      // 2. Fetch total approved user counts for each faction
+      const yeluUsersQuery = db.collection('users').where('approved', '==', true).where('factionId', '==', 'yelu');
+      const associationUsersQuery = db.collection('users').where('approved', '==', true).where('factionId', '==', 'association');
+      
+      const [yeluUsersSnap, associationUsersSnap] = await Promise.all([
+        yeluUsersQuery.get(),
+        associationUsersQuery.get()
+      ]);
+
+      const yeluPlayerCount = yeluUsersSnap.size;
+      const associationPlayerCount = associationUsersSnap.size;
       const totalActivePlayers = yeluPlayerCount + associationPlayerCount;
 
+      // 3. Calculate final weighted scores
       const yeluRawScore = currentSeasonData.yelu.rawScore || 0;
       const associationRawScore = currentSeasonData.association.rawScore || 0;
 
       const yeluWeight = totalActivePlayers > 0 && yeluPlayerCount > 0 ? totalActivePlayers / yeluPlayerCount : 1;
       const associationWeight = totalActivePlayers > 0 && associationPlayerCount > 0 ? totalActivePlayers / associationPlayerCount : 1;
       
-      const yeluWeightedScore = Math.round(yeluRawScore * yeluWeight);
-      const associationWeightedScore = Math.round(associationRawScore * associationWeight);
+      const finalYeluWeightedScore = Math.round(yeluRawScore * yeluWeight);
+      const finalAssociationWeightedScore = Math.round(associationRawScore * associationWeight);
 
-
-      // 3. Create an archive document
-      const archiveId = `season-end-${new Date().toISOString()}`;
+      // 4. Create a comprehensive archive document
+      const archiveId = `season-end-${new Date().toISOString().split('T')[0]}`;
       const archiveRef = db.collection('war-seasons-archive').doc(archiveId);
       
       const archiveData = {
         ...currentSeasonData,
         yelu: {
-            ...currentSeasonData.yelu,
-            weightedScore: yeluWeightedScore
+          ...currentSeasonData.yelu,
+          rawScore: yeluRawScore, // Explicitly save raw score
+          weightedScore: finalYeluWeightedScore, // Save final calculated weighted score
         },
         association: {
-            ...currentSeasonData.association,
-            weightedScore: associationWeightedScore
+          ...currentSeasonData.association,
+          rawScore: associationRawScore, // Explicitly save raw score
+          weightedScore: finalAssociationWeightedScore, // Save final calculated weighted score
+        },
+        meta: {
+          playerCounts: {
+            yelu: yeluPlayerCount,
+            association: associationPlayerCount,
+          },
+          weights: {
+            yelu: yeluWeight,
+            association: associationWeight,
+          }
         },
         archivedAt: Timestamp.now(),
         seasonId: 'current', // To know which season this was
@@ -52,7 +72,7 @@ export async function resetSeason(): Promise<{ success: boolean; error?: string 
       
       transaction.set(archiveRef, archiveData);
 
-      // 4. Reset the current season document
+      // 5. Reset the current season document for the new season
       const newSeasonData = {
         id: 'current',
         startDate: Timestamp.now(),
