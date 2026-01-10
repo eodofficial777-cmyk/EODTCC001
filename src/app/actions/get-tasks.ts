@@ -1,26 +1,8 @@
+
 'use server';
 
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  orderBy,
-  limit,
-  query,
-  where,
-  QueryConstraint,
-} from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
-
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import type { Task } from '@/lib/types';
 
 export interface TaskFilter {
     category?: string;
@@ -29,26 +11,31 @@ export interface TaskFilter {
 
 export async function getTasks(filters: TaskFilter = {}) {
   try {
-    const constraints: QueryConstraint[] = [
-        orderBy('submissionDate', 'desc'),
-        limit(50)
-    ];
+    const db = getAdminDb();
 
+    // The base query is on the 'tasks' collection
+    let tasksQuery: FirebaseFirestore.Query = db.collection('tasks');
+
+    // Apply category filter if provided
     if (filters.category) {
         const taskTypeIds = await getTaskTypeIdsForCategory(filters.category);
         if (taskTypeIds.length > 0) {
-            constraints.push(where('taskTypeId', 'in', taskTypeIds));
+            tasksQuery = tasksQuery.where('taskTypeId', 'in', taskTypeIds);
         } else {
             // If no task types match the category, return empty results immediately.
             return { tasks: [] };
         }
     }
+    
+    // Apply faction filter if provided
     if (filters.factionId) {
-        constraints.push(where('userFactionId', '==', filters.factionId));
+        tasksQuery = tasksQuery.where('userFactionId', '==', filters.factionId);
     }
     
-    const tasksQuery = query(collection(db, 'tasks'), ...constraints);
-    const tasksSnapshot = await getDocs(tasksQuery);
+    // Apply default ordering and limit
+    tasksQuery = tasksQuery.orderBy('submissionDate', 'desc').limit(50);
+    
+    const tasksSnapshot = await tasksQuery.get();
 
     if (tasksSnapshot.empty) {
       return { tasks: [] };
@@ -59,13 +46,13 @@ export async function getTasks(filters: TaskFilter = {}) {
       return {
         ...data,
         id: doc.id,
-        submissionDate: data.submissionDate?.toDate().toISOString() || null,
-      };
+        submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
+      } as Task;
     });
 
     return { tasks };
   } catch (error: any) {
-    console.error('Error fetching tasks:', error);
+    console.error('Error fetching tasks with Admin SDK:', error);
     return { error: `無法獲取任務列表：${error.message}` };
   }
 }
@@ -73,8 +60,9 @@ export async function getTasks(filters: TaskFilter = {}) {
 async function getTaskTypeIdsForCategory(category: string): Promise<string[]> {
     if (!category) return [];
     
-    const q = query(collection(db, 'taskTypes'), where('category', '==', category));
-    const snapshot = await getDocs(q);
+    const db = getAdminDb();
+    const q = db.collection('taskTypes').where('category', '==', category);
+    const snapshot = await q.get();
     
     if (snapshot.empty) return [];
     
