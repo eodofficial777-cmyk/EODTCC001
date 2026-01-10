@@ -1,26 +1,9 @@
 
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-  arrayUnion,
-  writeBatch,
-  collection,
-} from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import { FieldValue } from 'firebase-admin/firestore';
 import type { User, Item } from '@/lib/types';
-
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const db = getFirestore(app);
 
 interface BuyItemPayload {
   userId: string;
@@ -33,18 +16,19 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
     return { success: false, error: '缺少使用者或道具資訊。' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const itemRef = doc(db, 'items', itemId);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(userId);
+  const itemRef = db.collection('items').doc(itemId);
 
   try {
-    await runTransaction(db, async (transaction) => {
+    await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const itemDoc = await transaction.get(itemRef);
 
-      if (!userDoc.exists()) {
+      if (!userDoc.exists) {
         throw new Error('找不到您的角色資料。');
       }
-      if (!itemDoc.exists()) {
+      if (!itemDoc.exists) {
         throw new Error('找不到該道具，可能已被下架。');
       }
 
@@ -67,26 +51,25 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
       }
 
       // 4. Check for unique equipment
-      if (item.itemTypeId === 'equipment' && (user.items || []).includes(item.id)) {
+      const userItems = user.items || [];
+      if (item.itemTypeId === 'equipment' && userItems.includes(item.id)) {
         throw new Error('您已經擁有此裝備，無法重複購買。');
       }
 
       // All checks passed, perform the updates
-      const newCurrency = user.currency - item.price;
-      const userItems = user.items || [];
-      const updatedItems = [...userItems, itemId];
+      const userUpdateData = {
+        currency: FieldValue.increment(-item.price),
+        items: FieldValue.arrayUnion(itemId),
+      };
       
-      transaction.update(userRef, {
-        currency: newCurrency,
-        items: updatedItems,
-      });
+      transaction.update(userRef, userUpdateData);
       
       // Create an activity log entry
-       const activityLogRef = doc(collection(db, `users/${userId}/activityLogs`));
+       const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
        transaction.set(activityLogRef, {
             id: activityLogRef.id,
             userId: userId,
-            timestamp: serverTimestamp(),
+            timestamp: FieldValue.serverTimestamp(),
             description: `購買了道具「${item.name}」`,
             change: `-${item.price} 貨幣`
        });
@@ -94,7 +77,7 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
 
     return { success: true };
   } catch (error: any) {
-    console.error('Item purchase failed:', error);
+    console.error('Item purchase failed with Admin SDK:', error);
     return { success: false, error: error.message || '購買失敗，請稍後再試。' };
   }
 }
