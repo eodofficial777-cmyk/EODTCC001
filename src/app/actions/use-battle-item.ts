@@ -1,27 +1,20 @@
 
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-  increment,
-  collection,
-} from 'firebase/firestore';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { getDatabase, ref, push } from 'firebase/database';
 import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, TriggeredEffect } from '@/lib/types';
+import { FieldValue } from 'firebase-admin/firestore';
 
-
+// RTDB needs client SDK for now
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const db = getFirestore(app);
 const rtdb = getDatabase(app);
 
 interface UseItemPayload {
@@ -43,19 +36,20 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     return { success: false, error: '缺少必要的使用道具資訊。' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const itemRef = doc(db, 'items', itemId);
-  const battleRef = doc(db, 'combatEncounters', battleId);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(userId);
+  const itemRef = db.collection('items').doc(itemId);
+  const battleRef = db.collection('combatEncounters').doc(battleId);
 
   try {
-    const { logMessage, logEntry } = await runTransaction(db, async (transaction) => {
+    const { logMessage, logEntry } = await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
         const itemDoc = await transaction.get(itemRef);
         const battleDoc = await transaction.get(battleRef);
 
-        if (!userDoc.exists()) throw new Error('找不到您的角色資料。');
-        if (!itemDoc.exists()) throw new Error('找不到指定的道具。');
-        if (!battleDoc.exists()) throw new Error('找不到指定的戰場。');
+        if (!userDoc.exists) throw new Error('找不到您的角色資料。');
+        if (!itemDoc.exists) throw new Error('找不到指定的道具。');
+        if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
 
         let user = userDoc.data() as User;
         const item = itemDoc.data() as Item;
@@ -122,7 +116,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         userItems.splice(itemIndex, 1);
         const userUpdateData: {[key: string]: any} = {
             items: userItems,
-            [`itemUseCount.${itemId}`]: increment(1)
+            [`itemUseCount.${itemId}`]: FieldValue.increment(1)
         };
         transaction.update(userRef, userUpdateData);
 
@@ -141,7 +135,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             userId: userId,
             userFaction: user.factionId,
             logData: finalLogMessage,
-            timestamp: serverTimestamp(),
+            timestamp: FieldValue.serverTimestamp(),
             turn: battle.turn,
             type: 'item_used',
             itemId,
@@ -151,11 +145,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             logData.damage = totalDamageDealtThisAction;
         }
 
-        const activityLogRef = doc(collection(db, `users/${userId}/activityLogs`));
+        const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
         transaction.set(activityLogRef, {
             id: activityLogRef.id,
             userId,
-            timestamp: serverTimestamp(),
+            timestamp: FieldValue.serverTimestamp(),
             description: `在戰鬥中使用了「${item.name}」`,
             change: `消耗 1 個 ${item.name}`,
         });

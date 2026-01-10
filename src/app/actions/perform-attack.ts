@@ -1,24 +1,20 @@
 
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-} from 'firebase/firestore';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { getDatabase, ref, push } from 'firebase/database';
 import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, Item, CombatEncounter, Monster, AttributeEffect, ActiveBuff, Participant } from '@/lib/types';
+import { FieldValue } from 'firebase-admin/firestore';
 
+// RTDB needs client SDK for now
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const db = getFirestore(app);
 const rtdb = getDatabase(app);
 
 interface PerformAttackPayload {
@@ -41,7 +37,7 @@ function rollDice(diceNotation: string): number {
   if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
   
   const [numDiceStr, numSidesStr] = diceNotation.toLowerCase().split('d');
-  const numDice = parseInt(numDiceStr, 10) || 1; // Default to 1 if not specified
+  const numDice = parseInt(numDiceStr, 10) || 1;
   const numSides = parseInt(numSidesStr, 10);
   
   if (isNaN(numDice) || isNaN(numSides) || numDice <= 0 || numSides <= 0) return 0;
@@ -73,16 +69,17 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     return { success: false, error: '缺少必要的戰鬥資訊。' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const battleRef = doc(db, 'combatEncounters', battleId);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(userId);
+  const battleRef = db.collection('combatEncounters').doc(battleId);
 
   try {
-    const { logMessage, playerDamage, monsterDamage, logEntry } = await runTransaction(db, async (transaction) => {
+    const { logMessage, playerDamage, monsterDamage, logEntry } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
 
-      if (!userDoc.exists()) throw new Error('找不到您的角色資料。');
-      if (!battleDoc.exists()) throw new Error('找不到指定的戰場。');
+      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
+      if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
@@ -124,9 +121,10 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       // Apply item effects
       if (equippedItemIds.length > 0) {
-        const itemDocs = await Promise.all(equippedItemIds.map(id => transaction.get(doc(db, 'items', id))));
+        const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
+        const itemDocs = await transaction.getAll(...itemRefs);
         itemDocs.forEach(itemDoc => {
-            if(itemDoc.exists()) {
+            if(itemDoc.exists) {
                 const item = itemDoc.data() as Item;
                 item.effects?.forEach(effect => {
                     if ('attribute' in effect) {
@@ -219,7 +217,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
            userId: userId,
            userFaction: user.factionId,
            logData: consolidatedLogMessage,
-           timestamp: serverTimestamp(),
+           timestamp: FieldValue.serverTimestamp(),
            turn: battle.turn, 
            type: 'player_attack',
            damage: finalPlayerDamage,
@@ -231,7 +229,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     // --- 6. Write to Realtime Database (outside transaction) ---
     if (logEntry) {
         const battleLogRtdbRef = ref(rtdb, `battle_buffer/${battleId}`);
-        // Replace Firestore serverTimestamp with a client-side timestamp for RTDB
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await push(battleLogRtdbRef, rtdbLogEntry);
     }

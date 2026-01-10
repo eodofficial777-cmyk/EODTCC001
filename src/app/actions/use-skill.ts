@@ -1,24 +1,20 @@
 
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-} from 'firebase/firestore';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { getDatabase, ref, push } from 'firebase/database';
 import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
+import { FieldValue } from 'firebase-admin/firestore';
 
+// RTDB needs client SDK for now
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const db = getFirestore(app);
 const rtdb = getDatabase(app);
 
 // Helper function to roll dice, needed for probabilistic damage
@@ -57,19 +53,20 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     return { success: false, error: '缺少必要的使用技能資訊。' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const battleRef = doc(db, 'combatEncounters', battleId);
-  const skillRef = doc(db, 'skills', skillId);
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(userId);
+  const battleRef = db.collection('combatEncounters').doc(battleId);
+  const skillRef = db.collection('skills').doc(skillId);
 
   try {
-    const { logMessage, logEntry } = await runTransaction(db, async (transaction) => {
+    const { logMessage, logEntry } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
       const skillDoc = await transaction.get(skillRef);
 
-      if (!userDoc.exists()) throw new Error('找不到您的角色資料。');
-      if (!battleDoc.exists()) throw new Error('找不到指定的戰場。');
-      if (!skillDoc.exists()) throw new Error('找不到指定的技能。');
+      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
+      if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
+      if (!skillDoc.exists) throw new Error('找不到指定的技能。');
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
@@ -168,14 +165,14 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       });
 
       // Log the action
-      const finalLogMessage = logMessages.join(' ');
+      const finalLogMessage = logMessages.length > 0 ? logMessages.join(' ') : `${user.roleName} 使用了「${skill.name}」。`;
       
       const logEntry: any = {
         encounterId: battleId,
         userId: userId,
         userFaction: user.factionId,
         logData: finalLogMessage,
-        timestamp: serverTimestamp(),
+        timestamp: FieldValue.serverTimestamp(),
         turn: battle.turn,
         type: 'skill_used',
       };
