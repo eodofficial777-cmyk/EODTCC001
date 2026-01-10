@@ -2,38 +2,25 @@
 'use server';
 
 import { getDatabase, ref, get, remove } from 'firebase/database';
-import { getFirestore, writeBatch, collection, doc, serverTimestamp } from 'firebase/firestore';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { firebaseConfig } from '@/firebase/config';
 import type { CombatLog } from '@/lib/types';
+import { FieldValue } from 'firebase-admin/firestore';
 
 
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
+// RTDB needs client SDK for now
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-
-const db = getFirestore(app);
 const rtdb = getDatabase(app);
-const auth = getAuth(app);
 
+// Use Admin SDK for Firestore
+const db = getAdminDb();
 
-async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed during log archival:', error);
-      throw new Error('管理員登入失敗，無法封存日誌。');
-    }
-  }
-}
 
 interface ArchiveResult {
     success: boolean;
@@ -45,7 +32,6 @@ interface ArchiveResult {
 
 export async function archiveAndProcessBattleLogs(battleId: string): Promise<ArchiveResult> {
   try {
-    await ensureAdminAuth();
     if (!battleId) {
       throw new Error('缺少戰場 ID。');
     }
@@ -58,7 +44,7 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
     }
 
     const logsData = snapshot.val();
-    const batch = writeBatch(db);
+    const batch = db.batch();
     let archivedCount = 0;
     
     // Process logs for damage stats
@@ -68,11 +54,11 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
       const log = logsData[key] as CombatLog;
       
       // Archive log to Firestore
-      const firestoreLogRef = doc(collection(db, 'combatEncounters', battleId, 'combatLogs'));
+      const firestoreLogRef = db.collection('combatEncounters').doc(battleId).collection('combatLogs').doc();
       batch.set(firestoreLogRef, {
         ...log,
         id: firestoreLogRef.id,
-        timestamp: serverTimestamp(), // Use server timestamp for consistency
+        timestamp: FieldValue.serverTimestamp(), // Use server timestamp for consistency
       });
       archivedCount++;
       
