@@ -1,39 +1,13 @@
 
 'use server';
 
-import { getFirestore, doc, setDoc, serverTimestamp, collection, updateDoc, arrayUnion, getDoc, writeBatch, increment } from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { firebaseConfig } from '@/firebase/config';
-import type { CombatEncounter, Monster, EndOfBattleRewards } from '@/lib/types';
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import type { CombatEncounter, Monster, EndOfBattleRewards, User } from '@/lib/types';
 import { randomUUID } from 'crypto';
 import { distributeRewards } from './distribute-rewards';
 import { archiveAndProcessBattleLogs } from './archive-battle-logs';
 
-
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
-const auth = getAuth(app);
-
-async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed during battle management:', error);
-      throw new Error('管理員登入失敗，無法管理戰場。');
-    }
-  }
-}
 
 interface CreateBattlePayload {
   name: string;
@@ -43,14 +17,13 @@ interface CreateBattlePayload {
 
 export async function createBattle(payload: CreateBattlePayload): Promise<{ success: boolean; error?: string }> {
   try {
-    await ensureAdminAuth();
-
+    const db = getAdminDb();
     const { name, monsters, rewards } = payload;
     const now = new Date();
     const prepTimeMinutes = 30;
     const preparationEndTime = new Date(now.getTime() + prepTimeMinutes * 60000);
 
-    const newBattleRef = doc(collection(db, 'combatEncounters'));
+    const newBattleRef = db.collection('combatEncounters').doc();
     
     const processedMonsters: Monster[] = monsters.map(m => ({
         ...m,
@@ -58,50 +31,50 @@ export async function createBattle(payload: CreateBattlePayload): Promise<{ succ
         originalHp: m.hp,
     }));
 
-    const newBattle: CombatEncounter = {
+    const newBattle: Omit<CombatEncounter, 'startTime' | 'preparationEndTime' | 'endTime'> & { startTime: FieldValue, preparationEndTime: Timestamp } = {
       id: newBattleRef.id,
       name,
       status: 'preparing',
-      startTime: serverTimestamp(),
-      preparationEndTime: preparationEndTime,
+      startTime: FieldValue.serverTimestamp(),
+      preparationEndTime: Timestamp.fromDate(preparationEndTime),
       monsters: processedMonsters,
       turn: 0,
       endOfBattleRewards: rewards,
     };
 
-    await setDoc(newBattleRef, newBattle);
+    await newBattleRef.set(newBattle);
 
     return { success: true };
   } catch (error: any) {
-    console.error('Failed to create battle:', error);
+    console.error('Failed to create battle with Admin SDK:', error);
     return { success: false, error: error.message || '開啟戰場失敗。' };
   }
 }
 
 export async function startBattle(battleId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    await ensureAdminAuth();
     if (!battleId) throw new Error('缺少戰場 ID。');
     
-    const battleRef = doc(db, 'combatEncounters', battleId);
-    await updateDoc(battleRef, { status: 'active' });
+    const db = getAdminDb();
+    const battleRef = db.collection('combatEncounters').doc(battleId);
+    await battleRef.update({ status: 'active' });
     
     return { success: true };
   } catch (error: any) {
-    console.error('Failed to start battle:', error);
+    console.error('Failed to start battle with Admin SDK:', error);
     return { success: false, error: error.message || '開始戰場失敗。' };
   }
 }
 
 export async function endBattle(battleId: string): Promise<{ success: boolean; error?: string; message?: string }> {
   try {
-    await ensureAdminAuth();
     if (!battleId) throw new Error('缺少戰場 ID。');
 
-    const battleRef = doc(db, 'combatEncounters', battleId);
-    const battleSnap = await getDoc(battleRef);
+    const db = getAdminDb();
+    const battleRef = db.collection('combatEncounters').doc(battleId);
+    const battleSnap = await battleRef.get();
 
-    if (!battleSnap.exists()) throw new Error('找不到指定的戰場。');
+    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
     
     const battleData = battleSnap.data() as CombatEncounter;
     
@@ -109,27 +82,26 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
       return { success: false, error: '戰場已經結束。' };
     }
 
-    await updateDoc(battleRef, { status: 'ended', endTime: serverTimestamp() });
+    await battleRef.update({ status: 'ended', endTime: FieldValue.serverTimestamp() });
 
     // --- Archive Logs and Process Stats ---
     const archiveResult = await archiveAndProcessBattleLogs(battleId);
     if (!archiveResult.success) {
         console.warn(`Warning: Battle ${battleId} was ended, but log archival failed: ${archiveResult.error}`);
-        // Decide if this should be a hard failure or just a warning
     }
 
     // --- Update participant stats (participatedBattleIds, hpZeroCount) ---
     const participants = Object.keys(battleData.participants || {});
     if (participants.length > 0) {
-        const batch = writeBatch(db);
+        const batch = db.batch();
         participants.forEach(userId => {
-            const userRef = doc(db, 'users', userId);
+            const userRef = db.collection('users').doc(userId);
             const participantData = battleData.participants?.[userId];
             const updates: { [key: string]: any } = {
-                participatedBattleIds: arrayUnion(battleId)
+                participatedBattleIds: FieldValue.arrayUnion(battleId)
             };
             if (participantData && participantData.hp <= 0) {
-                updates.hpZeroCount = increment(1);
+                updates.hpZeroCount = FieldValue.increment(1);
             }
             batch.update(userRef, updates);
         });
@@ -161,18 +133,18 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
     return { success: true, message: finalMessage };
 
   } catch (error: any) {
-    console.error('Failed to end battle:', error);
+    console.error('Failed to end battle with Admin SDK:', error);
     return { success: false, error: error.message || '結束戰場失敗。' };
   }
 }
 
 export async function addMonsterToBattle(battleId: string, monsterData: Omit<Monster, 'originalHp' | 'monsterId'>): Promise<{ success: boolean; error?: string }> {
     try {
-        await ensureAdminAuth();
         if (!battleId) throw new Error('缺少戰場 ID。');
         if (!monsterData) throw new Error('缺少災獸資料。');
 
-        const battleRef = doc(db, 'combatEncounters', battleId);
+        const db = getAdminDb();
+        const battleRef = db.collection('combatEncounters').doc(battleId);
         
         const newMonster: Monster = {
             ...monsterData,
@@ -180,13 +152,13 @@ export async function addMonsterToBattle(battleId: string, monsterData: Omit<Mon
             originalHp: monsterData.hp,
         };
 
-        await updateDoc(battleRef, {
-            monsters: arrayUnion(newMonster)
+        await battleRef.update({
+            monsters: FieldValue.arrayUnion(newMonster)
         });
 
         return { success: true };
     } catch (error: any) {
-        console.error('Failed to add monster to battle:', error);
+        console.error('Failed to add monster to battle with Admin SDK:', error);
         return { success: false, error: error.message || '增加災獸失敗。' };
     }
 }
