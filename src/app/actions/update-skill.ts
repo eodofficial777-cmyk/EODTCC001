@@ -1,34 +1,8 @@
+
 'use server';
 
-import { getFirestore, doc, setDoc, deleteDoc } from 'firebase/firestore';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { firebaseConfig } from '@/firebase/config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { Skill } from '@/lib/types';
-
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-
-const db = getFirestore(app);
-const auth = getAuth(app);
-
-async function ensureAdminAuth() {
-  if (auth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed during skill update:', error);
-      throw new Error('管理員登入失敗，無法更新技能。');
-    }
-  }
-}
 
 export async function updateSkill(payload: Partial<Skill> & { _delete?: boolean }): Promise<{ success?: boolean; error?: string }> {
   const { id, _delete, ...data } = payload;
@@ -38,21 +12,19 @@ export async function updateSkill(payload: Partial<Skill> & { _delete?: boolean 
   }
 
   try {
-    await ensureAdminAuth();
-    const docRef = doc(db, 'skills', id);
+    const db = getAdminDb();
+    const docRef = db.collection('skills').doc(id);
     
     if (_delete) {
-        await deleteDoc(docRef);
+        await docRef.delete();
         return { success: true };
     }
 
-    await setDoc(docRef, data, { merge: true });
+    await docRef.set(data, { merge: true });
 
     return { success: true };
   } catch (error: any) {
-    console.error(`Failed to update skill ${id}:`, error);
+    console.error(`Failed to update skill ${id} with Admin SDK:`, error);
     return { error: error.message || '更新技能失敗。' };
   }
 }
-
-    
