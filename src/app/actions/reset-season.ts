@@ -3,6 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { revalidatePath } from 'next/cache';
+import { Timestamp } from 'firebase-admin/firestore';
 import type { Task } from '@/lib/types';
 
 export async function resetSeason() {
@@ -52,18 +53,15 @@ export async function resetSeason() {
       }
     });
 
-    // 取得最終活躍人數
     const yeluCount = yeluActiveSet.size;
     const assocCount = assocActiveSet.size;
     const totalActive = yeluCount + assocCount;
 
     console.log(`📊 活躍人數統計 - 夜鷺: ${yeluCount}, 協會: ${assocCount}, 總計: ${totalActive}`);
 
-    // 3. 計算權重 (Weight)
     const yeluWeight = yeluCount > 0 ? (totalActive / yeluCount) : 1;
     const assocWeight = assocCount > 0 ? (totalActive / assocCount) : 1;
 
-    // 4. 計算最終加權分數 (Final Score)
     const yeluRawScore = currentData.yelu?.rawScore || 0;
     const assocRawScore = currentData.association?.rawScore || 0;
 
@@ -74,11 +72,10 @@ export async function resetSeason() {
     console.log(` - 夜鷺: ${yeluRawScore} * ${yeluWeight.toFixed(2)} = ${yeluFinalScore}`);
     console.log(` - 協會: ${assocRawScore} * ${assocWeight.toFixed(2)} = ${assocFinalScore}`);
 
-    // 5. 準備封存資料 (Archive Data)
     const archiveData = {
       id: `season-${new Date().toISOString().split('T')[0]}`,
-      archivedAt: new Date().toISOString(),
-      startDate: currentData.startDate?.toDate ? currentData.startDate.toDate().toISOString() : new Date().toISOString(),
+      archivedAt: Timestamp.now(),
+      startDate: currentData.startDate || Timestamp.now(),
       winner: yeluFinalScore > assocFinalScore ? 'yelu' : (assocFinalScore > yeluFinalScore ? 'association' : 'draw'),
       yelu: {
         rawScore: yeluRawScore,
@@ -98,13 +95,11 @@ export async function resetSeason() {
       }
     };
 
-    // 6. 寫入歷史紀錄
     await db.collection('war-seasons-archive').doc(archiveData.id).set(archiveData);
 
-    // 7. 重置當前賽季 (開啟新局)
     await currentSeasonRef.set({
       id: 'current',
-      startDate: new Date(),
+      startDate: Timestamp.now(),
       yelu: { rawScore: 0, activePlayers: [] },
       association: { rawScore: 0, activePlayers: [] }
     });

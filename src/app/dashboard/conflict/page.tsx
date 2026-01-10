@@ -159,14 +159,21 @@ export default function ConflictPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {archivedSeasons.map(season => (
-                        <TableRow key={season.id}>
-                          <TableCell>{new Date(season.archivedAt).toLocaleDateString()}</TableCell>
-                          <TableCell>{season.yelu?.finalScore.toLocaleString() ?? 0}</TableCell>
-                          <TableCell>{season.association?.finalScore.toLocaleString() ?? 0}</TableCell>
-                          <TableCell className="text-center">{getWinnerBadge(season)}</TableCell>
-                        </TableRow>
-                      ))}
+                      {archivedSeasons.map(season => {
+                        // Safe date handling
+                        const archivedDate = season.archivedAt instanceof Date 
+                            ? season.archivedAt 
+                            : new Date(season.archivedAt);
+                        
+                        return (
+                          <TableRow key={season.id}>
+                            <TableCell>{!isNaN(archivedDate.getTime()) ? archivedDate.toLocaleDateString() : 'N/A'}</TableCell>
+                            <TableCell>{season.yelu?.finalScore.toLocaleString() ?? 0}</TableCell>
+                            <TableCell>{season.association?.finalScore.toLocaleString() ?? 0}</TableCell>
+                            <TableCell className="text-center">{getWinnerBadge(season)}</TableCell>
+                          </TableRow>
+                        )
+                      })}
                     </TableBody>
                   </Table>
                 ) : (

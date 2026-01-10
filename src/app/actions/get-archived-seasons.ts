@@ -2,8 +2,10 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import type { ArchivedSeason, User } from '@/lib/types';
+import type { ArchivedSeason, User, Task } from '@/lib/types';
 import { firestore } from 'firebase-admin';
+import type { Timestamp } from 'firebase-admin/firestore';
+
 
 function findMvp(players: string[], contributions: Record<string, number>): string | undefined {
   if (players.length === 0) return undefined;
@@ -33,21 +35,28 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
     }
 
     const seasons = await Promise.all(snapshot.docs.map(async (doc: any) => {
-      const data = doc.data() as Omit<ArchivedSeason, 'id' | 'mvp'>;
+      const data = doc.data() as Omit<ArchivedSeason, 'id' | 'yelu' | 'association'> & {
+          yelu: Omit<ArchivedSeason['yelu'], 'mvp'>;
+          association: Omit<ArchivedSeason['association'], 'mvp'>;
+      };
       
       const allActivePlayers = [...(data.yelu.activePlayers || []), ...(data.association.activePlayers || []), ...(data.yelu.contributingWanderers || []), ...(data.association.contributingWanderers || [])];
       
       const contributions: Record<string, number> = {};
       if (allActivePlayers.length > 0) {
+        
+        const startDate = (data.startDate as Timestamp)?.toDate() || new Date(0);
+        const endDate = (data.archivedAt as Timestamp)?.toDate() || new Date();
+
         const tasksQuery = db.collection('tasks')
-          .where('submissionDate', '>=', new Date(data.startDate))
-          .where('submissionDate', '<=', new Date(data.archivedAt))
+          .where('submissionDate', '>=', startDate)
+          .where('submissionDate', '<=', endDate)
           .where('status', '==', 'approved')
           .where('userId', 'in', allActivePlayers);
 
         const tasksSnapshot = await tasksQuery.get();
         tasksSnapshot.forEach(taskDoc => {
-          const task = taskDoc.data();
+          const task = taskDoc.data() as Task;
           contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
         });
       }
@@ -58,6 +67,9 @@ export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]
       return {
         ...data,
         id: doc.id,
+        // Convert Timestamps to ISO strings for client-side serialization
+        startDate: (data.startDate as Timestamp)?.toDate().toISOString() || new Date().toISOString(),
+        archivedAt: (data.archivedAt as Timestamp)?.toDate().toISOString() || new Date().toISOString(),
         yelu: { ...data.yelu, mvp: yeluMvp },
         association: { ...data.association, mvp: associationMvp },
       } as ArchivedSeason;

@@ -1,5 +1,4 @@
 
-
 export interface User {
   id: string;
   roleName: string;
@@ -223,8 +222,8 @@ export interface AdminNotification {
 
 export interface ArchivedSeason {
   id: string;
-  startDate: string;
-  archivedAt: string;
+  startDate: any; // Timestamp or string
+  archivedAt: any; // Timestamp or string
   winner: 'yelu' | 'association' | 'draw';
   yelu: {
     rawScore: number;
