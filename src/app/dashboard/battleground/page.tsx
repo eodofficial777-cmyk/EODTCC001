@@ -414,7 +414,7 @@ export default function BattlegroundPage() {
                 id: key,
                 ...((value as any) as Omit<CombatLog, 'id'>)
             }));
-            logsArray.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+            logsArray.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
             setBattleLogs(logsArray);
         } else {
             setBattleLogs([]);
@@ -721,6 +721,7 @@ export default function BattlegroundPage() {
                                         <TooltipProvider key={skill.id}><Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button 
+                                                    type="button"
                                                     variant="outline" 
                                                     className="w-full justify-between"
                                                     onClick={() => handleSkillClick(skill)}
@@ -760,6 +761,7 @@ export default function BattlegroundPage() {
                                     <TooltipProvider key={item.id}><Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button 
+                                                type="button"
                                                 variant="outline" 
                                                 className="w-full justify-between"
                                                 onClick={() => handleItemClick(item)}
@@ -832,7 +834,7 @@ export default function BattlegroundPage() {
                   <CardContent>
                       <ScrollArea className="h-64" ref={scrollAreaRef}>
                           <div className="space-y-3 text-sm font-mono pr-4">
-                              {battleLogs && battleLogs.length > 0 ? battleLogs.slice().reverse().map(log => (
+                              {battleLogs && battleLogs.length > 0 ? battleLogs.map(log => (
                                   <p key={log.id}>
                                       <span className="text-muted-foreground/80 mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
                                       <span>{log.logData}</span>
