@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { Shield, Gem, ScrollText, Package, Check, Hammer } from 'lucide-react';
-import { useDoc, useFirestore, useUser, useMemoFirebase, useStorage } from '@/firebase';
+import { useDoc, useFirestore, useUser, useMemoFirebase, useStorage, useCollection } from '@/firebase';
 import { doc, collection, query, orderBy, limit } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { FACTIONS, RACES } from '@/lib/game-data';
@@ -399,7 +399,7 @@ export default function DashboardPage() {
     () => (user ? query(collection(firestore, `users/${user.uid}/activityLogs`), orderBy('timestamp', 'desc'), limit(5)) : null),
     [user, firestore]
   );
-  const { data: recentLogs, isLoading: isLogsLoading } = useDoc(activityLogQuery);
+  const { data: recentLogs, isLoading: isLogsLoading } = useCollection(activityLogQuery);
   
   const faction = userData?.factionId ? FACTIONS[userData.factionId as keyof typeof FACTIONS] : null;
   const race = userData?.raceId ? RACES[userData.raceId as keyof typeof RACES] : null;
