@@ -424,15 +424,6 @@ export default function BattlegroundPage() {
     return () => off(logsRef, 'value', listener);
   }, [database, currentBattle?.id]);
 
-
-  useEffect(() => {
-    const viewport = scrollAreaRef.current?.querySelector('div[data-radix-scroll-area-viewport]');
-    if (viewport) {
-        viewport.scrollTop = viewport.scrollHeight;
-    }
-  }, [battleLogs]);
-
-
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -540,7 +531,7 @@ export default function BattlegroundPage() {
     try {
       const result = await useBattleItem({
         userId: user.uid,
-        battleId: currentBattle.id,
+        battleId: item.id,
         itemId: item.id,
         targetMonsterId,
       });
@@ -832,7 +823,7 @@ export default function BattlegroundPage() {
                   <CardContent>
                       <ScrollArea className="h-64" ref={scrollAreaRef}>
                           <div className="space-y-3 text-sm font-mono pr-4">
-                              {battleLogs && battleLogs.length > 0 ? battleLogs.map(log => (
+                              {battleLogs && battleLogs.length > 0 ? battleLogs.slice().reverse().map(log => (
                                   <p key={log.id}>
                                       <span className="text-muted-foreground/80 mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
                                       <span>{log.logData}</span>
