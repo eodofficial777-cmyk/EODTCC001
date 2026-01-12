@@ -51,6 +51,7 @@ import { useRouter } from 'next/navigation';
 import { RACES, FACTIONS } from '@/lib/game-data';
 import type { RegistrationStatus } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
+import imageCompression from 'browser-image-compression';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const urlSchema = z.string().url('請輸入有效的網址');
@@ -164,16 +165,36 @@ export default function AuthPage() {
       );
       const user = userCredential.user;
 
+      const compressionOptions = {
+        maxSizeMB: 0.5,
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+      };
+
       let avatarUrl = '';
       if (values.avatarType === 'upload' && values.avatarFile) {
-        avatarUrl = await uploadFile(values.avatarFile, `users/${user.uid}/avatar`);
+        try {
+          const compressedFile = await imageCompression(values.avatarFile, compressionOptions);
+          avatarUrl = await uploadFile(compressedFile, `users/${user.uid}/avatar`);
+        } catch (compressionError) {
+          console.error("頭像壓縮失敗:", compressionError);
+          // Fallback to original file
+          avatarUrl = await uploadFile(values.avatarFile, `users/${user.uid}/avatar`);
+        }
       } else {
         avatarUrl = values.avatarUrl!;
       }
 
       let characterSheetUrl = '';
       if (values.characterSheetType === 'upload' && values.characterSheetFile) {
-        characterSheetUrl = await uploadFile(values.characterSheetFile, `users/${user.uid}/character_sheet`);
+        try {
+          const compressedFile = await imageCompression(values.characterSheetFile, compressionOptions);
+          characterSheetUrl = await uploadFile(compressedFile, `users/${user.uid}/character_sheet`);
+        } catch (compressionError) {
+           console.error("角色卡壓縮失敗:", compressionError);
+           // Fallback to original file
+           characterSheetUrl = await uploadFile(values.characterSheetFile, `users/${user.uid}/character_sheet`);
+        }
       } else {
         characterSheetUrl = values.characterSheetUrl!;
       }
