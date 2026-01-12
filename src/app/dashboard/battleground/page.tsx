@@ -79,21 +79,12 @@ function formatEffect(effect: AttributeEffect | TriggeredEffect | ActiveBuff | S
 }
 
 
-const BattleTimer = ({ battle }: { battle: CombatEncounter | null }) => {
+const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, onRefresh: () => void }) => {
     const [timeLeft, setTimeLeft] = useState('');
-    const firestore = useFirestore();
-
-    const battleCollectionQuery = useMemoFirebase(() => {
-      if (!firestore) return null;
-      return collection(firestore, 'combatEncounters');
-    }, [firestore]);
-    
-    const { mutate: mutateBattle } = useCollection<CombatEncounter>(battleCollectionQuery);
-
 
     const onCountdownFinished = useCallback(() => {
-        mutateBattle(); // Re-fetch the battle data
-    }, [mutateBattle]);
+        onRefresh();
+    }, [onRefresh]);
 
 
     useEffect(() => {
@@ -872,7 +863,7 @@ export default function BattlegroundPage() {
 
         {/* Right Column: Player Status & Resources */}
         <div className="lg:col-span-1 space-y-6">
-            <BattleTimer battle={currentBattle} />
+            <BattleTimer battle={currentBattle} onRefresh={mutateBattle} />
             
             <PlayerStatus userData={userData} battleHP={isBattleActive ? battleHP : userData?.attributes.hp} equippedItems={isBattleActive ? equippedItems : []} activeBuffs={isBattleActive ? activeBuffs : []} allItems={allItems} />
             
