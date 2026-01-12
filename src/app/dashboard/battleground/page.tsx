@@ -390,11 +390,16 @@ export default function BattlegroundPage() {
     refreshBattleData();
   }, [refreshBattleData]);
 
+  const factionId = userData?.factionId;
+  const raceId = userData?.raceId;
+
   useEffect(() => {
     async function fetchStaticData() {
-        if (!userData) return;
+        if (!factionId || !raceId) return;
+        
         setIsStaticDataLoading(true);
-        const { data, error } = await getGameData({ factionId: userData.factionId, raceId: userData.raceId });
+        const { data, error } = await getGameData({ factionId, raceId });
+        
         if (error) {
             toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
         } else if (data) {
@@ -402,10 +407,8 @@ export default function BattlegroundPage() {
         }
         setIsStaticDataLoading(false);
     }
-    if (userData) {
-      fetchStaticData();
-    }
-  }, [userData, toast]);
+    fetchStaticData();
+  }, [factionId, raceId, toast]);
 
   const allItems = staticData?.items;
   const availableSkills = staticData?.skills;
