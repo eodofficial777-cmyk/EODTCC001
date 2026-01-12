@@ -424,6 +424,15 @@ export default function BattlegroundPage() {
     return () => off(logsRef, 'value', listener);
   }, [database, currentBattle?.id]);
 
+  useEffect(() => {
+    if (scrollAreaRef.current) {
+        const scrollContainer = scrollAreaRef.current.querySelector('div:first-child > div:first-child');
+        if (scrollContainer) {
+            scrollContainer.scrollTop = 0;
+        }
+    }
+  }, [battleLogs]);
+
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -531,7 +540,7 @@ export default function BattlegroundPage() {
     try {
       const result = await useBattleItem({
         userId: user.uid,
-        battleId: item.id,
+        battleId: currentBattle.id,
         itemId: item.id,
         targetMonsterId,
       });
