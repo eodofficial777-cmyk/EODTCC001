@@ -20,24 +20,39 @@ let dataCache: {
 
 const CACHE_DURATION_MINUTES = 5;
 
-export async function getGameData(): Promise<{ data?: GameData; error?: string }> {
+interface GetDataOptions {
+    factionId?: string;
+    raceId?: string;
+}
+
+export async function getGameData(options: GetDataOptions = {}): Promise<{ data?: GameData; error?: string }> {
   const now = Date.now();
   const cacheDurationMs = CACHE_DURATION_MINUTES * 60 * 1000;
+  const { factionId, raceId } = options;
+  
+  // Use a different cache key if skills are filtered
+  const isSkillCacheSpecific = factionId && raceId;
 
-  // Check if cache is valid
-  if (dataCache && (now - dataCache.timestamp < cacheDurationMs)) {
+  // Check if a general (non-skill-filtered) cache is valid
+  if (!isSkillCacheSpecific && dataCache && (now - dataCache.timestamp < cacheDurationMs)) {
     return { data: dataCache.data };
   }
 
   try {
     const adminDb = getAdminDb();
     
+    let skillsQuery: FirebaseFirestore.Query = adminDb.collection('skills');
+    if (factionId && raceId) {
+        skillsQuery = skillsQuery.where('factionId', '==', factionId).where('raceId', '==', raceId);
+    }
+    
+    // Always fetch other data as they are global
     const [itemsSnapshot, titlesSnapshot, taskTypesSnapshot, craftRecipesSnapshot, skillsSnapshot] = await Promise.all([
       adminDb.collection('items').get(),
       adminDb.collection('titles').get(),
       adminDb.collection('taskTypes').get(),
       adminDb.collection('craftRecipes').get(),
-      adminDb.collection('skills').get(),
+      skillsQuery.get(),
     ]);
 
     const items = itemsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Item));
@@ -48,11 +63,13 @@ export async function getGameData(): Promise<{ data?: GameData; error?: string }
     
     const newCacheData = { items, titles, taskTypes, craftRecipes, skills };
 
-    // Update the cache
-    dataCache = {
-      data: newCacheData,
-      timestamp: now,
-    };
+    // Only update the main cache if it's not a specific skill query
+    if (!isSkillCacheSpecific) {
+        dataCache = {
+          data: newCacheData,
+          timestamp: now,
+        };
+    }
 
     return { data: newCacheData };
 

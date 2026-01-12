@@ -30,6 +30,7 @@ import { useBattleItem } from '@/app/actions/use-battle-item';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogClose } from '@/components/ui/dialog';
+import { getGameData } from '@/app/actions/get-game-data';
 
 // --- Sub-components for better organization ---
 
@@ -360,6 +361,29 @@ export default function BattlegroundPage() {
   const userDocRef = useMemoFirebase(() => (user ? doc(firestore, `users/${user.uid}`) : null), [user, firestore]);
   const { data: userData, isLoading: isUserDataLoading, mutate: mutateUser } = useDoc<User>(userDocRef);
 
+  const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
+  const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
+
+  useEffect(() => {
+    async function fetchStaticData() {
+        if (!userData) return;
+        setIsStaticDataLoading(true);
+        const { data, error } = await getGameData({ factionId: userData.factionId, raceId: userData.raceId });
+        if (error) {
+            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+        } else if (data) {
+            setStaticData({ items: data.items, skills: data.skills });
+        }
+        setIsStaticDataLoading(false);
+    }
+    if (userData) {
+      fetchStaticData();
+    }
+  }, [userData, toast]);
+
+  const allItems = staticData?.items;
+  const availableSkills = staticData?.skills;
+
   const latestBattleQuery = useMemoFirebase(
     () => (firestore ? query(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1)) : null),
     [firestore]
@@ -405,15 +429,6 @@ export default function BattlegroundPage() {
     }
   }, [battleLogs]);
 
-
-  const allItemsQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'items') : null), [firestore]);
-  const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(allItemsQuery);
-
-  const skillsQuery = useMemoFirebase(() => {
-    if (!firestore || !userData?.factionId || !userData?.raceId) return null;
-    return query(collection(firestore, 'skills'), where('factionId', '==', userData.factionId), where('raceId', '==', userData.raceId));
-  }, [firestore, userData]);
-  const { data: availableSkills } = useCollection<Skill>(skillsQuery);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
@@ -600,7 +615,7 @@ export default function BattlegroundPage() {
   }, [currentBattle]);
 
 
-  const isLoading = isUserLoading || isUserDataLoading || areItemsLoading || isBattleLoading;
+  const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading;
   
   if (isLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
@@ -884,7 +899,7 @@ export default function BattlegroundPage() {
                 </TabsContent>
                  <TabsContent value="items" className="mt-4">
                      <Card><CardContent className="p-4 space-y-2">
-                        {inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (
+                        {isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (
                              <TooltipProvider key={item.id}><Tooltip>
                                 <TooltipTrigger asChild>
                                     <div className="flex items-center justify-between p-2 border rounded-md">
@@ -914,7 +929,7 @@ export default function BattlegroundPage() {
                             <CardTitle className='text-base'>技能列表</CardTitle>
                         </CardHeader>
                         <CardContent className="p-4 space-y-2">
-                             {availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => {
+                             {isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => {
                                     const cooldownTurns = skillCooldowns[skill.id] || 0;
                                     const isCoolingDown = cooldownTurns > 0;
                                     return (
