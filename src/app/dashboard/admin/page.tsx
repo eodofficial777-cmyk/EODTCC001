@@ -1,3 +1,4 @@
+
 'use client';
 
 import {
@@ -821,7 +822,7 @@ function ItemEditor({
             <Label htmlFor="item-imageUrl">圖片</Label>
              <Tabs value={imageSource} onValueChange={(v) => setImageSource(v as any)} className="w-full">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="url">噗浪圖床網址</TabsTrigger>
+                <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
                 <TabsTrigger value="upload">上傳檔案</TabsTrigger>
               </TabsList>
               <TabsContent value="url" className="mt-2">
