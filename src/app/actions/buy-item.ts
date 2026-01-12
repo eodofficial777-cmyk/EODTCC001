@@ -57,9 +57,12 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
       }
 
       // All checks passed, perform the updates
+      // We manually construct the new array to allow for duplicates (stacking)
+      const newItemsArray = [...userItems, itemId];
+      
       const userUpdateData = {
         currency: FieldValue.increment(-item.price),
-        items: FieldValue.arrayUnion(itemId),
+        items: newItemsArray,
       };
       
       transaction.update(userRef, userUpdateData);
