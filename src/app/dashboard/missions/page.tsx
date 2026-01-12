@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -55,8 +56,8 @@ import { getUserTasks } from '@/app/actions/get-user-tasks';
 import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
-import { RefreshCw, Gift, Award, Heart, Shield, Gem } from 'lucide-react';
-import type { TaskType, Title, Item } from '@/lib/types';
+import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2 } from 'lucide-react';
+import type { TaskType, Title, Item, Task } from '@/lib/types';
 
 
 const formSchema = z.object({
@@ -350,13 +351,57 @@ function MissionSubmitForm({
   );
 }
 
-function AllSubmissionsFeed({ tasks, isLoading, onRefresh, taskTypes, onFilterChange }: { tasks: any[] | null; isLoading: boolean; onRefresh: () => void; taskTypes: TaskType[]; onFilterChange: (filters: TaskFilter) => void; }) {
+function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
+  const { toast } = useToast();
+  const [tasks, setTasks] = React.useState<Task[]>([]);
   const [filters, setFilters] = React.useState<TaskFilter>({});
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [isLoadingMore, setIsLoadingMore] = React.useState(false);
+  const [lastVisible, setLastVisible] = React.useState<string | null>(null);
+  const [hasMore, setHasMore] = React.useState(true);
+
+  const fetchTasks = React.useCallback(async (newFilters?: TaskFilter, loadMore = false) => {
+    if (!loadMore) {
+      setIsLoading(true);
+      setTasks([]);
+      setLastVisible(null);
+      setHasMore(true);
+    } else {
+      setIsLoadingMore(true);
+    }
+    
+    const currentFilters = newFilters !== undefined ? newFilters : filters;
+
+    try {
+      const result = await getTasks({
+        filters: currentFilters,
+        limit: 20,
+        lastVisibleId: loadMore ? lastVisible : null,
+      });
+
+      if (result.error) throw new Error(result.error);
+
+      setTasks(prev => loadMore ? [...prev, ...result.tasks] : result.tasks);
+      setLastVisible(result.lastDocId);
+      setHasMore(result.tasks.length === 20);
+
+    } catch (error: any) {
+       toast({ variant: 'destructive', title: '讀取任務失敗', description: error.message });
+    } finally {
+      setIsLoading(false);
+      setIsLoadingMore(false);
+    }
+  }, [filters, lastVisible, toast]);
+
+  React.useEffect(() => {
+    fetchTasks();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleFilterChange = (key: keyof TaskFilter, value: string) => {
     const newFilters = { ...filters, [key]: value === 'all' ? undefined : value };
     setFilters(newFilters);
-    onFilterChange(newFilters);
+    fetchTasks(newFilters, false);
   };
   
   const getFactionBadge = (factionId: string) => {
@@ -383,8 +428,8 @@ function AllSubmissionsFeed({ tasks, isLoading, onRefresh, taskTypes, onFilterCh
                 <CardTitle className="font-headline">所有任務</CardTitle>
                 <CardDescription>看看大家的創作吧</CardDescription>
             </div>
-            <Button variant="ghost" size="icon" onClick={onRefresh} disabled={isLoading}>
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <Button variant="ghost" size="icon" onClick={() => fetchTasks(filters, false)} disabled={isLoading || isLoadingMore}>
+              <RefreshCw className={`h-4 w-4 ${isLoading || isLoadingMore ? 'animate-spin' : ''}`} />
             </Button>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 pt-4">
@@ -424,7 +469,7 @@ function AllSubmissionsFeed({ tasks, isLoading, onRefresh, taskTypes, onFilterCh
               {isLoading && Array.from({ length: 10 }).map((_, i) => 
                 <TableRow key={i}><TableCell colSpan={5}><Skeleton className="h-8 w-full" /></TableCell></TableRow>
               )}
-              {tasks && tasks.map((task) => {
+              {!isLoading && tasks.map((task) => {
                 const { name, category } = getTaskInfo(task.taskTypeId);
                 return (
                   <TableRow key={task.id}>
@@ -440,7 +485,7 @@ function AllSubmissionsFeed({ tasks, isLoading, onRefresh, taskTypes, onFilterCh
                   </TableRow>
                 );
               })}
-              {!isLoading && tasks?.length === 0 && (
+              {!isLoading && tasks.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="text-center h-24 text-muted-foreground">目前沒有人提交任務。</TableCell>
                 </TableRow>
@@ -449,6 +494,13 @@ function AllSubmissionsFeed({ tasks, isLoading, onRefresh, taskTypes, onFilterCh
           </Table>
         </ScrollArea>
       </CardContent>
+       {hasMore && (
+          <CardFooter className="justify-center">
+            <Button onClick={() => fetchTasks(filters, true)} disabled={isLoadingMore}>
+              {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/>載入中...</> : '載入更多'}
+            </Button>
+          </CardFooter>
+        )}
     </Card>
   );
 }
@@ -561,8 +613,6 @@ export default function MissionsPage() {
 
   const [staticData, setStaticData] = React.useState<{taskTypes: TaskType[], items: Item[], titles: Title[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = React.useState(true);
-  const [tasks, setTasks] = React.useState<any[] | null>(null);
-  const [tasksLoading, setTasksLoading] = React.useState(true);
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
   
   const { toast } = useToast();
@@ -583,34 +633,9 @@ export default function MissionsPage() {
 
 
   const handleTaskSubmitted = () => {
-    loadTasks();
     mutateUser();
     setRefreshTrigger(t => t + 1);
   };
-
-  const loadTasks = React.useCallback(async (filters: TaskFilter = {}) => {
-    setTasksLoading(true);
-    try {
-      const result = await getTasks(filters);
-      if (result.error) {
-        throw new Error(result.error);
-      }
-      setTasks(result.tasks || []);
-    } catch (error: any) {
-      toast({
-        variant: 'destructive',
-        title: '載入任務失敗',
-        description: error.message,
-      });
-      setTasks([]);
-    } finally {
-      setTasksLoading(false);
-    }
-  }, [toast]);
-
-  React.useEffect(() => {
-    loadTasks();
-  }, [loadTasks]);
 
   const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading;
 
@@ -650,11 +675,7 @@ export default function MissionsPage() {
             </div>
             <div className="lg:col-span-2">
                 <AllSubmissionsFeed
-                tasks={tasks}
-                isLoading={tasksLoading}
-                onRefresh={() => loadTasks()}
-                taskTypes={staticData?.taskTypes || []}
-                onFilterChange={loadTasks}
+                  taskTypes={staticData?.taskTypes || []}
                 />
             </div>
             <div className="lg:col-span-3">
