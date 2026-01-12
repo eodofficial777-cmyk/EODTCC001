@@ -60,7 +60,7 @@ export function useDoc<T = any>(
     setIsLoading(true);
     try {
         const docSnap = await getDoc(memoizedDocRef);
-        if (docSnap.exists()) {
+        if (docSnap.exists) {
             setData({ ...(docSnap.data() as T), id: docSnap.id });
         } else {
             setData(null);
@@ -87,7 +87,7 @@ export function useDoc<T = any>(
     const unsubscribe = onSnapshot(
       memoizedDocRef,
       (snapshot: DocumentSnapshot<DocumentData>) => {
-        if (snapshot.exists()) {
+        if (snapshot.exists) {
           setData({ ...(snapshot.data() as T), id: snapshot.id });
         } else {
           setData(null);
