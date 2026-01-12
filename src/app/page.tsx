@@ -52,6 +52,7 @@ import { RACES, FACTIONS } from '@/lib/game-data';
 import type { RegistrationStatus } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const urlSchema = z.string().url('請輸入有效的網址');
 const fileSchema = z.custom<File>((val) => val instanceof File, '請選擇一個檔案').optional();
 
@@ -80,11 +81,18 @@ const registerSchema = z.object({
     if (data.avatarType === 'upload' && !data.avatarFile) {
         ctx.addIssue({ code: 'custom', message: '請選擇一個大頭貼檔案', path: ['avatarFile'] });
     }
+    if (data.avatarFile && data.avatarFile.size > MAX_FILE_SIZE) {
+        ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['avatarFile'] });
+    }
+
     if (data.characterSheetType === 'url' && (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success)) {
         ctx.addIssue({ code: 'custom', message: '請輸入有效的角色卡網址', path: ['characterSheetUrl'] });
     }
     if (data.characterSheetType === 'upload' && !data.characterSheetFile) {
         ctx.addIssue({ code: 'custom', message: '請選擇一個角色卡檔案', path: ['characterSheetFile'] });
+    }
+    if (data.characterSheetFile && data.characterSheetFile.size > MAX_FILE_SIZE) {
+        ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['characterSheetFile'] });
     }
 });
 
