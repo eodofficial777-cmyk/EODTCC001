@@ -1,51 +1,35 @@
 'use server';
 
-import {
-  getFirestore,
-  doc,
-  runTransaction,
-  serverTimestamp,
-  arrayUnion,
-  arrayRemove,
-  collection,
-  writeBatch,
-  getDocs,
-  query,
-  where,
-  updateDoc,
-} from 'firebase/firestore';
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import { FieldValue, Transaction, DocumentReference } from 'firebase-admin/firestore';
+import type { User, Item, CombatEncounter } from '@/lib/types';
+import { getDocs, query, collection, where, writeBatch, doc, getFirestore, updateDoc } from 'firebase/firestore';
 import { initializeApp, getApps } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
-import type { User, Item, CombatEncounter } from '@/lib/types';
 
+// We need the client SDK for the battle reset logic, but Admin SDK for the main transaction.
 let app;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const db = getFirestore(app);
+const clientDb = getFirestore(app);
 
-interface CraftItemPayload {
-  userId: string;
-  baseItemId: string;
-  materialItemId: string;
-  targetItemId: string;
-}
 
-// Helper function to reset a user's equipped items in active battles
+// Helper function to reset a user's equipped items in active battles using CLIENT SDK
 async function resetUserEquipmentInActiveBattles(userId: string) {
-    const q = query(collection(db, 'combatEncounters'), where('status', 'in', ['preparing', 'active']));
+    const q = query(collection(clientDb, 'combatEncounters'), where('status', 'in', ['preparing', 'active']));
     const querySnapshot = await getDocs(q);
     
-    const batch = writeBatch(db);
+    const batch = writeBatch(clientDb);
 
     querySnapshot.forEach(docSnap => {
         const encounter = docSnap.data() as CombatEncounter;
         if (encounter.participants && encounter.participants[userId]) {
             const userParticipant = encounter.participants[userId];
             if (userParticipant.equippedItems && userParticipant.equippedItems.length > 0) {
-                 const battleDocRef = doc(db, 'combatEncounters', docSnap.id);
+                 const battleDocRef = doc(clientDb, 'combatEncounters', docSnap.id);
                  const fieldPath = `participants.${userId}.equippedItems`;
                  batch.update(battleDocRef, { [fieldPath]: [] });
             }
@@ -56,7 +40,7 @@ async function resetUserEquipmentInActiveBattles(userId: string) {
 }
 
 
-export async function craftItem(payload: CraftItemPayload): Promise<{ success: boolean; error?: string }> {
+export async function craftItem(payload: { userId: string; baseItemId: string; materialItemId: string; targetItemId: string; }): Promise<{ success: boolean; error?: string }> {
   const { userId, baseItemId, materialItemId, targetItemId } = payload;
   
   if (!userId || !baseItemId || !materialItemId || !targetItemId) {
@@ -67,13 +51,14 @@ export async function craftItem(payload: CraftItemPayload): Promise<{ success: b
     return { success: false, error: '基底與材料不能是同一個物品。' };
   }
 
-  const userRef = doc(db, 'users', userId);
-  const baseItemRef = doc(db, 'items', baseItemId);
-  const materialItemRef = doc(db, 'items', materialItemId);
-  const targetItemRef = doc(db, 'items', targetItemId);
+  const db = getAdminDb(); // Use Admin SDK
+  const userRef = db.collection('users').doc(userId);
+  const baseItemRef = db.collection('items').doc(baseItemId);
+  const materialItemRef = db.collection('items').doc(materialItemId);
+  const targetItemRef = db.collection('items').doc(targetItemId);
 
   try {
-    const result = await runTransaction(db, async (transaction) => {
+    const result = await db.runTransaction(async (transaction: Transaction) => {
       const [userDoc, baseItemDoc, materialItemDoc, targetItemDoc] = await Promise.all([
         transaction.get(userRef),
         transaction.get(baseItemRef),
@@ -81,7 +66,7 @@ export async function craftItem(payload: CraftItemPayload): Promise<{ success: b
         transaction.get(targetItemRef),
       ]);
 
-      if (!userDoc.exists()) throw new Error('找不到您的角色資料。');
+      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
       if (!baseItemDoc.exists() || !materialItemDoc.exists() || !targetItemDoc.exists()) {
         throw new Error('合成所選的其中一項物品不存在。');
       }
@@ -101,21 +86,24 @@ export async function craftItem(payload: CraftItemPayload): Promise<{ success: b
       if (!userItems.includes(baseItemId)) throw new Error(`您沒有「${baseItem.name}」。`);
       if (!userItems.includes(materialItemId)) throw new Error(`您沒有「${materialItem.name}」。`);
 
-      // 3. Perform atomic update
+      // 3. Perform atomic update using FieldValue for array operations
       const itemsToRemove = [baseItemId, materialItemId];
-      const updatedItems = userItems.filter(id => !itemsToRemove.includes(id));
-      updatedItems.push(targetItemId);
+      
+      // Admin SDK doesn't have a direct equivalent of client's array filter + push.
+      // We read, modify in memory, then write back the entire array.
+      const newItemsArray = userItems.filter(id => !itemsToRemove.includes(id));
+      newItemsArray.push(targetItemId);
 
       transaction.update(userRef, {
-        items: updatedItems,
+        items: newItemsArray,
       });
       
       // 4. Create activity log
-      const activityLogRef = doc(collection(db, `users/${userId}/activityLogs`));
+      const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
         userId: userId,
-        timestamp: serverTimestamp(),
+        timestamp: FieldValue.serverTimestamp(),
         description: `合成了裝備「${targetItem.name}」`,
         change: `消耗了 ${baseItem.name} 與 ${materialItem.name}`
       });
