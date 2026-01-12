@@ -91,6 +91,7 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
         if (!battle) return;
 
         let targetTime: Date | null = null;
+        // Firestore timestamps can be null, so check before calling toDate()
         if (battle.status === 'preparing' && battle.preparationEndTime) {
             targetTime = battle.preparationEndTime.toDate();
         } else if (battle.status === 'active' && battle.startTime) {
@@ -314,12 +315,11 @@ const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCoold
     useEffect(() => {
         if (cooldown <= 0) {
             setRemainingTime(0);
-            progressRef.current = 0; // Should be 0, not 100, if we're not showing it
+            progressRef.current = 0;
             return;
         }
 
         let animationFrameId: number;
-
         const frame = () => {
             const now = Date.now();
             const elapsed = now - cooldown;
@@ -339,10 +339,7 @@ const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCoold
         
         animationFrameId = requestAnimationFrame(frame);
 
-        return () => {
-            cancelAnimationFrame(animationFrameId);
-        };
-
+        return () => cancelAnimationFrame(animationFrameId);
     }, [cooldown, onCooldownEnd]);
 
     if (cooldown === 0 || remainingTime <= 0) {
@@ -373,16 +370,22 @@ export default function BattlegroundPage() {
   const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
 
-  const [currentBattle, setCurrentBattle] = useState<CombatEncounter | null>(null);
+  const [currentBattleId, setCurrentBattleId] = useState<string | null>(null);
   const [isBattleLoading, setIsBattleLoading] = useState(true);
+
+  const battleDocRef = useMemoFirebase(() => 
+    currentBattleId ? doc(firestore, 'combatEncounters', currentBattleId) : null
+  , [currentBattleId, firestore]);
+
+  const { data: currentBattle, mutate: mutateBattle } = useDoc<CombatEncounter>(battleDocRef);
 
   const refreshBattleData = useCallback(async () => {
     if (!firestore) return;
     setIsBattleLoading(true);
     const q = query(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
     const snapshot = await getDocs(q);
-    const battle = snapshot.empty ? null : { id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as CombatEncounter;
-    setCurrentBattle(battle);
+    const battle = snapshot.empty ? null : snapshot.docs[0];
+    setCurrentBattleId(battle ? battle.id : null);
     setIsBattleLoading(false);
   }, [firestore]);
 
@@ -511,7 +514,7 @@ export default function BattlegroundPage() {
             supportedFaction: supportedFaction || null
         });
         if (error) throw new Error(error);
-        await refreshBattleData();
+        mutateBattle();
         setActionCooldown(Date.now());
     } catch (error: any) {
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
@@ -534,7 +537,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
-      await refreshBattleData();
+      mutateBattle();
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
@@ -566,7 +569,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
-      await refreshBattleData();
+      mutateBattle();
       mutateUser(); // Re-fetch user data to update inventory
       setActionCooldown(Date.now());
     } catch (error: any) {
@@ -612,7 +615,7 @@ export default function BattlegroundPage() {
     
     const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
     await updateDoc(battleDocRef, { participants });
-    await refreshBattleData();
+    mutateBattle();
   }
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
@@ -628,7 +631,7 @@ export default function BattlegroundPage() {
 
       const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
       await updateDoc(battleDocRef, { participants });
-      await refreshBattleData();
+      mutateBattle();
   }
   
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
