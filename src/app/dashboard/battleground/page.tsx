@@ -16,8 +16,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird, Users, EyeOff, Sparkles, AlertCircle } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useUser, useFirestore, useDoc, useMemoFirebase, useCollection, useDatabase } from '@/firebase';
-import { doc, collection, query, orderBy, limit, where, updateDoc } from 'firebase/firestore';
+import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase } from '@/firebase';
+import { doc, collection, query, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
 import { ref, onValue, off } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FACTIONS, RACES } from '@/lib/game-data';
@@ -314,7 +314,7 @@ const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCoold
     useEffect(() => {
         if (cooldown <= 0) {
             setRemainingTime(0);
-            progressRef.current = 100;
+            progressRef.current = 0; // Should be 0, not 100, if we're not showing it
             return;
         }
 
@@ -373,6 +373,23 @@ export default function BattlegroundPage() {
   const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
 
+  const [currentBattle, setCurrentBattle] = useState<CombatEncounter | null>(null);
+  const [isBattleLoading, setIsBattleLoading] = useState(true);
+
+  const refreshBattleData = useCallback(async () => {
+    if (!firestore) return;
+    setIsBattleLoading(true);
+    const q = query(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
+    const snapshot = await getDocs(q);
+    const battle = snapshot.empty ? null : { id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as CombatEncounter;
+    setCurrentBattle(battle);
+    setIsBattleLoading(false);
+  }, [firestore]);
+
+  useEffect(() => {
+    refreshBattleData();
+  }, [refreshBattleData]);
+
   useEffect(() => {
     async function fetchStaticData() {
         if (!userData) return;
@@ -393,12 +410,6 @@ export default function BattlegroundPage() {
   const allItems = staticData?.items;
   const availableSkills = staticData?.skills;
 
-  const latestBattleQuery = useMemoFirebase(
-    () => (firestore ? query(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1)) : null),
-    [firestore]
-  );
-  const { data: battleData, isLoading: isBattleLoading, mutate: mutateBattle } = useCollection<CombatEncounter>(latestBattleQuery);
-  const currentBattle = battleData?.[0];
   const isBattleActiveForState = currentBattle && ['preparing', 'active'].includes(currentBattle.status);
 
   const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
@@ -497,6 +508,7 @@ export default function BattlegroundPage() {
             supportedFaction: supportedFaction || null
         });
         if (error) throw new Error(error);
+        await refreshBattleData();
         setActionCooldown(Date.now());
     } catch (error: any) {
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
@@ -519,6 +531,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
+      await refreshBattleData();
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
@@ -550,8 +563,9 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
-      setActionCooldown(Date.now());
+      await refreshBattleData();
       mutateUser(); // Re-fetch user data to update inventory
+      setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '道具使用失敗', description: error.message });
     } finally {
@@ -595,6 +609,7 @@ export default function BattlegroundPage() {
     
     const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
     await updateDoc(battleDocRef, { participants });
+    await refreshBattleData();
   }
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
@@ -610,6 +625,7 @@ export default function BattlegroundPage() {
 
       const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
       await updateDoc(battleDocRef, { participants });
+      await refreshBattleData();
   }
   
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
@@ -863,7 +879,7 @@ export default function BattlegroundPage() {
 
         {/* Right Column: Player Status & Resources */}
         <div className="lg:col-span-1 space-y-6">
-            <BattleTimer battle={currentBattle} onRefresh={mutateBattle} />
+            <BattleTimer battle={currentBattle} onRefresh={refreshBattleData} />
             
             <PlayerStatus userData={userData} battleHP={isBattleActive ? battleHP : userData?.attributes.hp} equippedItems={isBattleActive ? equippedItems : []} activeBuffs={isBattleActive ? activeBuffs : []} allItems={allItems} />
             
