@@ -330,9 +330,7 @@ function EditProfileDialog({ user, userData, onProfileChanged }: { user: any, us
                           name="characterSheetFile"
                           render={({ field: { onChange, value, ...rest } }) => (
                             <FormItem>
-                              <FormControl><Input type="file" accept="image/*" onChange={(e) => onChange(e.target.files?.[0])} {...rest} /></FormControl>
-                              <FormMessage />
-                            </FormItem>
+                              <FormControl><Input type="file" accept="image/*" onChange={(e) => onChange(e.target.files?.[0])} {...rest} /></FormControl><FormMessage /></FormItem>
                           )}
                         />
                     </TabsContent>
@@ -566,7 +564,7 @@ export default function DashboardPage() {
                                   <span className="font-mono text-muted-foreground">x{count}</span>
                                 </div>
                                 {isUsable && (
-                                   <Button size="sm" onClick={() => handleUseItem(id)} disabled={isUsingItem === id}>
+                                   <Button type="button" size="sm" onClick={() => handleUseItem(id)} disabled={isUsingItem === id}>
                                      {isUsingItem === id ? '使用中...' : '使用'}
                                    </Button>
                                 )}
