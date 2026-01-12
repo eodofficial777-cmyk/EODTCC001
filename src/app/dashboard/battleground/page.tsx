@@ -159,9 +159,9 @@ const BattleTimer = ({ battle }: { battle: CombatEncounter | null }) => {
 
 
 const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems }: { userData: User | null; battleHP: number | undefined; equippedItems: string[]; activeBuffs: ActiveBuff[], allItems: Item[] | null }) => {
-    const { finalAtk, baseAtk, equipAtk, atkMultiplier, diceAtkString, finalDef, baseDef, equipDef, defMultiplier } = useMemo(() => {
+    const { finalAtk, baseAtk, equipAtk, atkMultiplier, diceAtkString, finalDef, baseDef, equipDef, defMultiplier, diceDefString } = useMemo(() => {
         if (!userData || !allItems) {
-             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, atkMultiplier: 1, diceAtkString: '', finalDef: 0, baseDef: 0, equipDef: 0, defMultiplier: 1 };
+             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, atkMultiplier: 1, diceAtkString: '', finalDef: 0, baseDef: 0, equipDef: 0, defMultiplier: 1, diceDefString: '' };
         }
 
         let baseAtk = userData.attributes.atk;
@@ -171,6 +171,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         let equipDef = 0;
         let defMultiplier = 1;
         let diceAtkParts: string[] = [];
+        let diceDefParts: string[] = [];
 
         (equippedItems || []).forEach(itemId => {
             const item = allItems.find(i => i.id === itemId);
@@ -186,6 +187,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                         if (attrEffect.attribute === 'def') {
                              if (attrEffect.operator === '+') equipDef += Number(attrEffect.value);
                              else if (attrEffect.operator === '*') defMultiplier *= Number(attrEffect.value);
+                             else if (attrEffect.operator === 'd') diceDefParts.push(String(attrEffect.value));
                         }
                     }
                 });
@@ -199,10 +201,13 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
 
         const totalAtk = (baseAtk + equipAtk) * atkMultiplier;
         const diceAtkString = diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '';
+        
+        const totalDef = (baseDef + equipDef) * defMultiplier;
+        const diceDefString = diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '';
 
         return {
             finalAtk: Math.round(totalAtk), baseAtk, equipAtk, atkMultiplier, diceAtkString,
-            finalDef: Math.round((baseDef + equipDef) * defMultiplier), baseDef, equipDef, defMultiplier,
+            finalDef: Math.round(totalDef), baseDef, equipDef, defMultiplier, diceDefString,
         };
     }, [userData, equippedItems, allItems, activeBuffs]);
     
@@ -250,7 +255,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                     <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Shield className="h-4 w-4" /> 防禦力</div>
                          <div className="font-mono text-lg font-bold">
-                            {finalDef} 
+                            {`${finalDef}${diceDefString}`}
                             <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef}) * {defMultiplier.toFixed(2)}</span>
                         </div>
                     </div>
