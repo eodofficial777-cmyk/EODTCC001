@@ -622,6 +622,7 @@ export default function BattlegroundPage() {
   }
   
   const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status);
+  const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -629,7 +630,7 @@ export default function BattlegroundPage() {
         <div className="lg:col-span-2 space-y-4">
          {isBattleActive ? (
             <>
-              <Tabs defaultValue="yelu" className="w-full">
+              <Tabs defaultValue={defaultTab} className="w-full">
                 <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="yelu">夜鷺戰場</TabsTrigger>
                     <TabsTrigger value="association">協會戰場</TabsTrigger>
@@ -765,7 +766,7 @@ export default function BattlegroundPage() {
                                                 <span className="text-xs text-muted-foreground font-mono">x{count}</span>
                                             </Button>
                                         </TooltipTrigger>
-                                        <TooltipContent side="right" className="max-w-xs">
+                                        <TooltipContent side="left" className="max-w-xs">
                                             <p className="font-bold">{item.name}</p>
                                             <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
                                             <div className="border-t pt-2 mt-2">
