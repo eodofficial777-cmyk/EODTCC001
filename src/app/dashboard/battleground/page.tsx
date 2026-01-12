@@ -318,7 +318,6 @@ const MonsterCard = ({ monster, isAttackable, onSelect, actionContext }: { monst
 const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCooldownEnd: () => void }) => {
     const [remainingTime, setRemainingTime] = useState(0);
     const progressRef = useRef(0);
-    const animationFrameRef = useRef<number>();
     const totalDuration = 20 * 1000; // 20 seconds in ms
 
     useEffect(() => {
@@ -328,12 +327,11 @@ const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCoold
             return;
         }
 
-        const startTime = cooldown;
         let animationFrameId: number;
 
         const frame = () => {
             const now = Date.now();
-            const elapsed = now - startTime;
+            const elapsed = now - cooldown;
             
             if (elapsed >= totalDuration) {
                 progressRef.current = 100;
@@ -813,10 +811,11 @@ export default function BattlegroundPage() {
                                     .filter(m => m.hp > 0 && (m.factionId === playerTargetFaction || m.factionId === 'common'))
                                     .map((monster) => (
                                     <Button 
-                                    key={monster.monsterId} 
-                                    variant="outline" 
-                                    className="h-auto flex flex-col p-4 gap-2" 
-                                    onClick={() => {
+                                      key={monster.monsterId} 
+                                      type="button"
+                                      variant="outline" 
+                                      className="h-auto flex flex-col p-4 gap-2" 
+                                      onClick={() => {
                                         if (actionContext?.type === 'attack') handlePerformAttack(monster.monsterId);
                                         if (actionContext?.type === 'skill_target' && actionContext.skillId) {
                                             const skill = availableSkills?.find(s => s.id === actionContext.skillId);
@@ -826,7 +825,7 @@ export default function BattlegroundPage() {
                                             const item = allItems?.find(i => i.id === actionContext.itemId);
                                             if (item) handleUseBattleItem(item, monster.monsterId);
                                         }
-                                    }}
+                                      }}
                                     >
                                         <span className="font-bold">{monster.name}</span>
                                         <span className="text-xs text-muted-foreground">HP: {monster.hp.toLocaleString()}</span>
