@@ -39,17 +39,49 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import type { Item, CraftRecipe } from '@/lib/types';
+import type { Item, CraftRecipe, AttributeEffect, TriggeredEffect } from '@/lib/types';
 import { craftItem } from '@/app/actions/craft-item';
 import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowRight, Hammer, Plus } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 const formSchema = z.object({
   baseItemId: z.string({ required_error: '請選擇一個基底裝備' }),
   materialItemId: z.string({ required_error: '請選擇一個合成材料' }),
   targetItemId: z.string({ required_error: '請選擇合成目標' }),
 });
+
+function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
+    if ('attribute' in effect) { // AttributeEffect
+        const op = effect.operator === 'd' ? `${effect.value}` : `${effect.operator} ${effect.value}`;
+        return `${effect.attribute.toUpperCase()} ${op}`;
+    }
+    // TriggeredEffect
+    let desc = `${effect.probability}%機率`;
+    switch(effect.effectType) {
+        case 'hp_recovery':
+            desc += `恢復 ${effect.value} HP`;
+            break;
+        case 'damage_enemy':
+            desc += `造成 ${effect.value} 點傷害`;
+            break;
+        case 'atk_buff':
+            desc += `提升攻擊力 ${effect.value}%`;
+            break;
+        case 'def_buff':
+            desc += `提升防禦力 ${effect.value}%`;
+            break;
+        case 'hp_cost':
+            desc += `消耗 ${effect.value} HP`;
+            break;
+    }
+    if (effect.duration) {
+        desc += `，持續 ${effect.duration} 回合`;
+    }
+    return desc;
+}
+
 
 function RecipeTable({ recipes, itemsById }: { recipes: CraftRecipe[]; itemsById: Map<string, Item>}) {
   return (
@@ -63,24 +95,41 @@ function RecipeTable({ recipes, itemsById }: { recipes: CraftRecipe[]; itemsById
           <TableHeader>
             <TableRow>
               <TableHead>產物</TableHead>
+              <TableHead>產物效果</TableHead>
               <TableHead>合成公式</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {recipes.length > 0 ? recipes.map(recipe => (
-              <TableRow key={recipe.id}>
-                <TableCell className="font-medium">{itemsById.get(recipe.resultItemId)?.name || '未知物品'}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span>{itemsById.get(recipe.baseItemId)?.name || '未知物品'}</span>
-                    <Plus className="h-4 w-4 text-muted-foreground" />
-                    <span>{itemsById.get(recipe.materialItemId)?.name || '未知物品'}</span>
-                  </div>
-                </TableCell>
-              </TableRow>
-            )) : (
+            {recipes.length > 0 ? recipes.map(recipe => {
+              const resultItem = itemsById.get(recipe.resultItemId);
+              const effects = resultItem?.effects?.map(formatEffect).join(', ') || '無效果';
+              return (
+                 <TableRow key={recipe.id}>
+                    <TableCell className="font-medium">{resultItem?.name || '未知物品'}</TableCell>
+                    <TableCell>
+                        <TooltipProvider>
+                            <Tooltip>
+                                <TooltipTrigger>
+                                    <span className="text-xs text-muted-foreground truncate block max-w-[150px]">{effects}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>{effects}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
+                    </TableCell>
+                    <TableCell>
+                    <div className="flex items-center gap-2 text-sm">
+                        <span>{itemsById.get(recipe.baseItemId)?.name || '未知物品'}</span>
+                        <Plus className="h-4 w-4 text-muted-foreground" />
+                        <span>{itemsById.get(recipe.materialItemId)?.name || '未知物品'}</span>
+                    </div>
+                    </TableCell>
+                </TableRow>
+              )
+            }) : (
               <TableRow key="no-recipes-row">
-                <TableCell colSpan={2} className="text-center h-24">目前沒有可用的合成配方</TableCell>
+                <TableCell colSpan={3} className="text-center h-24">目前沒有可用的合成配方</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -319,3 +368,4 @@ export default function CraftingPage() {
     </div>
   );
 }
+
