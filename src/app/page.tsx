@@ -203,7 +203,7 @@ export default function AuthPage() {
       console.error('註冊失敗:', error);
       let description = '發生未知錯誤，請稍後再試。';
       if (error.code === 'auth/email-already-in-use') {
-        description = '此登入帳號已被使用。';
+        description = '此登入帳號已被使用，請更換一個新的帳號。';
       } else if (error.code === 'auth/weak-password') {
         description = '密碼強度不足，請設定更長的密碼。';
       }
