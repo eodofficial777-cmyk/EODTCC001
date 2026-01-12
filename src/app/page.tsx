@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import Link from 'next/link';
@@ -114,6 +115,8 @@ export default function AuthPage() {
       avatarUrl: 'https://images.plurk.com/',
       characterSheetType: 'url',
       characterSheetUrl: 'https://images.plurk.com/',
+      avatarFile: undefined,
+      characterSheetFile: undefined,
     },
   });
 
@@ -463,7 +466,7 @@ export default function AuthPage() {
                              <FormField
                                 control={registerForm.control}
                                 name="avatarFile"
-                                render={({ field: { onChange, ...rest } }) => (
+                                render={({ field: { onChange, value, ...rest } }) => (
                                   <FormItem><FormControl><Input type="file" accept="image/*" onChange={(e) => onChange(e.target.files?.[0])} {...rest} /></FormControl><FormMessage /></FormItem>
                                 )} />
                           </TabsContent>
@@ -495,7 +498,7 @@ export default function AuthPage() {
                              <FormField
                                 control={registerForm.control}
                                 name="characterSheetFile"
-                                render={({ field: { onChange, ...rest } }) => (
+                                render={({ field: { onChange, value, ...rest } }) => (
                                   <FormItem><FormControl><Input type="file" accept="image/*" onChange={(e) => onChange(e.target.files?.[0])} {...rest} /></FormControl><FormMessage /></FormItem>
                                 )} />
                           </TabsContent>
