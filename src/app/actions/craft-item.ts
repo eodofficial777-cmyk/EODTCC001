@@ -67,7 +67,7 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
       ]);
 
       if (!userDoc.exists) throw new Error('找不到您的角色資料。');
-      if (!baseItemDoc.exists() || !materialItemDoc.exists() || !targetItemDoc.exists()) {
+      if (!baseItemDoc.exists || !materialItemDoc.exists || !targetItemDoc.exists) {
         throw new Error('合成所選的其中一項物品不存在。');
       }
       
