@@ -426,11 +426,9 @@ export default function BattlegroundPage() {
 
 
   useEffect(() => {
-    if (scrollAreaRef.current) {
-        const scrollContainer = scrollAreaRef.current.querySelector('div[data-radix-scroll-area-viewport]');
-        if (scrollContainer) {
-            scrollContainer.scrollTop = scrollContainer.scrollHeight;
-        }
+    const viewport = scrollAreaRef.current?.querySelector('div[data-radix-scroll-area-viewport]');
+    if (viewport) {
+        viewport.scrollTop = viewport.scrollHeight;
     }
   }, [battleLogs]);
 
@@ -834,7 +832,7 @@ export default function BattlegroundPage() {
                   <CardContent>
                       <ScrollArea className="h-64" ref={scrollAreaRef}>
                           <div className="space-y-3 text-sm font-mono pr-4">
-                              {battleLogs && battleLogs.length > 0 ? [...battleLogs].reverse().map(log => (
+                              {battleLogs && battleLogs.length > 0 ? battleLogs.map(log => (
                                   <p key={log.id}>
                                       <span className="text-muted-foreground/80 mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
                                       <span>{log.logData}</span>
