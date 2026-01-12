@@ -6,7 +6,7 @@ import type { User, Item, CombatEncounter } from '@/lib/types';
 
 
 // Helper function to reset a user's equipped items in active battles using ADMIN SDK
-async function resetUserEquipmentInActiveBattles(userId: string) {
+async function resetUserEquipmentInActiveBattles(userId: string, baseItemId: string, newItemId: string) {
     const db = getAdminDb();
     const q = db.collection('combatEncounters').where('status', 'in', ['preparing', 'active']);
     const querySnapshot = await q.get();
@@ -19,12 +19,18 @@ async function resetUserEquipmentInActiveBattles(userId: string) {
 
     querySnapshot.forEach(docSnap => {
         const encounter = docSnap.data() as CombatEncounter;
-        if (encounter.participants && encounter.participants[userId]) {
-            const userParticipant = encounter.participants[userId];
-            if (userParticipant.equippedItems && userParticipant.equippedItems.length > 0) {
-                 const battleDocRef = docSnap.ref;
-                 const fieldPath = `participants.${userId}.equippedItems`;
-                 batch.update(battleDocRef, { [fieldPath]: [] });
+        // Check if the user is a participant and has equipped items
+        if (encounter.participants?.[userId]?.equippedItems) {
+            const currentEquipped = encounter.participants[userId].equippedItems!;
+            
+            // Check if the crafted base item is in their battle equipment
+            if (currentEquipped.includes(baseItemId)) {
+                // Replace the old item with the new one
+                const newEquipped = currentEquipped.map(id => id === baseItemId ? newItemId : id);
+                
+                const battleDocRef = docSnap.ref;
+                const fieldPath = `participants.${userId}.equippedItems`;
+                batch.update(battleDocRef, { [fieldPath]: newEquipped });
             }
         }
     });
@@ -51,7 +57,7 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
   const targetItemRef = db.collection('items').doc(targetItemId);
 
   try {
-    const result = await db.runTransaction(async (transaction: Transaction) => {
+    await db.runTransaction(async (transaction: Transaction) => {
       const [userDoc, baseItemDoc, materialItemDoc, targetItemDoc] = await Promise.all([
         transaction.get(userRef),
         transaction.get(baseItemRef),
@@ -101,11 +107,10 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
         change: `消耗了 ${baseItem.name} 與 ${materialItem.name}`
       });
 
-      return { baseItemName: baseItem.name, materialItemName: materialItem.name, targetItemName: targetItem.name };
     });
 
     // 5. After successful transaction, reset equipped items in active battles
-    await resetUserEquipmentInActiveBattles(userId);
+    await resetUserEquipmentInActiveBattles(userId, baseItemId, targetItemId);
 
     return { success: true };
   } catch (error: any) {
