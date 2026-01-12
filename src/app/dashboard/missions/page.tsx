@@ -1,3 +1,4 @@
+
 'use client';
 
 import * as React from 'react';
@@ -44,14 +45,14 @@ import {
   useUser,
   useFirestore,
   useDoc,
-  useCollection,
   useMemoFirebase,
 } from '@/firebase';
-import { collection, doc } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { FACTIONS } from '@/lib/game-data';
 import { submitTask } from '@/app/actions/submit-task';
 import { getTasks, TaskFilter } from '@/app/actions/get-tasks';
 import { getUserTasks } from '@/app/actions/get-user-tasks';
+import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { RefreshCw, Gift, Award, Heart, Shield, Gem } from 'lucide-react';
@@ -556,28 +557,34 @@ export default function MissionsPage() {
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
     [user, firestore]
   );
-  const { data: userData, isLoading: isUserDataLoading } = useDoc(userDocRef);
+  const { data: userData, isLoading: isUserDataLoading, mutate: mutateUser } = useDoc(userDocRef);
 
+  const [staticData, setStaticData] = React.useState<{taskTypes: TaskType[], items: Item[], titles: Title[]} | null>(null);
+  const [isStaticDataLoading, setIsStaticDataLoading] = React.useState(true);
   const [tasks, setTasks] = React.useState<any[] | null>(null);
   const [tasksLoading, setTasksLoading] = React.useState(true);
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
-
-  const taskTypesQuery = useMemoFirebase(
-    () => (firestore && user ? collection(firestore, 'taskTypes') : null),
-    [firestore, user]
-  );
-  const { data: taskTypes, isLoading: areTaskTypesLoading } = useCollection<TaskType>(taskTypesQuery);
   
-  const allItemsQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'items') : null), [firestore, user]);
-  const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(allItemsQuery);
-  
-  const allTitlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
-  const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(allTitlesQuery);
-
   const { toast } = useToast();
+
+  React.useEffect(() => {
+    async function fetchStaticData() {
+        setIsStaticDataLoading(true);
+        const { data, error } = await getGameData();
+        if (error) {
+            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+        } else if (data) {
+            setStaticData({ taskTypes: data.taskTypes, items: data.items, titles: data.titles });
+        }
+        setIsStaticDataLoading(false);
+    }
+    fetchStaticData();
+  }, [toast]);
+
 
   const handleTaskSubmitted = () => {
     loadTasks();
+    mutateUser();
     setRefreshTrigger(t => t + 1);
   };
 
@@ -605,10 +612,7 @@ export default function MissionsPage() {
     loadTasks();
   }, [loadTasks]);
 
-  const isLoading = isUserLoading || isUserDataLoading || areTaskTypesLoading || areItemsLoading || areTitlesLoading;
-  const safeTaskTypes = taskTypes || [];
-  const safeAllItems = allItems || [];
-  const safeAllTitles = allTitles || [];
+  const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading;
 
   return (
     <div className="w-full">
@@ -624,13 +628,13 @@ export default function MissionsPage() {
                     <Skeleton className="h-10 w-full" />
                     </CardContent>
                 </Card>
-                ) : user && userData && taskTypes ? (
+                ) : user && userData && staticData ? (
                 <MissionSubmitForm 
                     user={user} 
                     userData={userData} 
-                    taskTypes={safeTaskTypes}
-                    allItems={safeAllItems}
-                    allTitles={safeAllTitles}
+                    taskTypes={staticData.taskTypes}
+                    allItems={staticData.items}
+                    allTitles={staticData.titles}
                     onTaskSubmitted={handleTaskSubmitted} 
                 />
                 ) : (
@@ -649,12 +653,12 @@ export default function MissionsPage() {
                 tasks={tasks}
                 isLoading={tasksLoading}
                 onRefresh={() => loadTasks()}
-                taskTypes={safeTaskTypes}
+                taskTypes={staticData?.taskTypes || []}
                 onFilterChange={loadTasks}
                 />
             </div>
             <div className="lg:col-span-3">
-                {user && taskTypes && <UserSubmissionsHistory userId={user.uid} taskTypes={safeTaskTypes} refreshTrigger={refreshTrigger} />}
+                {user && staticData && <UserSubmissionsHistory userId={user.uid} taskTypes={staticData.taskTypes} refreshTrigger={refreshTrigger} />}
             </div>
         </div>
     </div>

@@ -1,7 +1,8 @@
+
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import {
@@ -36,11 +37,11 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { useToast } from '@/hooks/use-toast';
-import { useUser, useFirestore, useDoc, useCollection, useMemoFirebase } from '@/firebase';
-import { collection, doc, query, where } from 'firebase/firestore';
+import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
+import { doc } from 'firebase/firestore';
 import type { Item, CraftRecipe } from '@/lib/types';
 import { craftItem } from '@/app/actions/craft-item';
-import { getCraftRecipes } from '@/app/actions/get-craft-recipes';
+import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowRight, Hammer, Plus } from 'lucide-react';
 
@@ -93,34 +94,35 @@ export default function CraftingPage() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
-  const [recipes, setRecipes] = useState<CraftRecipe[]>([]);
+  const [staticData, setStaticData] = useState<{ items: Item[]; craftRecipes: CraftRecipe[] } | null>(null);
+  const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
 
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
     [user, firestore]
   );
-  const { data: userData, isLoading: isUserDataLoading } = useDoc(userDocRef);
+  const { data: userData, isLoading: isUserDataLoading, mutate: mutateUser } = useDoc(userDocRef);
   
-  const itemsQuery = useMemoFirebase(() => (firestore ? collection(firestore, 'items') : null), [firestore]);
-  const { data: allItems, isLoading: areItemsLoading } = useCollection<Item>(itemsQuery);
-
-  const itemsById = useMemo(() => {
-    if (!allItems) return new Map();
-    return new Map(allItems.map(item => [item.id, item]));
-  }, [allItems]);
-
   useEffect(() => {
-    async function fetchRecipes() {
-      const { recipes, error } = await getCraftRecipes();
+    async function fetchGameData() {
+      setIsStaticDataLoading(true);
+      const { data, error } = await getGameData();
       if (error) {
-        toast({ variant: 'destructive', title: '錯誤', description: error });
-      } else {
-        setRecipes(recipes || []);
+        toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}` });
+      } else if (data) {
+        setStaticData({ items: data.items, craftRecipes: data.craftRecipes });
       }
+      setIsStaticDataLoading(false);
     }
-    fetchRecipes();
+    fetchGameData();
   }, [toast]);
   
+  const allItems = staticData?.items || [];
+  const recipes = useMemo(() => staticData?.craftRecipes.filter(r => r.isPublished) || [], [staticData]);
+
+  const itemsById = useMemo(() => {
+    return new Map(allItems.map(item => [item.id, item]));
+  }, [allItems]);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -130,7 +132,7 @@ export default function CraftingPage() {
   const selectedMaterialId = form.watch('materialItemId');
 
   const { ownedEquipment, ownedSpecialItems } = useMemo(() => {
-    if (!userData?.items || !allItems) {
+    if (!userData?.items || allItems.length === 0) {
       return { ownedEquipment: [], ownedSpecialItems: [] };
     }
     const inventory = userData.items;
@@ -140,16 +142,16 @@ export default function CraftingPage() {
   }, [userData, allItems]);
 
   const targettableItems = useMemo(() => {
-    if (!recipes || !selectedBaseId || !selectedMaterialId) return [];
+    if (!staticData || !selectedBaseId || !selectedMaterialId) return [];
     
-    const matchingRecipe = recipes.find(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
+    const matchingRecipe = staticData.craftRecipes.find(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
     
     if (!matchingRecipe) return [];
     
     const targetItem = itemsById.get(matchingRecipe.resultItemId);
     return targetItem ? [targetItem] : [];
 
-  }, [recipes, selectedBaseId, selectedMaterialId, itemsById]);
+  }, [staticData, selectedBaseId, selectedMaterialId, itemsById]);
   
   useEffect(() => {
     const newTargetId = targettableItems[0]?.id || '';
@@ -171,28 +173,43 @@ export default function CraftingPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '合成成功！', description: '新裝備已加入您的背包。' });
+      mutateUser();
       form.reset();
     } catch (error: any) {
       toast({ variant: 'destructive', title: '合成失敗', description: error.message });
     }
   };
 
-  const isLoading = isUserLoading || isUserDataLoading || areItemsLoading;
+  const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading;
 
   if (isLoading) {
     return (
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-8 w-1/2" />
-          <Skeleton className="h-4 w-3/4" />
-        </CardHeader>
-        <CardContent className="space-y-8">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-        </CardContent>
-      </Card>
+      <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="md:col-span-2">
+            <Card>
+                <CardHeader>
+                <Skeleton className="h-8 w-1/2" />
+                <Skeleton className="h-4 w-3/4" />
+                </CardHeader>
+                <CardContent className="space-y-8">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                </CardContent>
+            </Card>
+        </div>
+        <div className="md:col-span-1">
+            <Card>
+                <CardHeader>
+                    <Skeleton className="h-6 w-3/4" />
+                </CardHeader>
+                <CardContent>
+                    <Skeleton className="h-40 w-full" />
+                </CardContent>
+            </Card>
+        </div>
+      </div>
     )
   }
 

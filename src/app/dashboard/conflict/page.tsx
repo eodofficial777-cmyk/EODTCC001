@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RefreshCw, Trophy } from 'lucide-react';
 import { getConflictData, ConflictData } from '@/app/actions/get-conflict-data';
-import { getArchivedSeasons, ArchivedSeason } from '@/app/actions/get-archived-seasons';
+import { getArchivedSeasons } from '@/app/actions/get-archived-seasons';
+import type { ArchivedSeason } from '@/lib/types';
 import { FACTIONS } from '@/lib/game-data';
 import {
   Table,
@@ -163,10 +164,7 @@ export default function ConflictPage() {
                     </TableHeader>
                     <TableBody>
                       {archivedSeasons.map(season => {
-                        // Safe date handling
-                        const archivedDate = season.archivedAt instanceof Date 
-                            ? season.archivedAt 
-                            : new Date(season.archivedAt);
+                        const archivedDate = new Date(season.archivedAt);
                         
                         return (
                           <TableRow key={season.id}>

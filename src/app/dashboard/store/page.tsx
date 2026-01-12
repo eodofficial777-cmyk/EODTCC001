@@ -13,13 +13,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Gem, Users } from 'lucide-react';
-import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from '@/firebase';
-import { collection, query, where, doc } from 'firebase/firestore';
+import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
+import { doc } from 'firebase/firestore';
 import type { Item, AttributeEffect, TriggeredEffect } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RACES } from '@/lib/game-data';
 import { useToast } from '@/hooks/use-toast';
 import { buyItem } from '@/app/actions/buy-item';
+import { getGameData } from '@/app/actions/get-game-data';
 import { useState, useMemo, useEffect } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -130,6 +131,8 @@ export default function StorePage() {
   const firestore = useFirestore();
   const { toast } = useToast();
   const [isBuying, setIsBuying] = useState<Record<string, boolean>>({});
+  const [items, setItems] = useState<Item[]>([]);
+  const [isDataLoading, setIsDataLoading] = useState(true);
 
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
@@ -139,33 +142,28 @@ export default function StorePage() {
   
   const userFactionId = userData?.factionId;
 
-  const factionItemsQuery = useMemoFirebase(() => {
-    if (!firestore || !userFactionId || !user) return null;
-    return query(
-      collection(firestore, 'items'),
-      where('isPublished', '==', true),
-      where('factionId', '==', userFactionId)
-    );
-  }, [firestore, userFactionId, user]);
-
-  const commonItemsQuery = useMemoFirebase(() => {
-    if (!firestore || !user) return null;
-    return query(
-      collection(firestore, 'items'),
-      where('isPublished', '==', true),
-      where('factionId', '==', 'common')
-    );
-  }, [firestore, user]);
-
-  const { data: factionItems, isLoading: areFactionItemsLoading } = useCollection<Item>(factionItemsQuery);
-  const { data: commonItems, isLoading: areCommonItemsLoading } = useCollection<Item>(commonItemsQuery);
-
-  const items = useMemo(() => {
-    const combined = new Map<string, Item>();
-    if (factionItems) factionItems.forEach(item => combined.set(item.id, item));
-    if (commonItems) commonItems.forEach(item => combined.set(item.id, item));
-    return Array.from(combined.values());
-  }, [factionItems, commonItems]);
+  useEffect(() => {
+    async function fetchStoreItems() {
+      if (!userFactionId) {
+        if (!isUserDataLoading) setIsDataLoading(false);
+        return;
+      };
+      
+      setIsDataLoading(true);
+      const { data, error } = await getGameData();
+      if(error) {
+        toast({ variant: 'destructive', title: '錯誤', description: `無法載入商店資料: ${error}`});
+        setIsDataLoading(false);
+        return;
+      }
+      if (data?.items) {
+          const filteredItems = data.items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common'));
+          setItems(filteredItems);
+      }
+      setIsDataLoading(false);
+    }
+    fetchStoreItems();
+  }, [userFactionId, isUserDataLoading, toast]);
 
 
   const handleBuy = async (item: Item) => {
@@ -189,13 +187,13 @@ export default function StorePage() {
     }
   }
 
-  const isLoading = isUserLoading || isUserDataLoading || areFactionItemsLoading || areCommonItemsLoading;
+  const isLoading = isUserLoading || isUserDataLoading || isDataLoading;
 
   const renderContent = (filteredItems: Item[]) => {
     if (isLoading) {
       return (
-        <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 3 }).map((_, i) => (
             <Card key={i}>
               <CardHeader>
                 <Skeleton className="aspect-square w-full mb-4"/>
@@ -223,7 +221,7 @@ export default function StorePage() {
     }
     
     return (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {userData && filteredItems.map((item) => (
                 <ItemCard 
                     key={item.id}

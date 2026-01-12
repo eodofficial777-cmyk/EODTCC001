@@ -30,10 +30,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { FACTIONS, RACES } from '@/lib/game-data';
 import { getRosterData } from '@/app/actions/get-roster-data';
+import { getGameData } from '@/app/actions/get-game-data';
 import type { User, Title } from '@/lib/types';
 import { RefreshCw, Terminal, Crown, Shield, User as UserIcon, WandSparkles, Bird, Users } from 'lucide-react';
-import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection } from 'firebase/firestore';
+import { useToast } from '@/hooks/use-toast';
 
 function CharacterCard({ user, titlesById }: { user: User; titlesById: Map<string, Title> }) {
   const race = RACES[user.raceId as keyof typeof RACES];
@@ -114,46 +114,50 @@ function CharacterGrid({ users, titlesById }: { users: User[] | undefined, title
 }
 
 export default function RosterPage() {
+  const { toast } = useToast();
   const [allUsers, setAllUsers] = useState<User[] | null>(null);
   const [rosterData, setRosterData] = useState<Record<string, User[]> | null>(null);
+  const [allTitles, setAllTitles] = useState<Title[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const firestore = useFirestore();
-  const { user } = useUser();
-
-  const titlesQuery = useMemoFirebase(() => (firestore && user ? collection(firestore, 'titles') : null), [firestore, user]);
-  const { data: allTitles, isLoading: areTitlesLoading } = useCollection<Title>(titlesQuery);
-
+  
   const titlesById = useMemo(() => {
     if (!allTitles) return new Map<string, Title>();
     return new Map(allTitles.map(title => [title.id, title]));
   }, [allTitles]);
 
-  const fetchRoster = async () => {
+  const fetchData = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await getRosterData();
-      if (result.error) throw new Error(result.error);
-      setAllUsers(result.allUsers || []);
-      setRosterData(result.rosterByFaction || {});
+      const [rosterResult, gameDataResult] = await Promise.all([
+        getRosterData(),
+        getGameData(),
+      ]);
+
+      if (rosterResult.error) throw new Error(rosterResult.error);
+      if (gameDataResult.error) throw new Error(gameDataResult.error);
+
+      setAllUsers(rosterResult.allUsers || []);
+      setRosterData(rosterResult.rosterByFaction || {});
+      setAllTitles(gameDataResult.data?.titles || []);
+
     } catch (e: any) {
       setError(e.message);
+      toast({ variant: 'destructive', title: '資料載入失敗', description: e.message });
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRoster();
+    fetchData();
   }, []);
 
   const factionTabs = [
     { id: 'all', name: '全體' },
     ...Object.values(FACTIONS).filter(f => f.id !== 'common')
   ];
-  
-  const pageIsLoading = isLoading || areTitlesLoading;
 
   return (
     <div className="w-full">
@@ -164,8 +168,8 @@ export default function RosterPage() {
             搜尋和篩選所有已批准的角色。資料每一小時更新一次。
           </CardDescription>
         </div>
-        <Button onClick={fetchRoster} variant="ghost" size="icon" disabled={pageIsLoading}>
-            <RefreshCw className={`h-4 w-4 ${pageIsLoading ? 'animate-spin' : ''}`} />
+        <Button onClick={fetchData} variant="ghost" size="icon" disabled={isLoading}>
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
         </Button>
       </div>
      
@@ -187,7 +191,7 @@ export default function RosterPage() {
           ))}
         </TabsList>
 
-        {pageIsLoading ? (
+        {isLoading ? (
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
               {Array.from({ length: 9 }).map((_, i) => (
                 <div key={i} className="flex gap-4 p-4 border rounded-lg">
