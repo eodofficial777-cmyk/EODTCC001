@@ -316,42 +316,57 @@ const MonsterCard = ({ monster, isAttackable, onSelect, actionContext }: { monst
 }
 
 const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCooldownEnd: () => void }) => {
-    const [progress, setProgress] = useState(100);
-    const totalDuration = 20; // 20 seconds
+    const [remainingTime, setRemainingTime] = useState(0);
+    const progressRef = useRef(0);
+    const animationFrameRef = useRef<number>();
+    const totalDuration = 20 * 1000; // 20 seconds in ms
 
     useEffect(() => {
-        if (cooldown > 0) {
-            setProgress(0); // Start progress from 0
-            const interval = setInterval(() => {
-                const now = Date.now();
-                const elapsed = (now - cooldown) / 1000;
-                const newProgress = Math.min((elapsed / totalDuration) * 100, 100);
-                
-                if (newProgress >= 100) {
-                    setProgress(100);
-                    clearInterval(interval);
-                    onCooldownEnd();
-                } else {
-                    setProgress(newProgress);
-                }
-            }, 100);
-            return () => clearInterval(interval);
-        } else {
-            setProgress(100);
+        if (cooldown <= 0) {
+            setRemainingTime(0);
+            progressRef.current = 100;
+            return;
         }
-    }, [cooldown, onCooldownEnd]);
-    
-    if (cooldown === 0 || progress >= 100) return null;
 
-    const remainingTime = totalDuration - ((Date.now() - cooldown) / 1000);
+        const startTime = cooldown;
+        let animationFrameId: number;
+
+        const frame = () => {
+            const now = Date.now();
+            const elapsed = now - startTime;
+            
+            if (elapsed >= totalDuration) {
+                progressRef.current = 100;
+                setRemainingTime(0);
+                onCooldownEnd();
+                cancelAnimationFrame(animationFrameId);
+                return;
+            }
+            
+            progressRef.current = (elapsed / totalDuration) * 100;
+            setRemainingTime(totalDuration - elapsed);
+            animationFrameId = requestAnimationFrame(frame);
+        };
+        
+        animationFrameId = requestAnimationFrame(frame);
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+        };
+
+    }, [cooldown, onCooldownEnd]);
+
+    if (cooldown === 0 || remainingTime <= 0) {
+        return null;
+    }
 
     return (
         <div className="p-2 space-y-1 w-full">
-             <div className="flex justify-between text-xs font-mono text-muted-foreground px-1">
+            <div className="flex justify-between text-xs font-mono text-muted-foreground px-1">
                 <span>行動冷卻中...</span>
-                <span>{Math.max(0, remainingTime).toFixed(1)}s</span>
+                <span>{(remainingTime / 1000).toFixed(1)}s</span>
             </div>
-            <Progress value={progress} className="h-2" />
+            <Progress value={progressRef.current} className="h-2" />
         </div>
     );
 };
@@ -772,9 +787,9 @@ export default function BattlegroundPage() {
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="left" className="max-w-xs">
-                                            <p className="font-bold">{item.name}</p>
-                                            <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
-                                            <div className="border-t pt-2 mt-2">
+                                             <p className="font-bold">{item.name}</p>
+                                             <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
+                                             <div className="border-t pt-2 mt-2">
                                                 {item.effects.map((effect, i) => (
                                                     <p key={i} className="text-xs">{formatEffect(effect)}</p>
                                                 ))}
