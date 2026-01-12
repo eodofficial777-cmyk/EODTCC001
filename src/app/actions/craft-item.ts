@@ -3,33 +3,26 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue, Transaction, DocumentReference } from 'firebase-admin/firestore';
 import type { User, Item, CombatEncounter } from '@/lib/types';
-import { getDocs, query, collection, where, writeBatch, doc, getFirestore, updateDoc } from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
-
-// We need the client SDK for the battle reset logic, but Admin SDK for the main transaction.
-let app;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const clientDb = getFirestore(app);
 
 
-// Helper function to reset a user's equipped items in active battles using CLIENT SDK
+// Helper function to reset a user's equipped items in active battles using ADMIN SDK
 async function resetUserEquipmentInActiveBattles(userId: string) {
-    const q = query(collection(clientDb, 'combatEncounters'), where('status', 'in', ['preparing', 'active']));
-    const querySnapshot = await getDocs(q);
+    const db = getAdminDb();
+    const q = db.collection('combatEncounters').where('status', 'in', ['preparing', 'active']);
+    const querySnapshot = await q.get();
     
-    const batch = writeBatch(clientDb);
+    if (querySnapshot.empty) {
+        return;
+    }
+
+    const batch = db.batch();
 
     querySnapshot.forEach(docSnap => {
         const encounter = docSnap.data() as CombatEncounter;
         if (encounter.participants && encounter.participants[userId]) {
             const userParticipant = encounter.participants[userId];
             if (userParticipant.equippedItems && userParticipant.equippedItems.length > 0) {
-                 const battleDocRef = doc(clientDb, 'combatEncounters', docSnap.id);
+                 const battleDocRef = docSnap.ref;
                  const fieldPath = `participants.${userId}.equippedItems`;
                  batch.update(battleDocRef, { [fieldPath]: [] });
             }
