@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
@@ -74,6 +75,7 @@ function CharacterCard({ user, titlesById }: { user: User; titlesById: Map<strin
             <h3 className="text-lg font-bold font-headline truncate">{user.roleName}</h3>
             {faction && <Badge style={{ backgroundColor: faction.color, color: 'white' }}>{faction.name}</Badge>}
           </div>
+          <p className="text-xs text-muted-foreground mt-1">#{user.characterId?.toString().padStart(3, '0')}</p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground mt-2">
             <div className="flex items-center gap-1"><span>{race?.name || user.raceId}</span></div>
             <Badge variant="outline">{titleName}</Badge>

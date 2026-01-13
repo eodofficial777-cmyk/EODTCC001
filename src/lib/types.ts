@@ -1,6 +1,8 @@
 
+
 export interface User {
   id: string;
+  characterId?: number; // New sequential ID
   roleName: string;
   plurkInfo: string;
   characterSheetUrl: string;

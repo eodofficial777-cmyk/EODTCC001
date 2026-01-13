@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import Image from 'next/image';
@@ -269,7 +270,7 @@ function EditProfileDialog({ user, userData, onProfileChanged }: { user: any, us
                   <FormLabel>大頭貼來源</FormLabel>
                   <Tabs value={field.value} onValueChange={field.onChange} className="w-full">
                     <TabsList className="grid w-full grid-cols-2">
-                      <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
+                      <TabsTrigger value="url">圖片網址</TabsTrigger>
                       <TabsTrigger value="upload">上傳檔案</TabsTrigger>
                     </TabsList>
                     <TabsContent value="url">
@@ -309,7 +310,7 @@ function EditProfileDialog({ user, userData, onProfileChanged }: { user: any, us
                   <FormLabel>角色卡來源</FormLabel>
                   <Tabs value={field.value} onValueChange={field.onChange} className="w-full">
                     <TabsList className="grid w-full grid-cols-2">
-                      <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
+                      <TabsTrigger value="url">圖片網址</TabsTrigger>
                       <TabsTrigger value="upload">上傳檔案</TabsTrigger>
                     </TabsList>
                      <TabsContent value="url" className="mt-2">
@@ -478,6 +479,13 @@ export default function DashboardPage() {
                 <Skeleton className="h-8 w-32 mb-1" />
             ) : (
                 <h3 className="text-2xl font-bold font-headline">{userData?.roleName}</h3>
+            )}
+            {isLoading ? (
+              <Skeleton className="h-4 w-20" />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                #{userData?.characterId?.toString().padStart(3, '0')}
+              </p>
             )}
             {isLoading ? (
                 <Skeleton className="h-5 w-24" />

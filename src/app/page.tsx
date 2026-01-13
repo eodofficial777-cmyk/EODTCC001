@@ -52,6 +52,7 @@ import { RACES, FACTIONS } from '@/lib/game-data';
 import type { RegistrationStatus } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import imageCompression from 'browser-image-compression';
+import { registerCharacter } from '@/app/actions/register-character';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const urlSchema = z.string().url('請輸入有效的網址');
@@ -137,110 +138,26 @@ export default function AuthPage() {
     },
   });
 
-  const uploadFile = async (file: File, path: string): Promise<string> => {
-    if (!storage) throw new Error("Storage service not available.");
-    const fileRef = ref(storage, path);
-    await uploadBytes(fileRef, file);
-    return await getDownloadURL(fileRef);
-  };
-
   const onRegisterSubmit = async (values: z.infer<typeof registerSchema>) => {
-    const email = `${values.account}@eodtcc.com`;
-    const selectedRace = RACES[values.race as keyof typeof RACES];
-
-    if (!selectedRace) {
-      toast({
-        variant: 'destructive',
-        title: '註冊失敗',
-        description: '選擇的種族無效。',
-      });
-      return;
-    }
-
     try {
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        values.password
-      );
-      const user = userCredential.user;
-
-      const compressionOptions = {
-        maxSizeMB: 0.5,
-        maxWidthOrHeight: 1920,
-        useWebWorker: true,
-      };
-
-      let avatarUrl = '';
-      if (values.avatarType === 'upload' && values.avatarFile) {
-        try {
-          const compressedFile = await imageCompression(values.avatarFile, compressionOptions);
-          avatarUrl = await uploadFile(compressedFile, `users/${user.uid}/avatar`);
-        } catch (compressionError) {
-          console.error("頭像壓縮失敗:", compressionError);
-          // Fallback to original file
-          avatarUrl = await uploadFile(values.avatarFile, `users/${user.uid}/avatar`);
+        const result = await registerCharacter(values);
+        if (result.error) {
+            throw new Error(result.error);
         }
-      } else {
-        avatarUrl = values.avatarUrl!;
-      }
 
-      let characterSheetUrl = '';
-      if (values.characterSheetType === 'upload' && values.characterSheetFile) {
-        try {
-          const compressedFile = await imageCompression(values.characterSheetFile, compressionOptions);
-          characterSheetUrl = await uploadFile(compressedFile, `users/${user.uid}/character_sheet`);
-        } catch (compressionError) {
-           console.error("角色卡壓縮失敗:", compressionError);
-           // Fallback to original file
-           characterSheetUrl = await uploadFile(values.characterSheetFile, `users/${user.uid}/character_sheet`);
-        }
-      } else {
-        characterSheetUrl = values.characterSheetUrl!;
-      }
+        toast({
+            title: '註冊成功',
+            description: '您的帳戶已建立，正在等待管理員審核。',
+        });
+        registerForm.reset();
 
-      await setDoc(doc(firestore, 'users', user.uid), {
-        id: user.uid,
-        roleName: values.characterName,
-        plurkInfo: values.plurkAccount,
-        characterSheetUrl: characterSheetUrl,
-        avatarUrl: avatarUrl,
-        factionId: values.faction,
-        raceId: values.race,
-        registrationDate: serverTimestamp(),
-        approved: false,
-        honorPoints: 0,
-        currency: 50,
-        titles: ['title005'],
-        equipment: [],
-        items: [],
-        tasks: [],
-        submittedMainQuest: false,
-        attributes: {
-          hp: selectedRace.hp,
-          atk: selectedRace.atk,
-          def: selectedRace.def,
-        },
-      });
-
-      toast({
-        title: '註冊成功',
-        description: '您的帳戶已建立，正在等待管理員審核。',
-      });
-      registerForm.reset();
     } catch (error: any) {
-      console.error('註冊失敗:', error);
-      let description = '發生未知錯誤，請稍後再試。';
-      if (error.code === 'auth/email-already-in-use') {
-        description = '此登入帳號已被使用，請更換一個新的帳號。';
-      } else if (error.code === 'auth/weak-password') {
-        description = '密碼強度不足，請設定更長的密碼。';
-      }
-      toast({
-        variant: 'destructive',
-        title: '註冊失敗',
-        description,
-      });
+        console.error('註冊失敗:', error);
+        toast({
+            variant: 'destructive',
+            title: '註冊失敗',
+            description: error.message || '發生未知錯誤，請稍後再試。',
+        });
     }
   };
 
@@ -480,7 +397,7 @@ export default function AuthPage() {
                         <FormLabel>大頭貼</FormLabel>
                         <Tabs value={field.value} onValueChange={field.onChange} className="w-full">
                           <TabsList className="grid w-full grid-cols-2">
-                            <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
+                            <TabsTrigger value="url">圖片網址</TabsTrigger>
                             <TabsTrigger value="upload">上傳檔案</TabsTrigger>
                           </TabsList>
                           <TabsContent value="url" className="mt-2">
@@ -488,7 +405,7 @@ export default function AuthPage() {
                                 control={registerForm.control}
                                 name="avatarUrl"
                                 render={({ field }) => (
-                                  <FormItem><FormControl><Input placeholder="https://images.plurk.com/..." {...field}/></FormControl><FormMessage /></FormItem>
+                                  <FormItem><FormControl><Input placeholder="https://images.plurk.com/..." {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
                                 )}/>
                           </TabsContent>
                           <TabsContent value="upload" className="mt-2">
@@ -512,7 +429,7 @@ export default function AuthPage() {
                         <FormLabel>角色卡</FormLabel>
                         <Tabs value={field.value} onValueChange={field.onChange} className="w-full">
                           <TabsList className="grid w-full grid-cols-2">
-                            <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
+                            <TabsTrigger value="url">圖片網址</TabsTrigger>
                             <TabsTrigger value="upload">上傳檔案</TabsTrigger>
                           </TabsList>
                            <TabsContent value="url" className="mt-2">
@@ -520,7 +437,7 @@ export default function AuthPage() {
                                 control={registerForm.control}
                                 name="characterSheetUrl"
                                 render={({ field }) => (
-                                  <FormItem><FormControl><Input placeholder="https://images.plurk.com/..." {...field}/></FormControl><FormMessage /></FormItem>
+                                  <FormItem><FormControl><Input placeholder="https://images.plurk.com/..." {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>
                                 )}/>
                           </TabsContent>
                            <TabsContent value="upload" className="mt-2">

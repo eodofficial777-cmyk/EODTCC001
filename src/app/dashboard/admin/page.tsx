@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import {
@@ -243,6 +244,7 @@ function AccountApproval() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>編號</TableHead>
               <TableHead>大頭貼</TableHead>
               <TableHead>角色名稱</TableHead>
               <TableHead>噗浪</TableHead>
@@ -259,18 +261,19 @@ function AccountApproval() {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={10}>
+                  <TableCell colSpan={11}>
                     <Skeleton className="h-10 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : users.length === 0 ? (
                 <TableRow>
-                    <TableCell colSpan={10} className="text-center h-24">找不到符合條件的使用者</TableCell>
+                    <TableCell colSpan={11} className="text-center h-24">找不到符合條件的使用者</TableCell>
                 </TableRow>
             ) : (
               users.map((user) => (
                 <TableRow key={user.id}>
+                  <TableCell>{user.characterId?.toString().padStart(3, '0')}</TableCell>
                   <TableCell>
                     {user.avatarUrl && (
                       <Image 
@@ -822,7 +825,7 @@ function ItemEditor({
             <Label htmlFor="item-imageUrl">圖片</Label>
              <Tabs value={imageSource} onValueChange={(v) => setImageSource(v as any)} className="w-full">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="url">噗浪圖片網址</TabsTrigger>
+                <TabsTrigger value="url">圖片網址</TabsTrigger>
                 <TabsTrigger value="upload">上傳檔案</TabsTrigger>
               </TabsList>
               <TabsContent value="url" className="mt-2">
@@ -2063,7 +2066,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
     const [damageStats, setDamageStats] = useState<any[] | null>(null);
     const [mvps, setMvps] = useState<{ yelu?: any, association?: any, wanderer?: any } | null>(null);
 
-    const [thresholdReward, setThresholdReward] = useState({ enabled: true, damageThreshold: 1000, titleId: ''});
+    const [thresholdReward, setThresholdReward] = useState({ enabled: true, damageThreshold: 1000, titleId: '', itemId: '', currency: 0});
     const [topYeluPlayerReward, setTopYeluPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
     const [topAssociationPlayerReward, setTopAssociationPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
     const [topWandererPlayerReward, setTopWandererPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
@@ -2077,7 +2080,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
             const result = await awardBattleDamageRewards({ 
                 battleId, 
                 isPreview: true, 
-                thresholdReward: { enabled: false, damageThreshold: 0, titleId: '' }, 
+                thresholdReward: { enabled: false, damageThreshold: 0, titleId: '', itemId: '', currency: 0 }, 
                 topYeluPlayerReward: { enabled: false }, 
                 topAssociationPlayerReward: { enabled: false },
                 topWandererPlayerReward: { enabled: false },
@@ -2214,14 +2217,29 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                                 <Label>傷害閾值</Label>
                                 <Input type="number" value={thresholdReward.damageThreshold} onChange={e => setThresholdReward(s => ({...s, damageThreshold: parseInt(e.target.value) || 0}))} />
                             </div>
-                            <div className="space-y-2">
+                             <div className="space-y-2">
                                 <Label>授予稱號</Label>
-                                <Select value={thresholdReward.titleId} onValueChange={(v) => setThresholdReward(s => ({...s, titleId: v}))}>
+                                <Select value={thresholdReward.titleId} onValueChange={(v) => setThresholdReward(s => ({...s, titleId: v === 'none' ? '' : v}))}>
                                     <SelectTrigger><SelectValue placeholder="選擇一個稱號"/></SelectTrigger>
                                     <SelectContent>
+                                        <SelectItem value="none">無</SelectItem>
                                         {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>獎勵道具</Label>
+                                 <Select value={thresholdReward.itemId} onValueChange={(v) => setThresholdReward(s => ({...s, itemId: v === 'none' ? '' : v}))}>
+                                    <SelectTrigger><SelectValue placeholder="選擇獎勵道具"/></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">無</SelectItem>
+                                        {allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>獎勵貨幣</Label>
+                                <Input type="number" value={thresholdReward.currency} onChange={e => setThresholdReward(s => ({...s, currency: parseInt(e.target.value) || 0}))} />
                             </div>
                         </div>
                     </div>

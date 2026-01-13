@@ -11,6 +11,10 @@
           "type": "string",
           "description": "Unique identifier for the user account."
         },
+        "characterId": {
+          "type": "number",
+          "description": "Sequential unique identifier for the character, for display and easy reference."
+        },
         "roleName": {
           "type": "string",
           "description": "The unique role name chosen by the user."
@@ -118,6 +122,7 @@
       },
       "required": [
         "id",
+        "characterId",
         "roleName",
         "plurkInfo",
         "registrationDate",
@@ -516,9 +521,8 @@
       { "path": "/skills/{skillId}", "definition": { "schema": { "$ref": "#/entities/Skill" } } },
       { "path": "/globals/maintenance", "definition": { "schema": { "$ref": "#/entities/Maintenance" } } },
       { "path": "/globals/registration", "definition": { "schema": { "$ref": "#/entities/RegistrationStatus" } } },
+      { "path": "/globals/counters", "definition": { "schema": { "$ref": "#/entities/Counters" } } },
       { "path": "/admin-notifications/{notificationId}", "definition": { "schema": { "$ref": "#/entities/AdminNotification" } } }
     ]
   }
 }
-
-    
