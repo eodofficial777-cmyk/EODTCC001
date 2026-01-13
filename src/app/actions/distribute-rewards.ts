@@ -37,6 +37,7 @@ function applyInMemoryFilters(user: User, filters: FilterCriteria): boolean {
     if (!filters) return true;
 
     // These filters were likely NOT part of the main query, so we check them here.
+    if (typeof filters.honorPoints_val === 'number' && (user.honorPoints || 0) < filters.honorPoints_val) return false;
     if (typeof filters.currency_val === 'number' && (user.totalCurrencyEarned || 0) < filters.currency_val) return false;
     if (typeof filters.taskCount_val === 'number' && (user.tasks || []).length < filters.taskCount_val) return false;
     if (typeof filters.participatedBattleCount_val === 'number' && (user.participatedBattleIds || []).length < filters.participatedBattleCount_val) return false;
@@ -84,18 +85,14 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
         let usersQuery: FirebaseFirestore.Query = db.collection('users').where('approved', '==', true);
         
         // Apply equality filters first
-        if (filters.factionId) {
+        if (filters.factionId && filters.factionId !== 'all') {
             usersQuery = usersQuery.where('factionId', '==', filters.factionId);
         }
-        if (filters.raceId) {
+        if (filters.raceId && filters.raceId !== 'all') {
             usersQuery = usersQuery.where('raceId', '==', filters.raceId);
         }
         
-        // Apply ONE inequality filter. Prioritize the most selective one.
-        if (typeof filters.honorPoints_val === 'number') {
-            usersQuery = usersQuery.where('honorPoints', '>=', filters.honorPoints_val);
-        } // Note: Add more 'else if' here if you want to prioritize other inequality filters
-        
+        // Note: Inequality filters are now handled in memory to avoid complex index requirements.
         try {
             const usersSnapshot = await usersQuery.get();
             const dbFilteredUsers = usersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User));
@@ -148,21 +145,27 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
 
     const seasonRef = db.collection('war-seasons').doc('current');
     
-    // Chunk user IDs into batches of 500 (Firestore limit)
-    const userIdChunks = chunkArray(finalUserIds, 500);
+    // Chunk user IDs into batches of 500 (Firestore limit is 500 operations per batch)
+    const userIdChunks = chunkArray(finalUserIds, 450);
     let totalProcessedCount = 0;
 
     for (const chunk of userIdChunks) {
         const batch = db.batch();
 
-        // We still need to read user docs to update faction scores correctly
-        const userDocsInChunk = await Promise.all(chunk.map(id => db.collection('users').doc(id).get()));
+        // We still need to read user docs to update faction scores correctly if honor is awarded
+        const userDocsInChunk = rewards.honorPoints 
+            ? await Promise.all(chunk.map(id => db.collection('users').doc(id).get()))
+            : chunk.map(id => db.collection('users').doc(id));
+
 
         for (const userDoc of userDocsInChunk) {
-            if (!userDoc.exists) continue;
             
-            const userRef = userDoc.ref;
-            const user = userDoc.data() as User;
+            const userRef = 'ref' in userDoc ? userDoc.ref : userDoc;
+            let userFactionId: string | undefined = undefined;
+            if ('data' in userDoc && userDoc.exists) {
+                userFactionId = (userDoc.data() as User).factionId;
+            }
+
             const updates: { [key: string]: any } = {};
             let changeLog: string[] = [];
 
@@ -170,10 +173,10 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
                 updates.honorPoints = FieldValue.increment(rewards.honorPoints);
                 changeLog.push(`+${rewards.honorPoints} 榮譽點`);
                 
-                if (user.factionId === 'yelu' || user.factionId === 'association') {
+                if (userFactionId && (userFactionId === 'yelu' || userFactionId === 'association')) {
                     batch.update(seasonRef, {
-                        [`${user.factionId}.rawScore`]: FieldValue.increment(rewards.honorPoints),
-                        [`${user.factionId}.activePlayers`]: FieldValue.arrayUnion(user.id)
+                        [`${userFactionId}.rawScore`]: FieldValue.increment(rewards.honorPoints),
+                        [`${userFactionId}.activePlayers`]: FieldValue.arrayUnion(userRef.id)
                     });
                 }
             }
@@ -187,21 +190,18 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
                 changeLog.push(`獲得道具「${itemName || rewards.itemId}」`);
             }
             if (rewards.titleId) {
-                const currentTitles = user.titles || [];
-                if (!currentTitles.includes(rewards.titleId)) {
-                     updates.titles = FieldValue.arrayUnion(rewards.titleId);
-                     changeLog.push(`獲得稱號「${titleName || rewards.titleId}」`);
-                }
+                 updates.titles = FieldValue.arrayUnion(rewards.titleId);
+                 changeLog.push(`獲得稱號「${titleName || rewards.titleId}」`);
             }
             
             if (Object.keys(updates).length > 0) {
                 batch.update(userRef, updates);
             }
             
-            const activityLogRef = db.collection(`users/${user.id}/activityLogs`).doc();
+            const activityLogRef = db.collection(`users/${userRef.id}/activityLogs`).doc();
             batch.set(activityLogRef, {
                 id: activityLogRef.id,
-                userId: user.id,
+                userId: userRef.id,
                 timestamp: FieldValue.serverTimestamp(),
                 description: rewards.logMessage,
                 change: changeLog.join(', ') || '系統發放'
@@ -212,7 +212,7 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
         totalProcessedCount += chunk.length;
     }
     
-    return { success: true, processedCount: totalProcessedCount };
+    return { success: true, processedCount: totalProcessedCount, message: `已成功向 ${totalProcessedCount} 位玩家發放獎勵。` };
   } catch (error: any) {
     console.error('Reward distribution failed with Admin SDK:', error);
     return { success: false, error: error.message || '發放獎勵時發生未知錯誤。' };
