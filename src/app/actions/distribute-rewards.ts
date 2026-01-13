@@ -24,6 +24,7 @@ export interface FilterCriteria {
   hpZeroCount_val?: number;
   itemUse_id?: string;
   itemUse_val?: number;
+  itemHold_id?: string; // New field for holding a specific item
 }
 
 export interface DistributionPayload {
@@ -47,6 +48,14 @@ function applyInMemoryFilters(user: User, filters: FilterCriteria): boolean {
         const userItemUseCount = user.itemUseCount?.[filters.itemUse_id] || 0;
         if (userItemUseCount < filters.itemUse_val) return false;
     }
+    
+    // Check if user holds a specific item
+    if (filters.itemHold_id) {
+        const userItems = user.items || [];
+        if (!userItems.includes(filters.itemHold_id)) {
+            return false;
+        }
+    }
 
     return true; // User passes all in-memory filters
 }
@@ -66,6 +75,7 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     error?: string;
     processedCount?: number;
     processedUsers?: { id: string; roleName: string }[]
+    message?: string;
 }> {
   try {
     const { targetUserIds, filters, rewards } = payload;
@@ -218,5 +228,3 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     return { success: false, error: error.message || '發放獎勵時發生未知錯誤。' };
   }
 }
-
-    

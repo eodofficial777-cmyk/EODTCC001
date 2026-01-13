@@ -1915,6 +1915,16 @@ function RewardDistribution({ users, items, titles, isLoading, onRefreshUsers }:
                                 <Label className="shrink-0 whitespace-nowrap">&gt;=</Label>
                                 <Input type="number" placeholder="次數" value={filters.itemUse_val ?? ''} onChange={e => setFilters(f => ({...f, itemUse_val: e.target.value === '' ? undefined : parseInt(e.target.value)}))}/>
                             </div>
+                            <div className="flex gap-2 items-center">
+                                <Label className="shrink-0 whitespace-nowrap">持有道具</Label>
+                                <Select onValueChange={v => setFilters(f => ({ ...f, itemHold_id: v === 'none' ? undefined : v }))} value={filters.itemHold_id || 'none'}>
+                                  <SelectTrigger><SelectValue placeholder="選擇道具"/></SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="none">無</SelectItem>
+                                    {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                                  </SelectContent>
+                                </Select>
+                            </div>
                         </div>
                     )}
                     {mode === 'single' && (
@@ -2115,11 +2125,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
         try {
             const result = await awardBattleDamageRewards({
                 battleId,
-                thresholdReward: {
-                    ...thresholdReward,
-                    itemId: thresholdReward.itemId || undefined, // handle empty string
-                    titleId: thresholdReward.titleId || undefined
-                },
+                thresholdReward,
                 topYeluPlayerReward,
                 topAssociationPlayerReward,
                 topWandererPlayerReward
@@ -2229,20 +2235,6 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                                         {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>獎勵道具</Label>
-                                 <Select value={thresholdReward.itemId} onValueChange={(v) => setThresholdReward(s => ({...s, itemId: v === 'none' ? '' : v}))}>
-                                    <SelectTrigger><SelectValue placeholder="選擇獎勵道具"/></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">無</SelectItem>
-                                        {allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>獎勵貨幣</Label>
-                                <Input type="number" value={thresholdReward.currency} onChange={e => setThresholdReward(s => ({...s, currency: parseInt(e.target.value) || 0}))} />
                             </div>
                         </div>
                     </div>
@@ -2792,6 +2784,7 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const firestore = useFirestore();
   const { user } = useUser();
+  const { toast } = useToast();
 
   const notificationsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore, user]);
   const { data: notifications, mutate: mutateNotifications } = useCollection<AdminNotification>(notificationsQuery);
@@ -2802,12 +2795,21 @@ export default function AdminPage() {
     try {
       const result = await getAdminStaticData();
       if (result.error) throw new Error(result.error);
-      setUsers(result.users || []);
-      setItems(result.items || []);
-      setTitles(result.titles || []);
-      setTaskTypes(result.taskTypes || []);
-      setCraftRecipes(result.craftRecipes || []);
-      setSkills(result.skills || []);
+      // It's safe to cast since we check for error
+      const data = result as {
+          taskTypes: TaskType[];
+          items: Item[];
+          titles: Title[];
+          craftRecipes: CraftRecipe[];
+          skills: Skill[];
+          users: User[];
+      };
+      setUsers(data.users || []);
+      setItems(data.items || []);
+      setTitles(data.titles || []);
+      setTaskTypes(data.taskTypes || []);
+      setCraftRecipes(data.craftRecipes || []);
+      setSkills(data.skills || []);
     } catch(e: any) {
       setError(e.message);
     } finally {
@@ -2827,9 +2829,8 @@ export default function AdminPage() {
           case 'taskTypes': setTaskTypes(result.taskTypes || []); break;
           case 'craftRecipes': setCraftRecipes(result.craftRecipes || []); break;
           case 'skills': setSkills(result.skills || []); break;
-          case 'users': setUsers(result.users || []); break;
       }
-  }, []);
+  }, [toast]);
 
 
   useEffect(() => {
@@ -2956,7 +2957,7 @@ export default function AdminPage() {
                     items={items}
                     titles={titles}
                     isLoading={isLoading}
-                    onRefreshUsers={() => fetchSpecificData('users')}
+                    onRefreshUsers={() => fetchAllStaticData()}
                   />
               </TabsContent>
             </div>
@@ -2966,4 +2967,3 @@ export default function AdminPage() {
     </div>
   );
 }
-
