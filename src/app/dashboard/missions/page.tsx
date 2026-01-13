@@ -58,6 +58,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2 } from 'lucide-react';
 import type { TaskType, Title, Item, Task } from '@/lib/types';
+import { formatDistanceToNow } from 'date-fns';
+import { zhTW } from 'date-fns/locale';
 
 
 const formSchema = z.object({
@@ -473,10 +475,15 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                 const { name, category } = getTaskInfo(task.taskTypeId);
                 return (
                   <TableRow key={task.id}>
-                    <TableCell className="font-medium">
-                      <Link href={task.submissionUrl} target="_blank" className="hover:underline">
+                    <TableCell>
+                      <Link href={task.submissionUrl} target="_blank" className="font-medium hover:underline">
                         {task.title}
                       </Link>
+                      {task.submissionDate && (
+                        <div className="text-xs text-muted-foreground mt-1">
+                          {formatDistanceToNow(new Date(task.submissionDate), { addSuffix: true, locale: zhTW })}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>{category}</TableCell>
                     <TableCell>{name}</TableCell>
