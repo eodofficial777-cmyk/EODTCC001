@@ -58,8 +58,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2 } from 'lucide-react';
 import type { TaskType, Title, Item, Task } from '@/lib/types';
-import { formatDistanceToNow } from 'date-fns';
-import { zhTW } from 'date-fns/locale';
+import { format } from 'date-fns';
 
 
 const formSchema = z.object({
@@ -481,7 +480,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                       </Link>
                       {task.submissionDate && (
                         <div className="text-xs text-muted-foreground mt-1">
-                          {formatDistanceToNow(new Date(task.submissionDate), { addSuffix: true, locale: zhTW })}
+                          {format(new Date(task.submissionDate), 'yyyy/MM/dd HH:mm')}
                         </div>
                       )}
                     </TableCell>
@@ -692,3 +691,5 @@ export default function MissionsPage() {
     </div>
   );
 }
+
+    
