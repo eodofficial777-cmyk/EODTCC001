@@ -188,7 +188,7 @@ function AccountApproval() {
   useEffect(() => {
     const handler = setTimeout(() => fetchUsers(false), 500);
     return () => clearTimeout(handler);
-  }, [searchTerm]); // Re-fetch on search term change, but debounced
+  }, [searchTerm, fetchUsers]);
 
   const handleFieldChange = (userId: string, field: keyof User, value: any) => {
     setUsers((prevUsers) =>
@@ -502,7 +502,7 @@ function TaskTypeEditor({
   );
 }
 
-function TaskManagement({ taskTypes, items, titles }: { taskTypes: TaskType[], items: Item[], titles: Title[] }) {
+function TaskManagement({ taskTypes, items, titles, onRefresh }: { taskTypes: TaskType[], items: Item[], titles: Title[], onRefresh: () => void }) {
   const { toast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const [isProcessing, setIsProcessing] = useState<Record<string, boolean>>({});
@@ -537,7 +537,7 @@ function TaskManagement({ taskTypes, items, titles }: { taskTypes: TaskType[], i
 
   useEffect(() => {
     fetchTasks();
-  }, []);
+  }, [fetchTasks]);
 
   const handleUpdateStatus = async (task: Task, status: 'approved' | 'rejected') => {
     setIsProcessing(prev => ({...prev, [task.id]: true}));
@@ -560,8 +560,7 @@ function TaskManagement({ taskTypes, items, titles }: { taskTypes: TaskType[], i
         if (result.error) throw new Error(result.error);
         toast({ title: '成功', description: '任務類型已儲存。' });
         setEditingTask(null);
-        // We might want to re-fetch all static data here, but it's a larger operation.
-        // For now, we assume the user will refresh if they need to see the changes elsewhere immediately.
+        onRefresh();
     } catch (error: any) {
         toast({ variant: 'destructive', title: '儲存失败', description: error.message });
     } finally {
@@ -1758,7 +1757,7 @@ function TitleManagement({ titles, items, onRefresh, isLoading }: { titles: Titl
     );
 }
 
-function RewardDistribution({ users, items, titles, isLoading, onRefresh }: { users: User[], items: Item[], titles: Title[], isLoading: boolean, onRefresh: () => void }) {
+function RewardDistribution({ users, items, titles, isLoading, onRefreshUsers }: { users: User[], items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void }) {
     const { toast } = useToast();
     const [mode, setMode] = useState<'filter' | 'single'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
@@ -1840,7 +1839,7 @@ function RewardDistribution({ users, items, titles, isLoading, onRefresh }: { us
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: `已向 ${result.processedCount} 位玩家發放獎勵。` });
             handleReset();
-            await onRefresh();
+            onRefreshUsers();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '發放失敗', description: e.message });
         } finally {
@@ -2080,7 +2079,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
             const result = await awardBattleDamageRewards({ 
                 battleId, 
                 isPreview: true, 
-                thresholdReward: { enabled: false, damageThreshold: 0, titleId: '', itemId: '', currency: 0 }, 
+                thresholdReward: { enabled: false, damageThreshold: 0, titleId: '' }, 
                 topYeluPlayerReward: { enabled: false }, 
                 topAssociationPlayerReward: { enabled: false },
                 topWandererPlayerReward: { enabled: false },
@@ -2116,7 +2115,11 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
         try {
             const result = await awardBattleDamageRewards({
                 battleId,
-                thresholdReward,
+                thresholdReward: {
+                    ...thresholdReward,
+                    itemId: thresholdReward.itemId || undefined, // handle empty string
+                    titleId: thresholdReward.titleId || undefined
+                },
                 topYeluPlayerReward,
                 topAssociationPlayerReward,
                 topWandererPlayerReward
@@ -2339,7 +2342,7 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
 
     useEffect(() => {
         fetchEncounters();
-    }, []);
+    }, [fetchEncounters]);
     
     const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>>>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '' });
     const [newMonsterImageFile, setNewMonsterImageFile] = useState<File | null>(null);
@@ -2779,7 +2782,12 @@ function AdminNotifications({ notifications, users, onMarkRead }: { notification
 
 
 export default function AdminPage() {
-  const [staticData, setStaticData] = useState<any>({});
+  const [users, setUsers] = useState<User[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [titles, setTitles] = useState<Title[]>([]);
+  const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
+  const [craftRecipes, setCraftRecipes] = useState<CraftRecipe[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const firestore = useFirestore();
@@ -2787,22 +2795,46 @@ export default function AdminPage() {
 
   const notificationsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore, user]);
   const { data: notifications, mutate: mutateNotifications } = useCollection<AdminNotification>(notificationsQuery);
-
-  const fetchAllData = useCallback(async () => {
+  
+  const fetchAllStaticData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
-    const result = await getAdminStaticData();
-    if (result.error) {
-        setError(result.error);
-    } else {
-        setStaticData(result);
+    try {
+      const result = await getAdminStaticData();
+      if (result.error) throw new Error(result.error);
+      setUsers(result.users || []);
+      setItems(result.items || []);
+      setTitles(result.titles || []);
+      setTaskTypes(result.taskTypes || []);
+      setCraftRecipes(result.craftRecipes || []);
+      setSkills(result.skills || []);
+    } catch(e: any) {
+      setError(e.message);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   }, []);
 
+  const fetchSpecificData = useCallback(async (dataType: 'items' | 'titles' | 'taskTypes' | 'craftRecipes' | 'skills' | 'users') => {
+      const result = await getAdminStaticData(); // This still fetches all, but it's a single server trip
+      if (result.error) {
+          toast({ variant: 'destructive', title: '刷新失敗', description: result.error });
+          return;
+      }
+      switch(dataType) {
+          case 'items': setItems(result.items || []); break;
+          case 'titles': setTitles(result.titles || []); break;
+          case 'taskTypes': setTaskTypes(result.taskTypes || []); break;
+          case 'craftRecipes': setCraftRecipes(result.craftRecipes || []); break;
+          case 'skills': setSkills(result.skills || []); break;
+          case 'users': setUsers(result.users || []); break;
+      }
+  }, []);
+
+
   useEffect(() => {
-    fetchAllData();
-  }, [fetchAllData]);
+    fetchAllStaticData();
+  }, [fetchAllStaticData]);
 
   const handleMarkNotificationRead = async (id: string) => {
     if (!firestore) return;
@@ -2842,8 +2874,6 @@ export default function AdminPage() {
     );
   }
   
-  const { users = [], items = [], titles = [], taskTypes = [], craftRecipes = [], skills = [] } = staticData;
-
   const tabs = [
     { value: 'notifications', label: '系統通知', icon: Bell },
     { value: 'accounts', label: '帳號審核', icon: ShieldCheck },
@@ -2886,16 +2916,17 @@ export default function AdminPage() {
                     taskTypes={taskTypes}
                     items={items}
                     titles={titles}
+                    onRefresh={() => fetchSpecificData('taskTypes')}
                 />
               </TabsContent>
               <TabsContent value="store">
-                 <StoreManagement items={items} onRefresh={fetchAllData} isLoading={isLoading} />
+                 <StoreManagement items={items} onRefresh={() => fetchSpecificData('items')} isLoading={isLoading} />
               </TabsContent>
                <TabsContent value="crafting">
                  <CraftingManagement
                     items={items}
                     craftRecipes={craftRecipes}
-                    onRefresh={fetchAllData}
+                    onRefresh={() => fetchSpecificData('craftRecipes')}
                     isLoading={isLoading}
                  />
               </TabsContent>
@@ -2909,13 +2940,13 @@ export default function AdminPage() {
                 <Link href="/dashboard/admin/history">前往歷史賽季與資料庫管理</Link>
               </TabsContent>
                <TabsContent value="skills">
-                 <SkillManagement skills={skills} onRefresh={fetchAllData} isLoading={isLoading} />
+                 <SkillManagement skills={skills} onRefresh={() => fetchSpecificData('skills')} isLoading={isLoading} />
               </TabsContent>
                <TabsContent value="titles">
                  <TitleManagement
                     titles={titles}
                     items={items}
-                    onRefresh={fetchAllData}
+                    onRefresh={() => fetchSpecificData('titles')}
                     isLoading={isLoading}
                  />
               </TabsContent>
@@ -2925,7 +2956,7 @@ export default function AdminPage() {
                     items={items}
                     titles={titles}
                     isLoading={isLoading}
-                    onRefresh={fetchAllData}
+                    onRefreshUsers={() => fetchSpecificData('users')}
                   />
               </TabsContent>
             </div>
@@ -2935,3 +2966,4 @@ export default function AdminPage() {
     </div>
   );
 }
+
