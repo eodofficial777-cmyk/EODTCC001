@@ -7,15 +7,16 @@ import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, TriggeredEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 
-// RTDB needs client SDK for now
+// RTDB needs client SDK for pushing logs
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const rtdb = getDatabase(app);
+const rtdbLogPusher = getDatabase(app);
 
 interface UseItemPayload {
   userId: string;
@@ -37,12 +38,13 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   }
 
   const db = getAdminDb();
+  const rtdbAdmin = getAdminDatabase();
   const userRef = db.collection('users').doc(userId);
   const itemRef = db.collection('items').doc(itemId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
-
+  
   try {
-    const { logMessage, logEntry } = await db.runTransaction(async (transaction) => {
+    const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
         const itemDoc = await transaction.get(itemRef);
         const battleDoc = await transaction.get(battleRef);
@@ -72,6 +74,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         const monsters = [...battle.monsters];
         const activeBuffs = [...(participant.activeBuffs || [])];
         let totalDamageDealtThisAction = 0;
+        const rtdbHpUpdates: { [monsterId: string]: number } = {};
 
         for (const effect of item.effects as TriggeredEffect[]) {
             if (effect.trigger !== 'on_use') continue;
@@ -99,7 +102,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     
                     const damage = effect.value;
                     totalDamageDealtThisAction += damage;
-                    monsters[targetIndex].hp = Math.max(0, monsters[targetIndex].hp - damage);
+                    const newHp = Math.max(0, monsters[targetIndex].hp - damage);
+                    monsters[targetIndex].hp = newHp;
+                    rtdbHpUpdates[targetMonsterId] = newHp;
                     logMessages.push(`對 ${monsters[targetIndex].name} 造成了 ${damage} 點傷害。`);
                     break;
                 case 'atk_buff':
@@ -154,12 +159,20 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             change: `消耗 1 個 ${item.name}`,
         });
         
-        return { logMessage: finalLogMessage, logEntry: logData };
+        return { logMessage: finalLogMessage, logEntry: logData, rtdbHpUpdates };
     });
     
-    // --- Write to Realtime Database (outside transaction) ---
+    // --- Update RTDB HP (outside transaction) ---
+    if (Object.keys(rtdbHpUpdates).length > 0) {
+        for (const monsterId in rtdbHpUpdates) {
+            await rtdbAdmin.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbHpUpdates[monsterId]);
+        }
+    }
+
+
+    // --- Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
-        const battleLogRtdbRef = ref(rtdb, `battle_buffer/${battleId}`);
+        const battleLogRtdbRef = ref(rtdbLogPusher, `battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await push(battleLogRtdbRef, rtdbLogEntry);
     }

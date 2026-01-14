@@ -7,15 +7,16 @@ import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, Item, CombatEncounter, Monster, AttributeEffect, ActiveBuff, Participant } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 
-// RTDB needs client SDK for now
+// RTDB needs client SDK for pushing logs
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const rtdb = getDatabase(app);
+const rtdbLogPusher = getDatabase(app);
 
 interface PerformAttackPayload {
   userId: string;
@@ -70,11 +71,13 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   }
 
   const db = getAdminDb();
+  const rtdbAdmin = getAdminDatabase();
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
+  const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
   try {
-    const { logMessage, playerDamage, monsterDamage, logEntry } = await db.runTransaction(async (transaction) => {
+    const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
 
@@ -164,7 +167,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       
       const finalPlayerAtk = Math.round(playerBaseAtk * playerAtkMultiplier);
       const finalPlayerDamage = finalPlayerAtk + playerDiceDamage;
-      targetMonster.hp = Math.max(0, targetMonster.hp - finalPlayerDamage);
+      const newMonsterHP = Math.max(0, targetMonster.hp - finalPlayerDamage);
+      targetMonster.hp = newMonsterHP;
       
       const finalPlayerDef = Math.round(playerBaseDef * playerDefMultiplier);
 
@@ -223,12 +227,16 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
            damage: finalPlayerDamage,
       };
 
-      return { logMessage: consolidatedLogMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry };
+      return { logMessage: consolidatedLogMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry, newMonsterHP };
     });
+    
+    // --- 6. Write HP to RTDB (outside transaction) ---
+    await rtdbMonsterRef.set(newMonsterHP);
 
-    // --- 6. Write to Realtime Database (outside transaction) ---
+
+    // --- 7. Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
-        const battleLogRtdbRef = ref(rtdb, `battle_buffer/${battleId}`);
+        const battleLogRtdbRef = ref(rtdbLogPusher, `battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await push(battleLogRtdbRef, rtdbLogEntry);
     }

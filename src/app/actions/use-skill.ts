@@ -7,15 +7,16 @@ import { initializeApp, getApps, App } from 'firebase/app';
 import { firebaseConfig } from '@/firebase/config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 
-// RTDB needs client SDK for now
+// RTDB needs client SDK for pushing logs
 let app: App;
 if (!getApps().length) {
   app = initializeApp(firebaseConfig);
 } else {
   app = getApps()[0];
 }
-const rtdb = getDatabase(app);
+const rtdbLogPusher = getDatabase(app);
 
 // Helper function to roll dice, needed for probabilistic damage
 function rollDice(diceNotation: string): number {
@@ -54,12 +55,13 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   }
 
   const db = getAdminDb();
+  const rtdbAdmin = getAdminDatabase();
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const skillRef = db.collection('skills').doc(skillId);
 
   try {
-    const { logMessage, logEntry } = await db.runTransaction(async (transaction) => {
+    const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
       const skillDoc = await transaction.get(skillRef);
@@ -96,6 +98,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       const monsters = [...battle.monsters];
       let logMessages: string[] = [];
       let totalDamageDealtThisAction = 0;
+      const rtdbHpUpdates: { [monsterId: string]: number } = {};
+
 
       // Apply skill effects
       for (const effect of skill.effects) {
@@ -140,8 +144,10 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
               if (damageDealt > 0) {
                  totalDamageDealtThisAction += damageDealt;
-                 targetMonster.hp = Math.max(0, targetMonster.hp - damageDealt);
+                 const newHp = Math.max(0, targetMonster.hp - damageDealt);
+                 targetMonster.hp = newHp;
                  monsters[targetIndex] = targetMonster;
+                 rtdbHpUpdates[targetMonsterId] = newHp;
                  logMessages.push(`${user.roleName} 使用「${skill.name}」對 ${targetMonster.name} 造成了 ${damageDealt} 點直接傷害。`);
               } else {
                  logMessages.push(`${user.roleName} 的「${skill.name}」未對 ${targetMonster.name} 造成傷害。`);
@@ -181,12 +187,19 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
           logEntry.damage = totalDamageDealtThisAction;
       }
       
-      return { logMessage: finalLogMessage, logEntry };
+      return { logMessage: finalLogMessage, logEntry, rtdbHpUpdates };
     });
 
-    // --- Write to Realtime Database (outside transaction) ---
+    // --- Update RTDB HP (outside transaction) ---
+    if (Object.keys(rtdbHpUpdates).length > 0) {
+        for (const monsterId in rtdbHpUpdates) {
+            await rtdbAdmin.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbHpUpdates[monsterId]);
+        }
+    }
+
+    // --- Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
-        const battleLogRtdbRef = ref(rtdb, `battle_buffer/${battleId}`);
+        const battleLogRtdbRef = ref(rtdbLogPusher, `battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await push(battleLogRtdbRef, rtdbLogEntry);
     }
