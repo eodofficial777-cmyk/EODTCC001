@@ -26,6 +26,7 @@ export function UserNav() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
 
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isTitleOpen, setIsTitleOpen] = useState(false);
 
@@ -39,28 +40,40 @@ export function UserNav() {
 
   const isLoading = isUserLoading || isUserDataLoading;
 
+  const handleProfileSelect = (e: Event) => {
+    e.preventDefault();
+    setIsProfileOpen(true);
+    setIsDropdownOpen(false); // Manually close dropdown
+  };
+
+  const handleTitleSelect = (e: Event) => {
+    e.preventDefault();
+    setIsTitleOpen(true);
+    setIsDropdownOpen(false); // Manually close dropdown
+  };
+
   return (
     <>
       {user && userData && (
-        <EditProfileDialog 
-            user={user} 
-            userData={userData}
-            onProfileChanged={mutate}
-            isOpen={isProfileOpen}
-            onOpenChange={setIsProfileOpen}
+        <EditProfileDialog
+          user={user}
+          userData={userData}
+          onProfileChanged={mutate}
+          isOpen={isProfileOpen}
+          onOpenChange={setIsProfileOpen}
         />
       )}
       {user && userData && (
         <ChangeTitleDialog
-            user={user}
-            userData={userData}
-            onTitleChanged={mutate}
-            isOpen={isTitleOpen}
-            onOpenChange={setIsTitleOpen}
+          user={user}
+          userData={userData}
+          onTitleChanged={mutate}
+          isOpen={isTitleOpen}
+          onOpenChange={setIsTitleOpen}
         />
       )}
 
-      <DropdownMenu>
+      <DropdownMenu open={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="relative h-auto w-full justify-start gap-2 px-2 py-1.5">
             {isLoading ? (
@@ -111,19 +124,13 @@ export function UserNav() {
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem
-              onSelect={(e) => {
-                e.preventDefault();
-                setIsProfileOpen(true);
-              }}
+              onSelect={handleProfileSelect}
             >
               <User className="mr-2 h-4 w-4" />
               <span>個人檔案</span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              onSelect={(e) => {
-                e.preventDefault();
-                setIsTitleOpen(true);
-              }}
+              onSelect={handleTitleSelect}
             >
               <CreditCard className="mr-2 h-4 w-4" />
               <span>稱號管理</span>
