@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { CreditCard, LogOut, User, Gem, Shield, Settings } from 'lucide-react';
+import { CreditCard, LogOut, User, Gem, Shield } from 'lucide-react';
 import { useDoc, useFirestore, useUser, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { FACTIONS } from '@/lib/game-data';
@@ -43,13 +43,13 @@ export function UserNav() {
   const handleProfileSelect = (e: Event) => {
     e.preventDefault();
     setIsProfileOpen(true);
-    setIsDropdownOpen(false); // Manually close dropdown
+    setIsDropdownOpen(false);
   };
 
   const handleTitleSelect = (e: Event) => {
     e.preventDefault();
     setIsTitleOpen(true);
-    setIsDropdownOpen(false); // Manually close dropdown
+    setIsDropdownOpen(false);
   };
 
   return (
@@ -134,10 +134,6 @@ export function UserNav() {
             >
               <CreditCard className="mr-2 h-4 w-4" />
               <span>稱號管理</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Settings className="mr-2 h-4 w-4" />
-              <span>設定</span>
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
