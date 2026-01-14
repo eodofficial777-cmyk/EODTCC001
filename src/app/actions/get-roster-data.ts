@@ -30,9 +30,22 @@ export async function getRosterData(): Promise<{
   try {
     const adminDb = getAdminDb();
     
+    // 🚀 Optimization: Use .select() to fetch only the required fields.
     const usersQuery = adminDb.collection('users')
       .where('approved', '==', true)
-      .orderBy('honorPoints', 'desc');
+      .orderBy('honorPoints', 'desc')
+      .select(
+        'characterId', 
+        'roleName', 
+        'avatarUrl', 
+        'characterSheetUrl', 
+        'plurkInfo', 
+        'factionId', 
+        'raceId', 
+        'honorPoints', 
+        'titles',
+        'isAdmin'
+      );
 
     const usersSnapshot = await usersQuery.get();
 
@@ -41,9 +54,14 @@ export async function getRosterData(): Promise<{
       return {
         ...data,
         id: doc.id,
+        // The following fields might be undefined due to projection, so we provide defaults
         registrationDate:
           data.registrationDate?.toDate().toISOString() ||
           new Date().toISOString(),
+        items: data.items || [],
+        tasks: data.tasks || [],
+        attributes: data.attributes || {},
+        currency: data.currency || 0,
       } as User;
     });
 
