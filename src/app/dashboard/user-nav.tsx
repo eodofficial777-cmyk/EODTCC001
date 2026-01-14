@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState } from 'react';
@@ -109,11 +110,21 @@ export function UserNav() {
           </div>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => setIsProfileOpen(true)}>
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault();
+                setIsProfileOpen(true);
+              }}
+            >
               <User className="mr-2 h-4 w-4" />
               <span>個人檔案</span>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setIsTitleOpen(true)}>
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault();
+                setIsTitleOpen(true);
+              }}
+            >
               <CreditCard className="mr-2 h-4 w-4" />
               <span>稱號管理</span>
             </DropdownMenuItem>
