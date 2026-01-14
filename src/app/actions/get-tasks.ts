@@ -54,6 +54,18 @@ export async function getTasks(payload: GetTasksPayload) {
     // Apply default ordering
     tasksQuery = tasksQuery.orderBy('submissionDate', 'desc');
 
+    // Select only necessary fields
+    tasksQuery = tasksQuery.select(
+        'title',
+        'taskTypeId',
+        'userName',
+        'userFactionId',
+        'submissionDate',
+        'submissionUrl',
+        'status'
+    );
+
+
     // Apply cursor for pagination
     if (lastVisibleId) {
         const lastVisibleDoc = await db.collection('tasks').doc(lastVisibleId).get();

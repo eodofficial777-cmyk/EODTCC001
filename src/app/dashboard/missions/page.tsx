@@ -603,6 +603,9 @@ function UserSubmissionsHistory({ userId, taskTypes, refreshTrigger }: { userId:
             </TableBody>
           </Table>
         </div>
+        <div className="text-xs text-muted-foreground text-center mt-2">
+          僅顯示最近 20 筆提交紀錄
+        </div>
       </CardContent>
     </Card>
   );
@@ -691,5 +694,3 @@ export default function MissionsPage() {
     </div>
   );
 }
-
-    
