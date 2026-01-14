@@ -17,8 +17,8 @@ import { Badge } from '@/components/ui/badge';
 import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird, Users, EyeOff, Sparkles, AlertCircle } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase } from '@/firebase';
-import { doc, collection, query, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
-import { ref, onValue, off } from 'firebase/database';
+import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
+import { ref, onValue, off, query, limitToLast } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FACTIONS, RACES } from '@/lib/game-data';
 import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, TriggeredEffect, ActiveBuff, SkillEffect } from '@/lib/types';
@@ -382,7 +382,7 @@ export default function BattlegroundPage() {
   const refreshBattleData = useCallback(async () => {
     if (!firestore) return;
     setIsBattleLoading(true);
-    const q = query(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
+    const q = firestoreQuery(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
     const snapshot = await getDocs(q);
     const battle = snapshot.empty ? null : snapshot.docs[0];
     setCurrentBattleId(battle ? battle.id : null);
@@ -427,8 +427,9 @@ export default function BattlegroundPage() {
         return;
     }
     const logsRef = ref(database, `battle_buffer/${currentBattle.id}`);
+    const logsQuery = query(logsRef, limitToLast(100));
 
-    const listener = onValue(logsRef, (snapshot) => {
+    const listener = onValue(logsQuery, (snapshot) => {
         const data = snapshot.val();
         if (data) {
             const logsArray: CombatLog[] = Object.entries(data).map(([key, value]) => ({
@@ -442,7 +443,7 @@ export default function BattlegroundPage() {
         }
     });
 
-    return () => off(logsRef, 'value', listener);
+    return () => off(logsQuery, 'value', listener);
   }, [database, currentBattle?.id]);
 
   useEffect(() => {
@@ -996,3 +997,5 @@ export default function BattlegroundPage() {
   );
 }
 
+
+    
