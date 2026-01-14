@@ -13,12 +13,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
-import { Shield, Gem, ScrollText, Package, Hammer } from 'lucide-react';
-import { useDoc, useFirestore, useUser, useMemoFirebase, useCollection } from '@/firebase';
-import { doc, collection, query, orderBy, limit } from 'firebase/firestore';
+import { Shield, Gem, ScrollText, Package } from 'lucide-react';
+import { useDoc, useFirestore, useUser, useMemoFirebase } from '@/firebase';
+import { doc, collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { FACTIONS, RACES } from '@/lib/game-data';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { Item, AttributeEffect, TriggeredEffect, Title } from '@/lib/types';
+import type { Item, AttributeEffect, TriggeredEffect, Title, ActivityLog } from '@/lib/types';
 import {
   Tooltip,
   TooltipContent,
@@ -90,6 +90,9 @@ export default function DashboardPage() {
   const [gameMetadata, setGameMetadata] = useState<{items: Item[], titles: Title[]} | null>(null);
   const [isMetadataLoading, setIsMetadataLoading] = useState(true);
 
+  const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([]);
+  const [isLogsLoading, setIsLogsLoading] = useState(true);
+
   // Keep user data real-time
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
@@ -97,10 +100,28 @@ export default function DashboardPage() {
   );
   const { data: userData, isLoading: isUserDataLoading, mutate } = useDoc(userDocRef);
 
-  // Fetch static game data once on mount
+  // Fetch static game data with caching on mount
   useEffect(() => {
     const fetchMetadata = async () => {
       setIsMetadataLoading(true);
+      
+      const CACHE_KEY = 'game_metadata_cache';
+      const CACHE_TIME_KEY = 'game_metadata_time';
+      const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
+
+      try {
+        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+        const cachedData = localStorage.getItem(CACHE_KEY);
+
+        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
+          setGameMetadata(JSON.parse(cachedData));
+          setIsMetadataLoading(false);
+          return;
+        }
+      } catch (error) {
+        console.warn("Could not read from localStorage cache", error);
+      }
+
       const { data, error } = await getGameMetadata();
       if (error) {
         toast({
@@ -110,6 +131,12 @@ export default function DashboardPage() {
         });
       } else {
         setGameMetadata(data || { items: [], titles: [] });
+        try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+            localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+        } catch (error) {
+            console.warn("Could not write to localStorage cache", error);
+        }
       }
       setIsMetadataLoading(false);
     };
@@ -117,15 +144,35 @@ export default function DashboardPage() {
     fetchMetadata();
   }, [toast]);
   
+  // Fetch recent logs once on mount or when user changes
+  useEffect(() => {
+    if (!user || !firestore) return;
 
+    const fetchLogs = async () => {
+        setIsLogsLoading(true);
+        try {
+            const logsQuery = query(
+                collection(firestore, `users/${user.uid}/activityLogs`),
+                orderBy('timestamp', 'desc'),
+                limit(5)
+            );
+            const querySnapshot = await getDocs(logsQuery);
+            const logs = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ActivityLog));
+            setRecentLogs(logs);
+        } catch (error) {
+            console.error("Error fetching logs: ", error);
+            toast({ variant: 'destructive', title: '錯誤', description: '無法讀取最近的活動紀錄。' });
+        } finally {
+            setIsLogsLoading(false);
+        }
+    };
+    
+    fetchLogs();
+  }, [user, firestore, toast]);
+
+  
   const [isUsingItem, setIsUsingItem] = useState<string | null>(null);
 
-  const activityLogQuery = useMemoFirebase(
-    () => (user ? query(collection(firestore, `users/${user.uid}/activityLogs`), orderBy('timestamp', 'desc'), limit(5)) : null),
-    [user, firestore]
-  );
-  const { data: recentLogs, isLoading: isLogsLoading } = useCollection(activityLogQuery);
-  
   const faction = userData?.factionId ? FACTIONS[userData.factionId as keyof typeof FACTIONS] : null;
   const race = userData?.raceId ? RACES[userData.raceId as keyof typeof RACES] : null;
   
@@ -188,11 +235,11 @@ export default function DashboardPage() {
             onOpenChange={setIsProfileDialogOpen}
         />
       )}
-      {user && userData && (
+      {user && userData && gameMetadata?.titles && (
         <ChangeTitleDialog
             user={user}
             userData={userData}
-            allTitles={gameMetadata?.titles || []}
+            allTitles={gameMetadata.titles}
             onTitleChanged={mutate}
             isOpen={isTitleDialogOpen}
             onOpenChange={setIsTitleDialogOpen}
@@ -215,9 +262,8 @@ export default function DashboardPage() {
                     <Image
                       src={userData.avatarUrl}
                       alt={userData.roleName ?? '角色頭像'}
-                      layout="fill"
-                      objectFit="cover"
-                      className="rounded-full border-4 border-primary/50 shadow-lg"
+                      fill
+                      className="rounded-full border-4 border-primary/50 shadow-lg object-cover"
                     />
                   </div>
                 )
