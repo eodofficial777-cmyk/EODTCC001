@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
@@ -26,6 +25,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 
+const CACHE_KEY = 'conflict_page_data';
+const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 function FactionDisplay({ factionData, totalScore }: { factionData: any; totalScore: number }) {
     if (!factionData) return null;
@@ -54,9 +55,29 @@ export default function ConflictPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (forceRefresh = false) => {
     setIsLoading(true);
     setError(null);
+
+    // 1. Check for cached data if not forcing a refresh
+    if (!forceRefresh) {
+        try {
+            const cachedItem = localStorage.getItem(CACHE_KEY);
+            if (cachedItem) {
+                const { timestamp, conflictData, seasonsData } = JSON.parse(cachedItem);
+                if (Date.now() - timestamp < CACHE_TTL) {
+                    setData(conflictData);
+                    setArchivedSeasons(seasonsData);
+                    setIsLoading(false);
+                    return; // Use cached data
+                }
+            }
+        } catch (e) {
+            console.warn("Failed to read from cache", e);
+        }
+    }
+    
+    // 2. Fetch from server if cache is invalid or refresh is forced
     try {
       const [conflictResult, archiveResult] = await Promise.all([
         getConflictData(),
@@ -66,8 +87,23 @@ export default function ConflictPage() {
       if (conflictResult.error) throw new Error(conflictResult.error);
       if (archiveResult.error) throw new Error(archiveResult.error);
 
-      setData(conflictResult.data || null);
-      setArchivedSeasons(archiveResult.seasons || []);
+      const conflictData = conflictResult.data || null;
+      const seasonsData = archiveResult.seasons || [];
+
+      setData(conflictData);
+      setArchivedSeasons(seasonsData);
+
+      // 3. Save to cache
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({
+            timestamp: Date.now(),
+            conflictData,
+            seasonsData,
+        }));
+      } catch (e) {
+        console.warn("Failed to write to cache", e);
+      }
+
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -103,7 +139,7 @@ export default function ConflictPage() {
           <div className="flex justify-between items-center">
             <CardTitle className="font-headline text-3xl">陣營發展情形</CardTitle>
             <div className="flex items-center gap-4">
-                <Button onClick={fetchData} variant="ghost" size="icon" disabled={isLoading}>
+                <Button onClick={() => fetchData(true)} variant="ghost" size="icon" disabled={isLoading}>
                     <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
                 </Button>
             </div>
