@@ -12,38 +12,29 @@ interface GameData {
   skills: Skill[];
 }
 
-// In-memory cache for game data
-let dataCache: {
-  data: GameData;
-  timestamp: number;
-} | null = null;
-
-const CACHE_DURATION_MINUTES = 5;
-
 interface GetDataOptions {
     factionId?: string;
     raceId?: string;
 }
 
 export async function getGameData(options: GetDataOptions = {}): Promise<{ data?: GameData; error?: string }> {
-  const now = Date.now();
-  const cacheDurationMs = CACHE_DURATION_MINUTES * 60 * 1000;
   const { factionId, raceId } = options;
-  
-  // Use a different cache key if skills are filtered
-  const isSkillCacheSpecific = factionId && raceId;
-
-  // Check if a general (non-skill-filtered) cache is valid
-  if (!isSkillCacheSpecific && dataCache && (now - dataCache.timestamp < cacheDurationMs)) {
-    return { data: dataCache.data };
-  }
 
   try {
     const adminDb = getAdminDb();
     
     let skillsQuery: FirebaseFirestore.Query = adminDb.collection('skills');
+    
+    // Build a more flexible query for skills based on provided options
     if (factionId && raceId) {
-        skillsQuery = skillsQuery.where('factionId', '==', factionId).where('raceId', '==', raceId);
+      // This is a very specific query, likely for a player's direct skill list
+       skillsQuery = skillsQuery.where('factionId', '==', factionId).where('raceId', '==', raceId);
+    } else if (factionId) {
+      // Could be for faction-wide skills
+       skillsQuery = skillsQuery.where('factionId', '==', factionId);
+    } else if (raceId) {
+      // Could be for race-wide skills
+      skillsQuery = skillsQuery.where('raceId', '==', raceId);
     }
     
     // Always fetch other data as they are global
@@ -61,17 +52,9 @@ export async function getGameData(options: GetDataOptions = {}): Promise<{ data?
     const craftRecipes = craftRecipesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CraftRecipe));
     const skills = skillsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Skill));
     
-    const newCacheData = { items, titles, taskTypes, craftRecipes, skills };
+    const gameData = { items, titles, taskTypes, craftRecipes, skills };
 
-    // Only update the main cache if it's not a specific skill query
-    if (!isSkillCacheSpecific) {
-        dataCache = {
-          data: newCacheData,
-          timestamp: now,
-        };
-    }
-
-    return { data: newCacheData };
+    return { data: gameData };
 
   } catch (error: any) {
     console.error('Error fetching game data with Admin SDK:', error);

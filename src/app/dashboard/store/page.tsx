@@ -144,26 +144,51 @@ export default function StorePage() {
 
   useEffect(() => {
     async function fetchStoreItems() {
-      if (!userFactionId) {
-        if (!isUserDataLoading) setIsDataLoading(false);
-        return;
-      };
-      
       setIsDataLoading(true);
+
+      const CACHE_KEY = 'game_metadata_cache';
+      const CACHE_TIME_KEY = 'game_metadata_time';
+      const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
+
+      try {
+        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+        const cachedData = localStorage.getItem(CACHE_KEY);
+
+        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
+          const parsedData = JSON.parse(cachedData);
+          setItems(parsedData.items || []);
+          setIsDataLoading(false);
+          return;
+        }
+      } catch (error) {
+        console.warn("Could not read from localStorage", error);
+      }
+
       const { data, error } = await getGameData();
       if(error) {
         toast({ variant: 'destructive', title: '錯誤', description: `無法載入商店資料: ${error}`});
         setIsDataLoading(false);
         return;
       }
-      if (data?.items) {
-          const filteredItems = data.items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common'));
-          setItems(filteredItems);
+      if (data) {
+          setItems(data.items || []);
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ items: data.items, titles: data.titles }));
+            localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+          } catch(error) {
+            console.warn("Could not write to localStorage", error);
+          }
       }
       setIsDataLoading(false);
     }
+
     fetchStoreItems();
-  }, [userFactionId, isUserDataLoading, toast]);
+  }, [toast]);
+  
+  const publishedItems = useMemo(() => {
+    if (!userFactionId) return [];
+    return items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common'));
+  }, [items, userFactionId]);
 
 
   const handleBuy = async (item: Item) => {
@@ -235,9 +260,9 @@ export default function StorePage() {
     );
   };
   
-  const equipmentItems = items?.filter(item => item.itemTypeId === 'equipment') || [];
-  const consumableItems = items?.filter(item => item.itemTypeId === 'consumable') || [];
-  const specialItems = items?.filter(item => item.itemTypeId === 'special') || [];
+  const equipmentItems = publishedItems?.filter(item => item.itemTypeId === 'equipment') || [];
+  const consumableItems = publishedItems?.filter(item => item.itemTypeId === 'consumable') || [];
+  const specialItems = publishedItems?.filter(item => item.itemTypeId === 'special') || [];
 
   return (
     <Tabs defaultValue="equipment" className="w-full">
