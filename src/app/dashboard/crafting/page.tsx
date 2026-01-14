@@ -88,7 +88,7 @@ function RecipeTable({ recipes, itemsById }: { recipes: CraftRecipe[]; itemsById
      <Card>
       <CardHeader>
         <CardTitle>合成配方參考</CardTitle>
-        <CardDescription>此處列出所有已公開的合成配方。</CardDescription>
+        <CardDescription>此處列出所有已公開且符合您陣營的合成配方。</CardDescription>
       </CardHeader>
       <CardContent>
         <Table>
@@ -155,11 +155,36 @@ export default function CraftingPage() {
   useEffect(() => {
     async function fetchGameData() {
       setIsStaticDataLoading(true);
+
+      const CACHE_KEY = 'crafting_data_cache';
+      const CACHE_TIME_KEY = 'crafting_data_time';
+      const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
+
+      try {
+        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+        const cachedData = localStorage.getItem(CACHE_KEY);
+
+        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
+          setStaticData(JSON.parse(cachedData));
+          setIsStaticDataLoading(false);
+          return;
+        }
+      } catch (e) {
+        console.warn("Could not read from crafting cache", e);
+      }
+      
       const { data, error } = await getGameData();
       if (error) {
         toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}` });
       } else if (data) {
-        setStaticData({ items: data.items, craftRecipes: data.craftRecipes });
+        const fetchedData = { items: data.items, craftRecipes: data.craftRecipes };
+        setStaticData(fetchedData);
+        try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify(fetchedData));
+            localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+        } catch (e) {
+            console.warn("Could not write to crafting cache", e);
+        }
       }
       setIsStaticDataLoading(false);
     }
@@ -167,11 +192,27 @@ export default function CraftingPage() {
   }, [toast]);
   
   const allItems = staticData?.items || [];
-  const recipes = useMemo(() => staticData?.craftRecipes.filter(r => r.isPublished) || [], [staticData]);
-
+  
   const itemsById = useMemo(() => {
     return new Map(allItems.map(item => [item.id, item]));
   }, [allItems]);
+
+  const recipes = useMemo(() => {
+    if (!staticData || !userData) return [];
+    
+    const userFaction = userData.factionId;
+
+    return staticData.craftRecipes.filter(r => {
+        if (!r.isPublished) return false;
+        const resultItem = itemsById.get(r.resultItemId);
+        if (!resultItem) return false;
+        
+        // Show if item is for user's faction or is a common item
+        return resultItem.factionId === userFaction || resultItem.factionId === 'common' || !resultItem.factionId;
+    });
+
+  }, [staticData, userData, itemsById]);
+
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -191,16 +232,23 @@ export default function CraftingPage() {
   }, [userData, allItems]);
 
   const targettableItems = useMemo(() => {
-    if (!staticData || !selectedBaseId || !selectedMaterialId) return [];
+    if (!staticData || !selectedBaseId || !selectedMaterialId || !userData) return [];
     
     const matchingRecipe = staticData.craftRecipes.find(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
-    
     if (!matchingRecipe) return [];
     
     const targetItem = itemsById.get(matchingRecipe.resultItemId);
-    return targetItem ? [targetItem] : [];
+    if (!targetItem) return [];
 
-  }, [staticData, selectedBaseId, selectedMaterialId, itemsById]);
+    // Also filter the target dropdown by faction
+    const userFaction = userData.factionId;
+    if (targetItem.factionId === userFaction || targetItem.factionId === 'common' || !targetItem.factionId) {
+      return [targetItem];
+    }
+    
+    return [];
+
+  }, [staticData, selectedBaseId, selectedMaterialId, itemsById, userData]);
   
   useEffect(() => {
     const newTargetId = targettableItems[0]?.id || '';
@@ -369,3 +417,4 @@ export default function CraftingPage() {
   );
 }
 
+    
