@@ -24,7 +24,7 @@ export async function updateTitle(payload: Partial<Title> & { _delete?: boolean 
     const updateData: { [key: string]: any } = { ...data };
 
     if (updateData.isManual) {
-        updateData.trigger = FieldValue.delete();
+        updateData.unlockCondition = FieldValue.delete();
     }
 
     await docRef.set(updateData, { merge: true });

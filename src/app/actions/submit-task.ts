@@ -1,8 +1,10 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { TaskType, User } from '@/lib/types';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 
 interface SubmitTaskPayload {
@@ -15,7 +17,7 @@ interface SubmitTaskPayload {
   factionContribution?: 'yelu' | 'association' | 'none';
 }
 
-export async function submitTask(payload: SubmitTaskPayload) {
+export async function submitTask(payload: SubmitTaskPayload): Promise<{ success: boolean; error?: string; unlockedTitles?: string[] }> {
   const {
     userId,
     userName,
@@ -29,6 +31,8 @@ export async function submitTask(payload: SubmitTaskPayload) {
   if (!userId || !taskTypeId || !submissionUrl || !title) {
     return { error: '缺少必要的提交資訊。' };
   }
+  
+  let updatedUserDataForCheck: User | null = null;
 
   try {
     const adminDb = getAdminDb();
@@ -120,6 +124,18 @@ export async function submitTask(payload: SubmitTaskPayload) {
       }
 
       transaction.update(userRef, userUpdateData);
+      
+      // Prepare data for achievement check after transaction
+      updatedUserDataForCheck = { ...userData };
+      if (!updatedUserDataForCheck.statistics) updatedUserDataForCheck.statistics = {};
+      updatedUserDataForCheck.statistics.task_submitted_count = (updatedUserDataForCheck.statistics.task_submitted_count || 0) + 1;
+
+      if (taskType.category === 'main') updatedUserDataForCheck.statistics.task_type_main_count = (updatedUserDataForCheck.statistics.task_type_main_count || 0) + 1;
+      else if (taskType.category === 'side') updatedUserDataForCheck.statistics.task_type_side_count = (updatedUserDataForCheck.statistics.task_type_side_count || 0) + 1;
+      
+      if (currencyToAward > 0) updatedUserDataForCheck.statistics.currency_accumulated = (updatedUserDataForCheck.statistics.currency_accumulated || 0) + currencyToAward;
+      if (honorToAward > 0) updatedUserDataForCheck.statistics.honor_points = (updatedUserDataForCheck.statistics.honor_points || 0) + honorToAward;
+      if (!taskType.requiresApproval && taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
 
       if (honorToAward > 0) {
         let factionToContributeTo = 'none';
@@ -156,9 +172,14 @@ export async function submitTask(payload: SubmitTaskPayload) {
       });
     });
     
-    return { success: true };
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck) {
+      unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+    
+    return { success: true, unlockedTitles };
   } catch (error: any) {
     console.error('Task submission failed with Admin SDK:', error);
-    return { error: error.message || '任務提交失敗，請稍後再試。' };
+    return { success: false, error: error.message || '任務提交失敗，請稍後再試。' };
   }
 }

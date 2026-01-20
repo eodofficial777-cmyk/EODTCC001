@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -7,6 +8,7 @@ import { firebaseConfig } from '@/firebase/config';
 import type { User, Item, CombatEncounter, Monster, AttributeEffect, ActiveBuff, Participant } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 // RTDB needs client SDK for pushing logs
 let app: App;
@@ -31,6 +33,7 @@ export interface PerformAttackResult {
     logMessage?: string;
     monsterDamage?: number;
     playerDamage?: number;
+    unlockedTitles?: string[];
 }
 
 function rollDice(diceNotation: string): number {
@@ -74,9 +77,12 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+  
+  let updatedUserDataForCheck: User | null = null;
+  let finalPlayerDamageForCheck = 0;
 
   try {
-    const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
+    const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP, user, finalPlayerDamage } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
 
@@ -243,8 +249,24 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
            type: 'player_attack',
            damage: finalPlayerDamage,
       };
+      
+      // Prepare data for achievement check after transaction
+      updatedUserDataForCheck = { ...user };
+      if (!updatedUserDataForCheck.statistics) updatedUserDataForCheck.statistics = {};
+      
+      updatedUserDataForCheck.statistics.combat_total_damage = (updatedUserDataForCheck.statistics.combat_total_damage || 0) + finalPlayerDamage;
+      updatedUserDataForCheck.statistics.combat_action_count = (updatedUserDataForCheck.statistics.combat_action_count || 0) + 1;
+      
+      if (user.lastParticipatedBattleId !== battleId) {
+          updatedUserDataForCheck.statistics.combat_participation_count = (updatedUserDataForCheck.statistics.combat_participation_count || 0) + 1;
+          updatedUserDataForCheck.lastParticipatedBattleId = battleId;
+      }
+      if (playerParticipantData.hp <= 0 && user.hp > 0) { // Check previous HP to count only once
+          updatedUserDataForCheck.statistics.combat_death_count = (updatedUserDataForCheck.statistics.combat_death_count || 0) + 1;
+      }
 
-      return { logMessage: consolidatedLogMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry, newMonsterHP };
+
+      return { logMessage: consolidatedLogMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry, newMonsterHP, user, finalPlayerDamage };
     });
     
     // --- 7. Write HP to RTDB (outside transaction) ---
@@ -257,8 +279,14 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await push(battleLogRtdbRef, rtdbLogEntry);
     }
+    
+    // --- 9. Check for achievements (outside transaction) ---
+    let unlockedTitles: string[] = [];
+    if(updatedUserDataForCheck) {
+        unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
 
-    return { success: true, logMessage, playerDamage: playerDamage, monsterDamage: monsterDamage };
+    return { success: true, logMessage, playerDamage, monsterDamage, unlockedTitles };
   } catch (error: any) {
     console.error('Attack failed:', error);
     return { success: false, error: error.message || '攻擊失敗，請稍後再試。' };
