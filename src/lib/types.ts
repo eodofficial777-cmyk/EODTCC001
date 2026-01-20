@@ -1,4 +1,19 @@
 
+// New Type for Item Secret Triggers
+export type SecretTriggerType = 'usage_count' | 'zero_damage' | 'reveal_message';
+
+// New Interface for Item Secret Triggers
+export interface SecretTrigger {
+  type: SecretTriggerType;
+  threshold?: number;
+  counterKey?: string;
+  awardTitleId?: string;
+  successMessage?: string;
+  consumeOnTrigger?: boolean;
+}
+
+// New Type for Global Achievement Stats
+export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'combat_total_damage';
 
 export interface User {
   id: string;
@@ -28,6 +43,10 @@ export interface User {
   hpZeroCount?: number;
   itemUseCount?: { [itemId: string]: number };
   isAdmin?: boolean;
+  // New properties for achievement system
+  statistics?: Record<string, number>;
+  hiddenCounters?: Record<string, number>;
+  lastParticipatedBattleId?: string;
 }
 
 export interface Task {
@@ -86,6 +105,8 @@ export interface Item {
     raceId: string;
     isPublished: boolean;
     isUsable?: boolean; // New field for special items
+    // New property for secret triggers
+    secretTrigger?: SecretTrigger;
 }
 
 export interface CraftRecipe {
@@ -123,23 +144,18 @@ export interface Skill {
     effects: SkillEffect[];
 }
 
-export type TitleTriggerType = 'honor_points' | 'currency' | 'tasks_submitted' | 'battles_participated' | 'battles_hp_zero' | 'item_used' | 'item_damage';
-
-export type TitleTrigger = {
-  type: TitleTriggerType;
-  value: number;
-  itemId?: string; // For item-related triggers
-  damageThreshold?: number; // For item_damage trigger
-};
-
-
 export interface Title {
   id: string;
   name: string;
   description: string;
   isHidden: boolean;
   isManual: boolean;
-  trigger?: TitleTrigger;
+  // New property for global stats achievements
+  unlockCondition?: {
+    enabled: boolean;
+    statKey: StatKey;
+    threshold: number;
+  }
 }
 
 export interface MaintenanceStatus {
