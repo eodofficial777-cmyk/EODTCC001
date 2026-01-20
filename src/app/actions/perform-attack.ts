@@ -128,9 +128,10 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       let playerDefMultiplier = 1;
 
       // Apply item effects
+      let itemDocs: FirebaseFirestore.DocumentSnapshot[] = [];
       if (equippedItemIds.length > 0) {
         const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
-        const itemDocs = await transaction.getAll(...itemRefs);
+        itemDocs = await transaction.getAll(...itemRefs);
         itemDocs.forEach(itemDoc => {
             if(itemDoc.exists) {
                 const item = itemDoc.data() as Item;
@@ -197,13 +198,35 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         'statistics.combat_total_damage': FieldValue.increment(finalPlayerDamage),
         'statistics.combat_action_count': FieldValue.increment(1),
       };
+      
+      // Zero Damage Trigger Logic
+      if (finalPlayerDamage === 0) {
+        itemDocs.forEach(itemDoc => {
+          if (itemDoc.exists) {
+            const item = itemDoc.data() as Item;
+            if (item.secretTrigger?.type === 'zero_damage') {
+              const trigger = item.secretTrigger;
+              const counterKey = trigger.counterKey || `zero_damage_${item.id}`;
+              userUpdateData[`hiddenCounters.${counterKey}`] = FieldValue.increment(1);
+
+              if (trigger.awardTitleId && trigger.threshold) {
+                const currentCount = user.hiddenCounters?.[counterKey] || 0;
+                if ((currentCount + 1) >= trigger.threshold && !user.titles.includes(trigger.awardTitleId)) {
+                  userUpdateData.titles = FieldValue.arrayUnion(trigger.awardTitleId);
+                }
+              }
+            }
+          }
+        });
+      }
+
 
       if (user.lastParticipatedBattleId !== battleId) {
         userUpdateData['statistics.combat_participation_count'] = FieldValue.increment(1);
         userUpdateData.lastParticipatedBattleId = battleId;
       }
       
-      if (playerParticipantData.hp <= 0) {
+      if (playerParticipantData.hp <= 0 && user.hp > 0) { // Check previous HP state to count only once
         userUpdateData['statistics.combat_death_count'] = FieldValue.increment(1);
       }
 
@@ -261,7 +284,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
           updatedUserDataForCheck.statistics.combat_participation_count = (updatedUserDataForCheck.statistics.combat_participation_count || 0) + 1;
           updatedUserDataForCheck.lastParticipatedBattleId = battleId;
       }
-      if (playerParticipantData.hp <= 0 && user.hp > 0) { // Check previous HP to count only once
+      if (playerParticipantData.hp <= 0 && user.hp > 0) { 
           updatedUserDataForCheck.statistics.combat_death_count = (updatedUserDataForCheck.statistics.combat_death_count || 0) + 1;
       }
 
@@ -292,3 +315,5 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     return { success: false, error: error.message || '攻擊失敗，請稍後再試。' };
   }
 }
+
+    

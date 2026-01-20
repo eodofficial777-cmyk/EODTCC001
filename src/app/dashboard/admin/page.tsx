@@ -985,7 +985,7 @@ function ItemEditor({
                             <SelectContent>
                                 <SelectItem value="reveal_message">顯示密文</SelectItem>
                                 <SelectItem value="usage_count">累積使用次數</SelectItem>
-                                <SelectItem value="zero_damage" disabled>戰鬥無傷觸發 (暫未啟用)</SelectItem>
+                                <SelectItem value="zero_damage">戰鬥無傷觸發</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -2983,3 +2983,5 @@ export default function AdminPage() {
     </div>
   );
 }
+
+    
