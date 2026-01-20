@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -95,14 +94,23 @@ export async function submitTask(payload: SubmitTaskPayload) {
 
       const userUpdateData: { [key: string]: any } = {
         tasks: FieldValue.arrayUnion(newTaskDataForUser),
+        'statistics.task_submitted_count': FieldValue.increment(1),
       };
+
+      if (taskType.category === 'main') {
+        userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
+      } else if (taskType.category === 'side') {
+        userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+      }
 
       if (currencyToAward > 0) {
         userUpdateData.currency = FieldValue.increment(currencyToAward);
         userUpdateData.totalCurrencyEarned = FieldValue.increment(currencyToAward);
+        userUpdateData['statistics.currency_accumulated'] = FieldValue.increment(currencyToAward);
       }
       if (honorToAward > 0) {
         userUpdateData.honorPoints = FieldValue.increment(honorToAward);
+        userUpdateData['statistics.honor_points'] = FieldValue.increment(honorToAward);
       }
       if (!taskType.requiresApproval && taskType.titleAwarded) {
           userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);

@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -187,7 +186,25 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         updatedCooldowns[skillId] = Math.max(0, updatedCooldowns[skillId] - 1);
       }
 
-      // --- 4. Update Firestore Battle Document ---
+      // --- 4. Prepare User Statistics Update ---
+      const userUpdateData: { [key: string]: any } = {
+        'statistics.combat_total_damage': FieldValue.increment(finalPlayerDamage),
+        'statistics.combat_action_count': FieldValue.increment(1),
+      };
+
+      if (user.lastParticipatedBattleId !== battleId) {
+        userUpdateData['statistics.combat_participation_count'] = FieldValue.increment(1);
+        userUpdateData.lastParticipatedBattleId = battleId;
+      }
+      
+      if (playerParticipantData.hp <= 0) {
+        userUpdateData['statistics.combat_death_count'] = FieldValue.increment(1);
+      }
+
+      transaction.update(userRef, userUpdateData);
+
+
+      // --- 5. Update Firestore Battle Document ---
       const updatedMonsters = [...battle.monsters];
       updatedMonsters[targetMonsterIndex] = targetMonster;
       
@@ -213,7 +230,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
           participants: updatedParticipants,
       });
       
-      // --- 5. Prepare Battle Log Entry (for RTDB) ---
+      // --- 6. Prepare Battle Log Entry (for RTDB) ---
       const consolidatedLogMessage = `${user.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
       
       const logEntry = {
@@ -230,11 +247,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       return { logMessage: consolidatedLogMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry, newMonsterHP };
     });
     
-    // --- 6. Write HP to RTDB (outside transaction) ---
+    // --- 7. Write HP to RTDB (outside transaction) ---
     await rtdbMonsterRef.set(newMonsterHP);
 
 
-    // --- 7. Write to Realtime Database Log Buffer (outside transaction) ---
+    // --- 8. Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
         const battleLogRtdbRef = ref(rtdbLogPusher, `battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
