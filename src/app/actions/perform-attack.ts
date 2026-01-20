@@ -25,6 +25,7 @@ interface PerformAttackPayload {
   targetMonsterId: string;
   equippedItemIds: string[];
   supportedFaction: 'yelu' | 'association' | null;
+  usedConsumableItemId?: string; // 👈 新增這行：接收消耗品 ID
 }
 
 export interface PerformAttackResult {
@@ -67,7 +68,7 @@ function parseAtk(atkString: string | undefined): number {
 
 
 export async function performAttack(payload: PerformAttackPayload): Promise<PerformAttackResult> {
-  const { userId, battleId, targetMonsterId, equippedItemIds, supportedFaction } = payload;
+  const { userId, battleId, targetMonsterId, equippedItemIds, supportedFaction, usedConsumableItemId } = payload;
   if (!userId || !battleId || !targetMonsterId) {
     return { success: false, error: '缺少必要的戰鬥資訊。' };
   }
@@ -91,6 +92,15 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
+
+      // --- [新增] 讀取消耗品資料 ---
+      let consumableItem: Item | null = null;
+      if (usedConsumableItemId) {
+          const consumableDoc = await transaction.get(db.collection('items').doc(usedConsumableItemId));
+          if (consumableDoc.exists) {
+              consumableItem = consumableDoc.data() as Item;
+          }
+      }
       
       if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
       
@@ -127,37 +137,38 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       let playerBaseDef = user.attributes.def;
       let playerDefMultiplier = 1;
 
-      // Apply item effects
+      const processItemEffects = (item: Item) => {
+        item.effects?.forEach(effect => {
+            if ('attribute' in effect) {
+                 const attrEffect = effect as AttributeEffect;
+                 if (attrEffect.attribute === 'atk') {
+                    if (attrEffect.operator === '+') playerBaseAtk += Number(attrEffect.value);
+                    else if (attrEffect.operator === '*') playerAtkMultiplier *= Number(attrEffect.value);
+                    else if (attrEffect.operator === 'd') playerDiceDamage += rollDice(String(attrEffect.value));
+                 }
+                 if(effect.attribute === 'def') {
+                     if(attrEffect.operator === '+') playerBaseDef += Number(attrEffect.value);
+                     else if (attrEffect.operator === '*') playerDefMultiplier *= Number(attrEffect.value);
+                 }
+            }
+        });
+      };
+      
+      // Apply equipped item effects
       let itemDocs: FirebaseFirestore.DocumentSnapshot[] = [];
       if (equippedItemIds.length > 0) {
         const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
         itemDocs = await transaction.getAll(...itemRefs);
         itemDocs.forEach(itemDoc => {
             if(itemDoc.exists) {
-                const item = itemDoc.data() as Item;
-                item.effects?.forEach(effect => {
-                    if ('attribute' in effect) {
-                         const attrEffect = effect as AttributeEffect;
-                         if (attrEffect.attribute === 'atk') {
-                            if (attrEffect.operator === '+') {
-                               playerBaseAtk += Number(attrEffect.value);
-                            } else if (attrEffect.operator === '*') {
-                               playerAtkMultiplier *= Number(attrEffect.value);
-                            } else if (attrEffect.operator === 'd') {
-                               playerDiceDamage += rollDice(String(attrEffect.value));
-                            }
-                         }
-                         if(effect.attribute === 'def') {
-                             if(attrEffect.operator === '+') {
-                                playerBaseDef += Number(attrEffect.value);
-                             } else if (attrEffect.operator === '*') {
-                                playerDefMultiplier *= Number(attrEffect.value);
-                             }
-                         }
-                    }
-                });
+                processItemEffects(itemDoc.data() as Item);
             }
         });
+      }
+
+      // Apply consumable item effects
+      if (consumableItem) {
+          processItemEffects(consumableItem);
       }
       
       // Apply active skill buffs
@@ -201,6 +212,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       
       // Zero Damage Trigger Logic
       if (finalPlayerDamage === 0) {
+        // 1. 檢查裝備
         itemDocs.forEach(itemDoc => {
           if (itemDoc.exists) {
             const item = itemDoc.data() as Item;
@@ -218,8 +230,34 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
             }
           }
         });
+
+        // 2. 檢查消耗品
+        if (consumableItem && consumableItem.secretTrigger?.type === 'zero_damage') {
+            const trigger = consumableItem.secretTrigger;
+            const counterKey = trigger.counterKey || `zero_damage_${consumableItem.id}`;
+            userUpdateData[`hiddenCounters.${counterKey}`] = FieldValue.increment(1);
+    
+            if (trigger.awardTitleId && trigger.threshold) {
+                const currentCount = user.hiddenCounters?.[counterKey] || 0;
+                if ((currentCount + 1) >= trigger.threshold && !user.titles.includes(trigger.awardTitleId)) {
+                    userUpdateData.titles = FieldValue.arrayUnion(trigger.awardTitleId);
+                }
+            }
+        }
       }
 
+      // Consume item if used
+      if (consumableItem && usedConsumableItemId) {
+          const userItems = [...(user.items || [])];
+          const itemIndex = userItems.indexOf(usedConsumableItemId);
+          if (itemIndex > -1) {
+              userItems.splice(itemIndex, 1);
+              userUpdateData.items = userItems;
+              userUpdateData[`itemUseCount.${usedConsumableItemId}`] = FieldValue.increment(1);
+          } else {
+              throw new Error(`您的背包中沒有「${consumableItem.name}」。`);
+          }
+      }
 
       if (user.lastParticipatedBattleId !== battleId) {
         userUpdateData['statistics.combat_participation_count'] = FieldValue.increment(1);
@@ -260,7 +298,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       });
       
       // --- 6. Prepare Battle Log Entry (for RTDB) ---
-      const consolidatedLogMessage = `${user.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
+      let logAction = consumableItem ? `使用「${consumableItem.name}」並` : '';
+      const consolidatedLogMessage = `${user.roleName} ${logAction}對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
       
       const logEntry = {
            encounterId: battleId,
@@ -315,5 +354,3 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     return { success: false, error: error.message || '攻擊失敗，請稍後再試。' };
   }
 }
-
-    
