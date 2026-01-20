@@ -42,7 +42,7 @@ import { RefreshCw, Trash2, Edit, Plus, X, Hammer, ArrowRight, WandSparkles, Che
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import Image from 'next/image';
-import type { User, Task, TaskType, Item, AttributeEffect, TriggeredEffect, CraftRecipe, Skill, SkillEffect, SkillEffectType, Title, TitleTrigger, TitleTriggerType, MaintenanceStatus, Monster, CombatEncounter, CombatLog, EndOfBattleRewards, AdminNotification } from '@/lib/types';
+import type { User, Task, TaskType, Item, AttributeEffect, TriggeredEffect, CraftRecipe, Skill, SkillEffect, SkillEffectType, Title, MaintenanceStatus, Monster, CombatEncounter, CombatLog, EndOfBattleRewards, AdminNotification, SecretTrigger, SecretTriggerType } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -92,6 +92,7 @@ import { resetUserPassword } from '@/app/actions/reset-user-password';
 import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useStorage } from '@/firebase';
+import { Textarea } from '@/components/ui/textarea';
 
 function PasswordResetDialog({ user, isOpen, onOpenChange }: { user: User, isOpen: boolean, onOpenChange: (open: boolean) => void }) {
     const { toast } = useToast();
@@ -717,11 +718,13 @@ function ItemEditor({
   onSave,
   onCancel,
   isSaving,
+  titles,
 }: {
   item: Partial<Item>;
   onSave: (item: Partial<Item>) => void;
   onCancel: () => void;
   isSaving: boolean;
+  titles: Title[];
 }) {
   const { toast } = useToast();
   const storage = useStorage();
@@ -956,6 +959,93 @@ function ItemEditor({
                 </div>
             }
         </div>
+        
+        {/* Secret Trigger Section */}
+        <div className="md:col-span-2 space-y-4 p-4 border rounded-lg bg-background/50">
+            <div className="flex items-center justify-between">
+                <Label htmlFor="secret-trigger-enabled" className="text-base font-semibold">
+                    隱藏觸發條件
+                </Label>
+                <Checkbox
+                    id="secret-trigger-enabled"
+                    checked={!!editedItem.secretTrigger}
+                    onCheckedChange={checked => setEditedItem({ ...editedItem, secretTrigger: checked ? { type: 'reveal_message', consumeOnTrigger: false } : undefined })}
+                />
+            </div>
+
+            {editedItem.secretTrigger && (
+                <div className="space-y-4 pt-4 border-t">
+                    <div className="space-y-2">
+                        <Label>觸發類型</Label>
+                        <Select
+                            value={editedItem.secretTrigger.type}
+                            onValueChange={v => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger, type: v as SecretTriggerType } }))}
+                        >
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="reveal_message">顯示密文</SelectItem>
+                                <SelectItem value="usage_count">累積使用次數</SelectItem>
+                                <SelectItem value="zero_damage" disabled>戰鬥無傷觸發 (暫未啟用)</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    {editedItem.secretTrigger.type === 'reveal_message' && (
+                         <div className="space-y-4">
+                            <div className="space-y-2">
+                                <Label>密文內容</Label>
+                                <Textarea 
+                                     value={editedItem.secretTrigger.successMessage || ''}
+                                     onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, successMessage: e.target.value } }))}
+                                     placeholder="使用後對玩家顯示的文字內容..."
+                                />
+                            </div>
+                             <div className="flex items-center space-x-2">
+                                 <Checkbox
+                                    id="consume-on-trigger"
+                                    checked={editedItem.secretTrigger.consumeOnTrigger === true}
+                                    onCheckedChange={checked => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, consumeOnTrigger: !!checked } }))}
+                                 />
+                                 <Label htmlFor="consume-on-trigger">觸發後消耗道具 (預設不消耗)</Label>
+                             </div>
+                         </div>
+                    )}
+                    {(editedItem.secretTrigger.type === 'usage_count' || editedItem.secretTrigger.type === 'zero_damage') && (
+                        <div className="space-y-4">
+                            <div className="space-y-2">
+                                 <Label>計數器鍵值 (可選，預設為道具ID)</Label>
+                                 <Input
+                                    value={editedItem.secretTrigger.counterKey || ''}
+                                    onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, counterKey: e.target.value } }))}
+                                    placeholder="例如: special_item_use_1"
+                                 />
+                            </div>
+                            <div className="space-y-2">
+                                 <Label>觸發門檻 (次數)</Label>
+                                 <Input
+                                    type="number"
+                                    value={editedItem.secretTrigger.threshold || 1}
+                                    onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, threshold: parseInt(e.target.value) || 1 } }))}
+                                 />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>獎勵稱號</Label>
+                                <Select
+                                    value={editedItem.secretTrigger.awardTitleId || ''}
+                                     onValueChange={v => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, awardTitleId: v === 'none' ? undefined : v } }))}
+                                >
+                                    <SelectTrigger><SelectValue placeholder="選擇稱號"/></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">無</SelectItem>
+                                        {titles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+
 
         <div className="md:col-span-2 flex items-center space-x-2">
             <Checkbox id="item-published" checked={editedItem.isPublished} onCheckedChange={checked => setEditedItem({...editedItem, isPublished: !!checked})}/>
@@ -973,7 +1063,7 @@ function ItemEditor({
 }
 
 
-function StoreManagement({ items, onRefresh, isLoading }: { items: Item[], onRefresh: () => Promise<void>, isLoading: boolean }) {
+function StoreManagement({ items, titles, onRefresh, isLoading }: { items: Item[], titles: Title[], onRefresh: () => Promise<void>, isLoading: boolean }) {
     const { toast } = useToast();
     const [isSaving, setIsSaving] = useState(false);
     const [editingItem, setEditingItem] = useState<Partial<Item> | null>(null);
@@ -1042,6 +1132,7 @@ function StoreManagement({ items, onRefresh, isLoading }: { items: Item[], onRef
                     onSave={handleSave}
                     onCancel={() => setEditingItem(null)}
                     isSaving={isSaving}
+                    titles={titles}
                 />
             )}
 
@@ -1555,28 +1646,9 @@ function SkillManagement({ skills, onRefresh, isLoading }: { skills: Skill[], on
     );
 }
 
-const titleTriggerTypes: { value: TitleTriggerType, label: string, requiresItem: boolean }[] = [
-    { value: 'honor_points', label: '榮譽點達到 X 點', requiresItem: false },
-    { value: 'currency', label: '貨幣達到 X 點', requiresItem: false },
-    { value: 'tasks_submitted', label: '提交任務達到 X 篇', requiresItem: false },
-    { value: 'battles_participated', label: '參加共鬥 X 次', requiresItem: false },
-    { value: 'battles_hp_zero', label: '共鬥血量歸零 X 次', requiresItem: false },
-    { value: 'item_used', label: '使用道具 O X 次', requiresItem: true },
-    { value: 'item_damage', label: '使用道具 O 造成 A 傷害共 X 次', requiresItem: true },
-];
-
 function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Partial<Title>, items: Item[], onSave: (data: Partial<Title>) => void, onCancel: () => void, isSaving: boolean }) {
     const { toast } = useToast();
     const [editedTitle, setEditedTitle] = useState<Partial<Title>>(title);
-
-    const handleTriggerTypeChange = (type: TitleTriggerType) => {
-        const newTrigger: TitleTrigger = { type, value: 0 };
-        const triggerInfo = titleTriggerTypes.find(t => t.value === type);
-        if (triggerInfo?.requiresItem) {
-            newTrigger.itemId = items[0]?.id;
-        }
-        setEditedTitle(prev => ({...prev, trigger: newTrigger}));
-    };
 
     const handleSave = () => {
         if (!editedTitle.id || !editedTitle.name) {
@@ -1585,8 +1657,6 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
         }
         onSave(editedTitle);
     };
-
-    const currentTriggerInfo = titleTriggerTypes.find(t => t.value === editedTitle.trigger?.type);
 
     return (
         <Card className="mt-4 bg-muted/30">
@@ -1612,43 +1682,11 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
                 </div>
                 <div className="space-y-3">
                     <Label>發放方式</Label>
-                    <RadioGroup value={editedTitle.isManual ? 'manual' : 'auto'} onValueChange={v => setEditedTitle({ ...editedTitle, isManual: v === 'manual', trigger: v === 'manual' ? undefined : { type: 'honor_points', value: 0 }})}>
+                    <RadioGroup value={editedTitle.isManual ? 'manual' : 'auto'} onValueChange={v => setEditedTitle({ ...editedTitle, isManual: v === 'manual', unlockCondition: v === 'manual' ? undefined : { enabled: true, statKey: 'honor_points', threshold: 0 }})}>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="manual" id="manual" /><Label htmlFor="manual">手動發放</Label></div>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="auto" id="auto" /><Label htmlFor="auto">自動發放 (達成條件)</Label></div>
                     </RadioGroup>
                 </div>
-                {!editedTitle.isManual && (
-                    <div className="p-4 border rounded-md bg-background/50 space-y-4">
-                        <h4 className="font-semibold">自動發放條件</h4>
-                        <Select value={editedTitle.trigger?.type} onValueChange={(v) => handleTriggerTypeChange(v as TitleTriggerType)}>
-                            <SelectTrigger><SelectValue placeholder="選擇觸發條件" /></SelectTrigger>
-                            <SelectContent>
-                                {titleTriggerTypes.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-                            </SelectContent>
-                        </Select>
-
-                        {currentTriggerInfo?.requiresItem && (
-                             <Select value={editedTitle.trigger?.itemId} onValueChange={v => setEditedTitle(prev => ({...prev, trigger: prev.trigger ? {...prev.trigger, itemId: v} : undefined}))}>
-                                <SelectTrigger><SelectValue placeholder="選擇道具" /></SelectTrigger>
-                                <SelectContent>
-                                    {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
-                                </SelectContent>
-                            </Select>
-                        )}
-                        
-                        {editedTitle.trigger?.type === 'item_damage' && (
-                            <div className="space-y-2">
-                                <Label>每次所需傷害 (A)</Label>
-                                <Input type="number" placeholder="傷害閾值" value={editedTitle.trigger.damageThreshold ?? 0} onChange={e => setEditedTitle(prev => ({...prev, trigger: prev.trigger ? {...prev.trigger, damageThreshold: parseInt(e.target.value) || 0} : undefined}))}/>
-                            </div>
-                        )}
-
-                        <div className="space-y-2">
-                             <Label>目標達成次數 / 數值 (X)</Label>
-                            <Input type="number" placeholder="目標數值 (例如: 100)" value={editedTitle.trigger?.value ?? 0} onChange={e => setEditedTitle(prev => ({...prev, trigger: prev.trigger ? {...prev.trigger, value: parseInt(e.target.value) || 0} : undefined}))}/>
-                        </div>
-                    </div>
-                )}
             </CardContent>
             <CardFooter className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={onCancel}>取消</Button>
@@ -1677,28 +1715,6 @@ function TitleManagement({ titles, items, onRefresh, isLoading }: { titles: Titl
         } finally {
             setIsSaving(false);
         }
-    };
-
-    const getTriggerDescription = (title: Title) => {
-        if (title.isManual || !title.trigger) return '手動發放';
-        
-        const triggerInfo = titleTriggerTypes.find(t => t.value === title.trigger.type);
-        if (!triggerInfo) return '未知條件';
-        
-        let desc = triggerInfo.label;
-        
-        if (triggerInfo.requiresItem) {
-            const itemName = items.find(i => i.id === title.trigger?.itemId)?.name || '未知道具';
-            desc = desc.replace('O', `「${itemName}」`);
-        }
-        
-        if (title.trigger.type === 'item_damage') {
-             desc = desc.replace('A', (title.trigger.damageThreshold ?? 0).toString());
-        }
-
-        desc = desc.replace('X', (title.trigger.value ?? 0).toString());
-
-        return desc;
     };
 
 
@@ -1733,7 +1749,7 @@ function TitleManagement({ titles, items, onRefresh, isLoading }: { titles: Titl
                                 <TableRow key={title.id}>
                                     <TableCell>{title.name}</TableCell>
                                     <TableCell className="text-xs text-muted-foreground max-w-xs truncate">{title.description}</TableCell>
-                                    <TableCell className="text-xs">{getTriggerDescription(title)}</TableCell>
+                                    <TableCell className="text-xs">TODO</TableCell>
                                     <TableCell>{title.isHidden ? '隱藏' : '公開'}</TableCell>
                                     <TableCell>
                                         <Button variant="ghost" size="icon" onClick={() => setEditingTitle(title)}><Edit className="h-4 w-4"/></Button>
@@ -2921,7 +2937,7 @@ export default function AdminPage() {
                 />
               </TabsContent>
               <TabsContent value="store">
-                 <StoreManagement items={items} onRefresh={() => fetchSpecificData('items')} isLoading={isLoading} />
+                 <StoreManagement items={items} titles={titles} onRefresh={() => fetchSpecificData('items')} isLoading={isLoading} />
               </TabsContent>
                <TabsContent value="crafting">
                  <CraftingManagement

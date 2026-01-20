@@ -39,6 +39,7 @@ import { useItem } from '../actions/use-item';
 import { getGameMetadata } from '../actions/get-game-metadata';
 import { ChangeTitleDialog } from '@/components/game/change-title-dialog';
 import { EditProfileDialog } from '@/components/game/edit-profile-dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 
 
 function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
@@ -92,6 +93,8 @@ export default function DashboardPage() {
 
   const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([]);
   const [isLogsLoading, setIsLogsLoading] = useState(true);
+  
+  const [secretContent, setSecretContent] = useState<{title: string, content: string} | null>(null);
 
   // Keep user data real-time
   const userDocRef = useMemoFirebase(
@@ -205,10 +208,20 @@ export default function DashboardPage() {
     try {
       const result = await useItem({ userId: user.uid, itemId });
       if (result.error) throw new Error(result.error);
-      toast({
-        title: '使用成功！',
-        description: result.message,
-      });
+      
+      if (result.type === 'secret_text') {
+          const itemData = gameMetadata?.items.find(i => i.id === itemId);
+          setSecretContent({
+              title: `來自「${itemData?.name || '未知物品'}」的秘密`,
+              content: result.message
+          });
+      } else {
+        toast({
+          title: '使用成功！',
+          description: result.message,
+        });
+      }
+      
       mutate();
     } catch (error: any) {
       toast({
@@ -226,6 +239,18 @@ export default function DashboardPage() {
 
   return (
     <>
+      <Dialog open={!!secretContent} onOpenChange={(open) => !open && setSecretContent(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{secretContent?.title}</DialogTitle>
+          </DialogHeader>
+          <div className="py-4 whitespace-pre-wrap">{secretContent?.content}</div>
+          <DialogFooter>
+             <DialogClose asChild><Button>關閉</Button></DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      
       {user && userData && (
          <EditProfileDialog 
             user={user} 
@@ -235,11 +260,11 @@ export default function DashboardPage() {
             onOpenChange={setIsProfileDialogOpen}
         />
       )}
-      {user && userData && gameMetadata?.titles && (
+      {user && userData && (
         <ChangeTitleDialog
             user={user}
             userData={userData}
-            allTitles={gameMetadata.titles}
+            allTitles={gameMetadata?.titles || []}
             onTitleChanged={mutate}
             isOpen={isTitleDialogOpen}
             onOpenChange={setIsTitleDialogOpen}
