@@ -1,5 +1,3 @@
-
-
 'use client';
 
 import Link from 'next/link';
@@ -53,6 +51,16 @@ import type { RegistrationStatus } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import imageCompression from 'browser-image-compression';
 import { registerCharacter } from '@/app/actions/register-character';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const urlSchema = z.string().url('請輸入有效的網址');
@@ -235,12 +243,27 @@ export default function AuthPage() {
                       <FormItem className="grid gap-2">
                          <div className="flex items-center">
                             <FormLabel>密碼</FormLabel>
-                            <Link
-                              href="#"
-                              className="ml-auto inline-block text-sm underline"
-                            >
-                              忘記密碼？
-                            </Link>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="link"
+                                  className="ml-auto inline-block text-sm underline p-0 h-auto"
+                                >
+                                  忘記密碼？
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>重設密碼</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    請私噗官方需要更換的新密碼。
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogAction>了解</AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
                           </div>
                         <FormControl>
                           <Input type="password" {...field} />
