@@ -42,7 +42,7 @@ import { RefreshCw, Trash2, Edit, Plus, X, Hammer, ArrowRight, WandSparkles, Che
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
 import Image from 'next/image';
-import type { User, Task, TaskType, Item, AttributeEffect, TriggeredEffect, CraftRecipe, Skill, SkillEffect, SkillEffectType, Title, MaintenanceStatus, Monster, CombatEncounter, CombatLog, EndOfBattleRewards, AdminNotification, SecretTrigger, SecretTriggerType } from '@/lib/types';
+import type { User, Task, TaskType, Item, AttributeEffect, TriggeredEffect, CraftRecipe, Skill, SkillEffect, SkillEffectType, Title, MaintenanceStatus, Monster, CombatEncounter, CombatLog, EndOfBattleRewards, AdminNotification, SecretTrigger, SecretTriggerType, StatKey } from '@/lib/types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -93,6 +93,19 @@ import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useStorage } from '@/firebase';
 import { Textarea } from '@/components/ui/textarea';
+
+const statKeyOptions: { label: string; value: StatKey }[] = [
+    { label: '累計繳交任務數', value: 'task_submitted_count' },
+    { label: '現有榮譽點數', value: 'honor_points' },
+    { label: '生涯累積貨幣', value: 'currency_accumulated' },
+    { label: '共鬥參與次數', value: 'combat_participation_count' },
+    { label: '共鬥總攻擊次數', value: 'combat_action_count' },
+    { label: '共鬥累積總傷害', value: 'combat_total_damage' },
+    { label: '共鬥倒下次數', value: 'combat_death_count' },
+    { label: '完成主線任務數', value: 'task_type_main_count' },
+    { label: '完成支線任務數', value: 'task_type_side_count' },
+];
+
 
 function PasswordResetDialog({ user, isOpen, onOpenChange }: { user: User, isOpen: boolean, onOpenChange: (open: boolean) => void }) {
     const { toast } = useToast();
@@ -1682,11 +1695,81 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
                 </div>
                 <div className="space-y-3">
                     <Label>發放方式</Label>
-                    <RadioGroup value={editedTitle.isManual ? 'manual' : 'auto'} onValueChange={v => setEditedTitle({ ...editedTitle, isManual: v === 'manual', unlockCondition: v === 'manual' ? undefined : { enabled: true, statKey: 'honor_points', threshold: 0 }})}>
+                    <RadioGroup 
+                        value={editedTitle.isManual ? 'manual' : 'auto'} 
+                        onValueChange={v => setEditedTitle({ ...editedTitle, isManual: v === 'manual', unlockCondition: v === 'manual' ? undefined : { enabled: true, statKey: 'honor_points', threshold: 0 }})}
+                    >
                         <div className="flex items-center space-x-2"><RadioGroupItem value="manual" id="manual" /><Label htmlFor="manual">手動發放</Label></div>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="auto" id="auto" /><Label htmlFor="auto">自動發放 (達成條件)</Label></div>
                     </RadioGroup>
                 </div>
+                 {!editedTitle.isManual && (
+                    <div className="p-4 border rounded-md bg-background/50 space-y-4">
+                        <div className="flex items-center justify-between">
+                            <Label className="text-base font-semibold">自動解鎖條件</Label>
+                             <div className="flex items-center gap-2">
+                                <Label htmlFor="unlock-enabled" className="text-sm">{editedTitle.unlockCondition?.enabled ? '已啟用' : '未啟用'}</Label>
+                                <Switch
+                                    id="unlock-enabled"
+                                    checked={editedTitle.unlockCondition?.enabled ?? false}
+                                    onCheckedChange={checked =>
+                                        setEditedTitle(prev => ({
+                                            ...prev,
+                                            unlockCondition: {
+                                                ...(prev.unlockCondition!),
+                                                enabled: checked,
+                                            },
+                                        }))
+                                    }
+                                />
+                            </div>
+                        </div>
+                        <div className={cn("space-y-4", !(editedTitle.unlockCondition?.enabled) && "opacity-50 pointer-events-none")}>
+                            <div className="space-y-2">
+                                <Label>條件類型</Label>
+                                <Select
+                                    value={editedTitle.unlockCondition?.statKey}
+                                    onValueChange={(value: StatKey) =>
+                                        setEditedTitle(prev => ({
+                                            ...prev,
+                                            unlockCondition: {
+                                                ...(prev.unlockCondition!),
+                                                statKey: value,
+                                            },
+                                        }))
+                                    }
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="選擇一個統計條件" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {statKeyOptions.map(option => (
+                                            <SelectItem key={option.value} value={option.value}>
+                                                {option.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>達成門檻 (次數/點數)</Label>
+                                <Input
+                                    type="number"
+                                    value={editedTitle.unlockCondition?.threshold || 0}
+                                    onChange={e =>
+                                        setEditedTitle(prev => ({
+                                            ...prev,
+                                            unlockCondition: {
+                                                ...(prev.unlockCondition!),
+                                                threshold: parseInt(e.target.value) || 0,
+                                            },
+                                        }))
+                                    }
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
             </CardContent>
             <CardFooter className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={onCancel}>取消</Button>
@@ -2983,5 +3066,3 @@ export default function AdminPage() {
     </div>
   );
 }
-
-    
