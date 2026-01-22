@@ -1,23 +1,26 @@
-import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
+import { initializeApp, getApps, cert, getApp, App } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { firebaseConfig } from '@/firebase/config';
+import { getDatabase } from 'firebase-admin/database';
 
-export function getAdminDb() {
-  // 1. 檢查 App 是否已經初始化
-  // 如果已經有 App 了，直接回傳對應的 Firestore，不重新讀取變數
-  if (getApps().length > 0) {
-    return getFirestore(getApp());
+const ADMIN_APP_NAME = 'firebase-admin-app-eod';
+
+/**
+ * Initializes the Firebase Admin app with a unique name, ensuring a single instance.
+ * @returns The initialized Firebase Admin App instance.
+ */
+function initializeAdminApp(): App {
+  // Check if the specific admin app is already initialized
+  const existingApp = getApps().find(app => app.name === ADMIN_APP_NAME);
+  if (existingApp) {
+    return existingApp;
   }
 
-  // 2. 如果沒有 App，才開始讀取環境變數 (確保是在執行階段讀取)
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
-  // 處理換行符號
   const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY
     ? process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
     : undefined;
 
-  // 3. 防呆檢查：印出是缺了哪一個 (不會洩漏 Key，只顯示有無)
   if (!projectId || !clientEmail || !privateKey) {
     console.error("🔥 Firebase Admin Init Failed. Missing Variables:");
     console.error(" - Project ID:", !!projectId);
@@ -26,7 +29,6 @@ export function getAdminDb() {
     throw new Error("Firebase Admin Credentials Missing in .env.local");
   }
 
-  // 4. 初始化 App
   try {
     const app = initializeApp({
       credential: cert({
@@ -34,13 +36,32 @@ export function getAdminDb() {
         clientEmail,
         privateKey,
       }),
-      databaseURL: firebaseConfig.databaseURL,
-    });
+      databaseURL: 'https://studio-5205305421-26a3a-default-rtdb.asia-southeast1.firebasedatabase.app/',
+    }, ADMIN_APP_NAME); // Give the app a unique name
+    
     console.log("✅ Firebase Admin Initialized Successfully");
-    return getFirestore(app);
+    return app;
     
   } catch (error) {
     console.error("🔥 Firebase Admin Init Error:", error);
     throw error;
   }
+}
+
+/**
+ * Gets the Firestore instance from the uniquely named Firebase Admin App.
+ * @returns The Firestore database instance.
+ */
+export function getAdminDb() {
+  const app = initializeAdminApp();
+  return getFirestore(app);
+}
+
+/**
+ * Gets the Realtime Database instance from the uniquely named Firebase Admin App.
+ * @returns The Realtime Database instance.
+ */
+export function getAdminRtdb() {
+  const app = initializeAdminApp();
+  return getDatabase(app);
 }

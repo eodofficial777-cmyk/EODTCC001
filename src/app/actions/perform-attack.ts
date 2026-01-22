@@ -1,12 +1,10 @@
 
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Monster, AttributeEffect, ActiveBuff, Participant } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
-import { getApp } from 'firebase-admin/app';
 
 interface PerformAttackPayload {
   userId: string;
@@ -63,7 +61,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   }
 
   const db = getAdminDb();
-  const rtdbAdmin = getAdminDatabase(getApp());
+  const rtdbAdmin = getAdminRtdb();
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);

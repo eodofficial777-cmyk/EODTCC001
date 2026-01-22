@@ -1,7 +1,7 @@
 
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import type { CombatEncounter, Monster, EndOfBattleRewards, User } from '@/lib/types';
 import { randomUUID } from 'crypto';

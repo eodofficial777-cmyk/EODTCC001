@@ -1,17 +1,15 @@
 
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
-import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
+import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { CombatLog } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getApp } from 'firebase-admin/app';
 
 
 // Use Admin SDK for Firestore
 const db = getAdminDb();
 // Use Admin SDK for RTDB
-const rtdb = getAdminDatabase(getApp());
+const rtdb = getAdminRtdb();
 
 
 interface ArchiveResult {

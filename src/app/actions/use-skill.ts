@@ -1,11 +1,9 @@
 
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
-import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
-import { getApp } from 'firebase-admin/app';
 
 // Helper function to roll dice, needed for probabilistic damage
 function rollDice(diceNotation: string): number {
@@ -58,7 +56,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   }
 
   const db = getAdminDb();
-  const rtdbAdmin = getAdminDatabase(getApp());
+  const rtdbAdmin = getAdminRtdb();
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const skillRef = db.collection('skills').doc(skillId);
