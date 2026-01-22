@@ -75,23 +75,23 @@ const ItemCard = ({ item, userData, onBuy, isBuying }: { item: Item, userData: a
     else if (!meetsRaceRequirement) disabledTooltip = '種族不符';
 
     return (
-      <Card key={item.id} className="flex flex-col">
+      <Card key={item.id} className="flex flex-col overflow-hidden">
+        <div className="relative aspect-square w-full">
+          {item.imageUrl ? (
+            <Image
+              src={item.imageUrl}
+              alt={item.name}
+              fill
+              className="object-cover"
+            />
+          ) : (
+              <div className="w-full h-full bg-muted flex items-center justify-center">
+                  <span className="text-muted-foreground text-sm">沒有圖片</span>
+              </div>
+          )}
+           <Badge className="absolute top-2 right-2">{itemTypeName}</Badge>
+        </div>
         <CardHeader>
-          <div className="relative aspect-square w-full mb-4">
-            {item.imageUrl ? (
-              <Image
-                src={item.imageUrl}
-                alt={item.name}
-                fill
-                className="object-cover rounded-md"
-              />
-            ) : (
-                <div className="w-full h-full bg-muted rounded-md flex items-center justify-center">
-                    <span className="text-muted-foreground text-sm">沒有圖片</span>
-                </div>
-            )}
-             <Badge className="absolute top-2 right-2">{itemTypeName}</Badge>
-          </div>
           <CardTitle className="font-headline">{item.name}</CardTitle>
           <CardDescription>{item.description}</CardDescription>
         </CardHeader>
@@ -186,7 +186,7 @@ export default function StorePage() {
   
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
-    return items.filter(item => item.isPublished && item.factionId === userFactionId);
+    return items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common' || item.factionId === 'wanderer'));
   }, [items, userFactionId]);
 
 
