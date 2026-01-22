@@ -957,25 +957,24 @@ function ItemEditor({
                                     <SelectItem value="hp_cost">扣除HP</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <Input 
-                                type="number" 
-                                placeholder="數值" 
-                                value={effect.value} 
-                                step={ effect.effectType === 'atk_buff' || effect.effectType === 'def_buff' ? "any" : "1" }
+                            <Input
+                                type="text"
+                                placeholder="數值"
+                                value={effect.value}
                                 onChange={e => handleTriggeredEffectChange(index, 'value', e.target.value)}
                             />
-                             <Input 
-                                type="number" 
-                                placeholder="機率 (0-100)%" 
-                                value={effect.probability} 
+                             <Input
+                                type="text"
+                                placeholder="機率 (0-100)%"
+                                value={effect.probability}
                                 onChange={e => handleTriggeredEffectChange(index, 'probability', e.target.value)}
                              />
                            </div>
-                           <Input 
-                                type="number" 
-                                placeholder="持續回合數 (選填)" 
-                                value={effect.duration || ''} 
-                                onChange={e => handleTriggeredEffectChange(index, 'duration', e.target.value)} 
+                           <Input
+                                type="number"
+                                placeholder="持續回合數 (選填)"
+                                value={effect.duration || ''}
+                                onChange={e => handleTriggeredEffectChange(index, 'duration', parseInt(e.target.value) || undefined)}
                             />
                         </div>
                     )}
