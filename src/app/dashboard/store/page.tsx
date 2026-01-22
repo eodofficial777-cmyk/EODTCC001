@@ -81,8 +81,9 @@ const ItemCard = ({ item, userData, onBuy, isBuying }: { item: Item, userData: a
             <Image
               src={item.imageUrl}
               alt={item.name}
-              fill
-              className="object-cover"
+              width={400}
+              height={400}
+              className="object-cover w-full h-full"
             />
           ) : (
               <div className="w-full h-full bg-muted flex items-center justify-center">
@@ -186,7 +187,7 @@ export default function StorePage() {
   
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
-    return items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common' || item.factionId === 'wanderer'));
+    return items.filter(item => item.isPublished && (item.factionId === userFactionId));
   }, [items, userFactionId]);
 
 
