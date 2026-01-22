@@ -35,6 +35,20 @@ function rollDice(diceNotation: string): number {
   return total;
 }
 
+// Helper function to parse a value that could be a number or a dice string
+function parseSkillValue(value: string | number | undefined): number {
+  if (value === undefined) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    if (value.toLowerCase().includes('d')) {
+      return rollDice(value);
+    }
+    return Number(value) || 0;
+  }
+  return 0;
+}
+
+
 interface UseSkillPayload {
   userId: string;
   battleId: string;
@@ -111,12 +125,12 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
                   logMessages.push(`${user.roleName} 獲得了「${skill.name}」的增益效果。`);
               }
               if (effect.effectType === 'hp_cost') {
-                  const cost = Number(effect.value);
+                  const cost = parseSkillValue(effect.value);
                   participantData.hp = Math.max(0, participantData.hp - cost);
                    logMessages.push(`${user.roleName} 消耗了 ${cost} HP 來發動「${skill.name}」。`);
               }
               if (effect.effectType === 'hp_recovery') {
-                  const recovery = Number(effect.value);
+                  const recovery = parseSkillValue(effect.value);
                   const maxHP = user.attributes.hp;
                   participantData.hp = Math.min(maxHP, participantData.hp + recovery);
                   logMessages.push(`${user.roleName} 恢復了 ${recovery} HP。`);
@@ -133,12 +147,12 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
               let damageDealt = 0;
               if (effect.effectType === 'direct_damage') {
-                   damageDealt = Number(effect.value) || 0;
+                   damageDealt = parseSkillValue(effect.value);
               } 
               else if (effect.effectType === 'probabilistic_damage') {
                   const roll = Math.random() * 100;
-                  if (roll <= (effect.probability || 100)) {
-                      damageDealt = Number(effect.value) || 0;
+                  if (roll <= (parseSkillValue(effect.probability))) {
+                      damageDealt = parseSkillValue(effect.value);
                   }
               }
 

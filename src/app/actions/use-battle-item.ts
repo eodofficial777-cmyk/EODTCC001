@@ -18,6 +18,37 @@ if (!getApps().length) {
 }
 const rtdbLogPusher = getDatabase(app);
 
+// Helper function to parse dice notation
+function rollDice(diceNotation: string): number {
+  if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
+  
+  const [numDiceStr, numSidesStr] = diceNotation.toLowerCase().split('d');
+  const numDice = parseInt(numDiceStr, 10) || 1;
+  const numSides = parseInt(numSidesStr, 10);
+  
+  if (isNaN(numDice) || isNaN(numSides) || numDice <= 0 || numSides <= 0) return 0;
+  
+  let total = 0;
+  for (let i = 0; i < numDice; i++) {
+    total += Math.floor(Math.random() * numSides) + 1;
+  }
+  return total;
+}
+
+// Helper function to parse a value that could be a number or a dice string
+function parseValue(value: string | number | undefined): number {
+  if (value === undefined) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    if (value.toLowerCase().includes('d')) {
+      return rollDice(value);
+    }
+    return Number(value) || 0;
+  }
+  return 0;
+}
+
+
 interface UseItemPayload {
   userId: string;
   battleId: string;
@@ -80,18 +111,18 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             if (effect.trigger !== 'on_use') continue;
             
             const roll = Math.random() * 100;
-            if (roll > Number(effect.probability)) {
+            if (roll > parseValue(effect.probability)) {
                 logMessages.push(`但什麼也沒發生...`);
                 continue;
             }
 
             switch(effect.effectType) {
                 case 'hp_recovery':
-                    participant.hp = Math.min(user.attributes.hp, participant.hp + Number(effect.value));
+                    participant.hp = Math.min(user.attributes.hp, participant.hp + parseValue(effect.value));
                     logMessages.push(`恢復了 ${effect.value} 點 HP。`);
                     break;
                 case 'hp_cost':
-                    participant.hp = Math.max(0, participant.hp - Number(effect.value));
+                    participant.hp = Math.max(0, participant.hp - parseValue(effect.value));
                     logMessages.push(`消耗了 ${effect.value} 點 HP。`);
                     break;
                 case 'damage_enemy':
@@ -100,7 +131,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     if (targetIndex === -1) throw new Error('找不到指定的目標。');
                     if (monsters[targetIndex].hp <= 0) throw new Error('目標已經被擊敗了。');
                     
-                    const damage = Number(effect.value);
+                    const damage = parseValue(effect.value);
                     totalDamageDealtThisAction += damage;
                     const newHp = Math.max(0, monsters[targetIndex].hp - damage);
                     monsters[targetIndex].hp = newHp;

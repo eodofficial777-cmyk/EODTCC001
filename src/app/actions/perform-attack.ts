@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -25,7 +24,7 @@ interface PerformAttackPayload {
   targetMonsterId: string;
   equippedItemIds: string[];
   supportedFaction: 'yelu' | 'association' | null;
-  usedConsumableItemId?: string; // 👈 新增這行：接收消耗品 ID
+  usedConsumableItemId?: string;
 }
 
 export interface PerformAttackResult {
@@ -175,10 +174,10 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       const activeBuffs = playerParticipantData.activeBuffs || [];
       activeBuffs.forEach(buff => {
         if (buff.effectType === 'atk_buff') {
-          playerAtkMultiplier *= Number(buff.value);
+          playerAtkMultiplier *= (Number(buff.value) || 1);
         }
         if (buff.effectType === 'def_buff') {
-          playerDefMultiplier *= Number(buff.value);
+          playerDefMultiplier *= (Number(buff.value) || 1);
         }
       });
       
