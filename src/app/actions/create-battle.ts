@@ -8,12 +8,13 @@ import { randomUUID } from 'crypto';
 import { distributeRewards } from './distribute-rewards';
 import { archiveAndProcessBattleLogs } from './archive-battle-logs';
 import { getDatabase } from 'firebase-admin/database';
+import { getApp } from 'firebase-admin/app';
 
 
 export async function createBattle(payload: CreateBattlePayload): Promise<{ success: boolean; error?: string }> {
   try {
     const db = getAdminDb();
-    const rtdb = getDatabase(); // Get RTDB instance
+    const rtdb = getDatabase(getApp()); // Get RTDB instance
     const { name, monsters, rewards } = payload;
     const now = new Date();
     const prepTimeMinutes = 30;
@@ -77,7 +78,7 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
     if (!battleId) throw new Error('缺少戰場 ID。');
 
     const db = getAdminDb();
-    const rtdb = getDatabase();
+    const rtdb = getDatabase(getApp());
     const battleRef = db.collection('combatEncounters').doc(battleId);
     const battleSnap = await battleRef.get();
 
@@ -156,7 +157,7 @@ export async function addMonsterToBattle(battleId: string, monsterData: Omit<Mon
         if (!monsterData) throw new Error('缺少災獸資料。');
 
         const db = getAdminDb();
-        const rtdb = getDatabase();
+        const rtdb = getDatabase(getApp());
         const battleRef = db.collection('combatEncounters').doc(battleId);
         
         const newMonster: Monster = {

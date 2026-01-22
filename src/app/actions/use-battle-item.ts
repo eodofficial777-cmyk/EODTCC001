@@ -5,6 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, TriggeredEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
+import { getApp } from 'firebase-admin/app';
 
 // Helper function to parse dice notation
 function rollDice(diceNotation: string): number {
@@ -57,7 +58,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   }
 
   const db = getAdminDb();
-  const rtdbAdmin = getAdminDatabase();
+  const rtdbAdmin = getAdminDatabase(getApp());
   const userRef = db.collection('users').doc(userId);
   const itemRef = db.collection('items').doc(itemId);
   const battleRef = db.collection('combatEncounters').doc(battleId);

@@ -6,6 +6,7 @@ import type { User, Item, CombatEncounter, Monster, AttributeEffect, ActiveBuff,
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
+import { getApp } from 'firebase-admin/app';
 
 interface PerformAttackPayload {
   userId: string;
@@ -62,7 +63,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   }
 
   const db = getAdminDb();
-  const rtdbAdmin = getAdminDatabase();
+  const rtdbAdmin = getAdminDatabase(getApp());
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
