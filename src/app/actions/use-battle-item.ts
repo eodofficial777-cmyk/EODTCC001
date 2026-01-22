@@ -80,18 +80,18 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             if (effect.trigger !== 'on_use') continue;
             
             const roll = Math.random() * 100;
-            if (roll > effect.probability) {
+            if (roll > Number(effect.probability)) {
                 logMessages.push(`但什麼也沒發生...`);
                 continue;
             }
 
             switch(effect.effectType) {
                 case 'hp_recovery':
-                    participant.hp = Math.min(user.attributes.hp, participant.hp + effect.value);
+                    participant.hp = Math.min(user.attributes.hp, participant.hp + Number(effect.value));
                     logMessages.push(`恢復了 ${effect.value} 點 HP。`);
                     break;
                 case 'hp_cost':
-                    participant.hp = Math.max(0, participant.hp - effect.value);
+                    participant.hp = Math.max(0, participant.hp - Number(effect.value));
                     logMessages.push(`消耗了 ${effect.value} 點 HP。`);
                     break;
                 case 'damage_enemy':
@@ -100,7 +100,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     if (targetIndex === -1) throw new Error('找不到指定的目標。');
                     if (monsters[targetIndex].hp <= 0) throw new Error('目標已經被擊敗了。');
                     
-                    const damage = effect.value;
+                    const damage = Number(effect.value);
                     totalDamageDealtThisAction += damage;
                     const newHp = Math.max(0, monsters[targetIndex].hp - damage);
                     monsters[targetIndex].hp = newHp;
@@ -109,8 +109,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     break;
                 case 'atk_buff':
                 case 'def_buff':
-                    if(effect.duration) {
-                        const newBuff: ActiveBuff = { ...effect, turnsLeft: effect.duration };
+                    if(effect.duration && Number(effect.duration) > 0) {
+                        const newBuff: ActiveBuff = { ...effect, turnsLeft: Number(effect.duration) };
                         activeBuffs.push(newBuff);
                          logMessages.push(`獲得了 ${effect.effectType === 'atk_buff' ? '攻擊' : '防禦'} 增益效果，持續 ${effect.duration} 回合。`);
                     }

@@ -1,4 +1,5 @@
 
+
 // New Type for Item Secret Triggers
 export type SecretTriggerType = 'usage_count' | 'zero_damage' | 'reveal_message';
 
@@ -87,10 +88,10 @@ export type TriggeredEffectType = 'hp_recovery' | 'damage_enemy' | 'atk_buff' | 
 
 export type TriggeredEffect = {
   trigger: 'on_use';
-  probability: number; // 0-100
+  probability: number | string; // 0-100
   effectType: TriggeredEffectType;
-  value: number;
-  duration?: number; // in turns
+  value: number | string;
+  duration?: number | string; // in turns
 };
 
 export interface Item {
