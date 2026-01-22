@@ -77,7 +77,7 @@ const ItemCard = ({ item, userData, onBuy, isBuying }: { item: Item, userData: a
     return (
       <Card key={item.id} className="flex flex-col">
         <CardHeader>
-          <div className="relative aspect-square w-full mb-4">
+          <div className="relative h-48 w-full mb-4">
             {item.imageUrl ? (
               <Image
                 src={item.imageUrl}
@@ -187,7 +187,7 @@ export default function StorePage() {
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
     return items.filter(
-      (item) => item.isPublished && item.factionId === userFactionId
+      (item) => item.isPublished && (item.factionId === userFactionId)
     );
   }, [items, userFactionId]);
 
