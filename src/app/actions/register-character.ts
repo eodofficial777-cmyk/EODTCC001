@@ -4,11 +4,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import { RACES } from '@/lib/game-data';
-import imageCompression from 'browser-image-compression';
-import { ref, uploadBytes, getDownloadURL, getStorage as getAdminStorage } from 'firebase-admin/storage';
-import { getApps, initializeApp, cert } from 'firebase-admin/app';
 
-// This is a simplified version of your schema for the server action
+// Payload only contains serializable data
 interface RegisterPayload {
     account: string;
     characterName: string;
@@ -16,13 +13,8 @@ interface RegisterPayload {
     faction: string;
     race: string;
     plurkAccount: string;
-    avatarType: 'url' | 'upload';
     avatarUrl?: string;
-    avatarFile?: File; // This will be handled differently on server
-    characterSheetType: 'url' | 'upload';
     characterSheetUrl?: string;
-    characterSheetFile?: File; // This will be handled differently on server
-    [key: string]: any; // To allow for formData access
 }
 
 export async function registerCharacter(payload: RegisterPayload): Promise<{ success: boolean; error?: string }> {
@@ -37,7 +29,6 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
         }
         
         let characterId = 0;
-        const userRef = db.collection('users').doc(); // We will get the UID later
         
         await db.runTransaction(async (transaction) => {
             const counterRef = db.collection('globals').doc('counters');
@@ -59,24 +50,15 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
             disabled: false,
         });
 
-        // The userRef should be for the newly created user UID
         const finalUserRef = db.collection('users').doc(userRecord.uid);
         
-        // Note: File upload needs to be handled differently.
-        // The file object from the client cannot be directly used in a server action.
-        // A common pattern is to upload from the client to get a URL, then send the URL here.
-        // For this refactor, we will assume URLs are provided or client uploads first.
-        // We will just use the URLs from payload as is, assuming client handled uploads.
-        const avatarUrl = payload.avatarUrl || '';
-        const characterSheetUrl = payload.characterSheetUrl || '';
-
         await finalUserRef.set({
             id: userRecord.uid,
-            characterId: characterId, // The new sequential character ID
+            characterId: characterId,
             roleName: payload.characterName,
             plurkInfo: payload.plurkAccount,
-            characterSheetUrl: characterSheetUrl,
-            avatarUrl: avatarUrl,
+            characterSheetUrl: payload.characterSheetUrl || '',
+            avatarUrl: payload.avatarUrl || '',
             factionId: payload.faction,
             raceId: payload.race,
             registrationDate: FieldValue.serverTimestamp(),

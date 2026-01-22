@@ -42,7 +42,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
 } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
@@ -148,24 +148,64 @@ export default function AuthPage() {
 
   const onRegisterSubmit = async (values: z.infer<typeof registerSchema>) => {
     try {
-        const result = await registerCharacter(values);
-        if (result.error) {
-            throw new Error(result.error);
-        }
+      // Create a mutable payload
+      const payload: { [key: string]: any } = {
+          account: values.account,
+          characterName: values.characterName,
+          password: values.password,
+          faction: values.faction,
+          race: values.race,
+          plurkAccount: values.plurkAccount,
+          avatarUrl: values.avatarUrl,
+          characterSheetUrl: values.characterSheetUrl,
+      };
 
-        toast({
-            title: '註冊成功',
-            description: '您的帳戶已建立，正在等待管理員審核。',
-        });
-        registerForm.reset();
+      const compressImage = async (file: File) => {
+        try {
+          const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
+          return await imageCompression(file, options);
+        } catch (error) {
+          console.warn('Image compression failed, using original file.', error);
+          return file;
+        }
+      };
+
+      // Handle file uploads
+      if (values.avatarType === 'upload' && values.avatarFile) {
+        if (!storage) throw new Error("Storage service is not available.");
+        const compressedFile = await compressImage(values.avatarFile);
+        const avatarRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        await uploadBytes(avatarRef, compressedFile);
+        payload.avatarUrl = await getDownloadURL(avatarRef);
+      }
+
+      if (values.characterSheetType === 'upload' && values.characterSheetFile) {
+        if (!storage) throw new Error("Storage service is not available.");
+        const compressedFile = await compressImage(values.characterSheetFile);
+        const sheetRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        await uploadBytes(sheetRef, compressedFile);
+        payload.characterSheetUrl = await getDownloadURL(sheetRef);
+      }
+
+      // Call the server action with the clean, serializable payload
+      const result = await registerCharacter(payload);
+      if (result.error) {
+        throw new Error(result.error);
+      }
+
+      toast({
+        title: '註冊成功',
+        description: '您的帳戶已建立，正在等待管理員審核。',
+      });
+      registerForm.reset();
 
     } catch (error: any) {
-        console.error('註冊失敗:', error);
-        toast({
-            variant: 'destructive',
-            title: '註冊失敗',
-            description: error.message || '發生未知錯誤，請稍後再試。',
-        });
+      console.error('註冊失敗:', error);
+      toast({
+        variant: 'destructive',
+        title: '註冊失敗',
+        description: error.message || '發生未知錯誤，請稍後再試。',
+      });
     }
   };
 
