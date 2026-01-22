@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import { getAutoUnlockTitles } from '@/lib/get-cached-rules';
+import { getCachedAutoTitles } from '@/lib/get-cached-titles';
 import type { User, Title } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
@@ -11,38 +11,54 @@ export async function checkAndAwardAchievements(
   updatedUserData: User
 ): Promise<string[]> {
   try {
-    const autoUnlockRules = await getAutoUnlockTitles();
+    const autoUnlockRules: Title[] = await getCachedAutoTitles();
     if (!autoUnlockRules || autoUnlockRules.length === 0) {
       return [];
     }
 
-    const userStats = updatedUserData.statistics || {};
-    const userTitles = updatedUserData.titles || [];
-
-    const newTitlesToAward: Title[] = [];
+    const unlockedTitlesToAward: Title[] = [];
 
     for (const rule of autoUnlockRules) {
-      if (rule.unlockCondition?.enabled && !userTitles.includes(rule.id)) {
-        const { statKey, threshold } = rule.unlockCondition;
-        const currentStatValue = userStats[statKey] || 0;
+      // If user already has the title, skip
+      if (updatedUserData.titles?.includes(rule.id)) continue;
+      
+      const condition = rule.unlockCondition;
+      if (!condition || !condition.enabled) continue;
 
-        if (currentStatValue >= threshold) {
-          newTitlesToAward.push(rule);
-        }
+      const { statKey, threshold } = condition;
+      
+      // Determine the value from the in-memory user data
+      let currentValue = 0;
+      if (statKey === 'honor_points') {
+        currentValue = updatedUserData.honorPoints || 0;
+      } else if (statKey === 'currency_accumulated') {
+        currentValue = updatedUserData.statistics?.currency_accumulated || 0;
+      } else {
+        currentValue = updatedUserData.statistics?.[statKey] || 0;
+      }
+
+      // Check if threshold is met
+      if (currentValue >= threshold) {
+        unlockedTitlesToAward.push(rule);
+        // Update in-memory data to prevent re-triggering within the same check
+        if (!updatedUserData.titles) updatedUserData.titles = [];
+        updatedUserData.titles.push(rule.id);
       }
     }
 
-    if (newTitlesToAward.length > 0) {
+    // Only write to DB if there are new titles
+    if (unlockedTitlesToAward.length > 0) {
       const db = getAdminDb();
       const userRef = db.collection('users').doc(userId);
-      const newTitleIds = newTitlesToAward.map(t => t.id);
+      const newTitleIds = unlockedTitlesToAward.map(t => t.id);
 
       await userRef.update({
         titles: FieldValue.arrayUnion(...newTitleIds),
       });
 
+      // Create activity logs
       const batch = db.batch();
-      newTitlesToAward.forEach(title => {
+      unlockedTitlesToAward.forEach(title => {
         const activityLogRef = userRef.collection('activityLogs').doc();
         batch.set(activityLogRef, {
             id: activityLogRef.id,
@@ -54,8 +70,8 @@ export async function checkAndAwardAchievements(
       });
       await batch.commit();
 
-      console.log(`Awarded ${newTitlesToAward.length} titles to user ${userId}`);
-      return newTitlesToAward.map(t => t.name);
+      console.log(`Awarded ${unlockedTitlesToAward.length} titles to user ${userId}`);
+      return unlockedTitlesToAward.map(t => t.name); // Return names for the toast
     }
 
     return [];
