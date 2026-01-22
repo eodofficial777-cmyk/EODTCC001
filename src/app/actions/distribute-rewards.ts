@@ -24,7 +24,11 @@ export interface FilterCriteria {
   hpZeroCount_val?: number;
   itemUse_id?: string;
   itemUse_val?: number;
-  itemHold_id?: string; // New field for holding a specific item
+  itemHold_id?: string;
+  taskSubmissionDateRange?: {
+    start: string;
+    end: string;
+  };
 }
 
 export interface DistributionPayload {
@@ -82,6 +86,26 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     const db = getAdminDb();
     let finalUsersData: { id: string; roleName: string }[] = [];
 
+    // --- New: Pre-fetch active user IDs if date range is provided ---
+    let activeUserIds: Set<string> | null = null;
+    if (filters?.taskSubmissionDateRange?.start && filters.taskSubmissionDateRange.end) {
+        activeUserIds = new Set<string>();
+        const tasksQuery = db.collection('tasks')
+            .where('status', '==', 'approved')
+            .where('submissionDate', '>=', new Date(filters.taskSubmissionDateRange.start))
+            .where('submissionDate', '<=', new Date(filters.taskSubmissionDateRange.end));
+        
+        const tasksSnapshot = await tasksQuery.get();
+        tasksSnapshot.forEach(doc => {
+            activeUserIds!.add(doc.data().userId);
+        });
+
+        // If no users were active in the date range, we can stop early.
+        if (activeUserIds.size === 0) {
+            return { success: true, processedCount: 0, message: "在指定日期範圍內沒有找到符合條件的活躍玩家。" };
+        }
+    }
+
     // --- Data Fetching Logic ---
     if (targetUserIds && targetUserIds.length > 0) {
         // Mode 1: Distribute to a specific list of users
@@ -108,9 +132,15 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
             const dbFilteredUsers = usersSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User));
             
             // Apply remaining filters in memory
-            finalUsersData = dbFilteredUsers
-                .filter(user => applyInMemoryFilters(user, filters) && !user.isAdmin)
-                .map(user => ({ id: user.id, roleName: user.roleName }));
+            const memoryFilteredUsers = dbFilteredUsers
+                .filter(user => applyInMemoryFilters(user, filters) && !user.isAdmin);
+
+            // Then, if date range was used, filter by the active user IDs
+            const dateRangeFilteredUsers = activeUserIds !== null
+                ? memoryFilteredUsers.filter(user => activeUserIds!.has(user.id))
+                : memoryFilteredUsers;
+
+            finalUsersData = dateRangeFilteredUsers.map(user => ({ id: user.id, roleName: user.roleName }));
 
         } catch (queryError: any) {
             // Catch missing index errors and provide a helpful message

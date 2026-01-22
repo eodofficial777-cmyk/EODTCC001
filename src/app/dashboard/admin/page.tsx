@@ -2024,6 +2024,29 @@ function RewardDistribution({ users, items, titles, isLoading, onRefreshUsers }:
                                   </SelectContent>
                                 </Select>
                             </div>
+                             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 items-center p-2 border rounded-md">
+                                <div className="md:col-span-2">
+                                    <Label className="font-semibold">任務提交日期範圍</Label>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="start-date" className="text-xs">開始日期</Label>
+                                    <Input
+                                        id="start-date"
+                                        type="date"
+                                        value={filters.taskSubmissionDateRange?.start || ''}
+                                        onChange={e => setFilters(f => ({ ...f, taskSubmissionDateRange: { start: e.target.value, end: f.taskSubmissionDateRange?.end || '' } }))}
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label htmlFor="end-date" className="text-xs">結束日期</Label>
+                                    <Input
+                                        id="end-date"
+                                        type="date"
+                                        value={filters.taskSubmissionDateRange?.end || ''}
+                                        onChange={e => setFilters(f => ({ ...f, taskSubmissionDateRange: { start: f.taskSubmissionDateRange?.start || '', end: e.target.value } }))}
+                                    />
+                                </div>
+                            </div>
                         </div>
                     )}
                     {mode === 'single' && (
