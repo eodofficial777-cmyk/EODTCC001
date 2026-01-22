@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
@@ -45,6 +44,11 @@ import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowRight, Hammer, Plus } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs';
 
 const formSchema = z.object({
   baseItemId: z.string({ required_error: '請選擇一個基底裝備' }),
@@ -88,7 +92,7 @@ function RecipeTable({ recipes, itemsById }: { recipes: CraftRecipe[]; itemsById
      <Card>
       <CardHeader>
         <CardTitle>合成配方參考</CardTitle>
-        <CardDescription>此處列出所有已公開且符合您陣營的合成配方。</CardDescription>
+        <CardDescription>瀏覽不同陣營的公開合成配方。</CardDescription>
       </CardHeader>
       <CardContent>
         <Table>
@@ -129,7 +133,7 @@ function RecipeTable({ recipes, itemsById }: { recipes: CraftRecipe[]; itemsById
               )
             }) : (
               <TableRow key="no-recipes-row">
-                <TableCell colSpan={3} className="text-center h-24">目前沒有可用的合成配方</TableCell>
+                <TableCell colSpan={3} className="text-center h-24">此分類目前沒有可用的合成配方</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -145,6 +149,7 @@ export default function CraftingPage() {
   const { toast } = useToast();
   const [staticData, setStaticData] = useState<{ items: Item[]; craftRecipes: CraftRecipe[] } | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
+  const [activeFactionTab, setActiveFactionTab] = useState('yelu');
 
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
@@ -198,20 +203,17 @@ export default function CraftingPage() {
   }, [allItems]);
 
   const recipes = useMemo(() => {
-    if (!staticData || !userData) return [];
+    if (!staticData) return [];
     
-    const userFaction = userData.factionId;
-
     return staticData.craftRecipes.filter(r => {
         if (!r.isPublished) return false;
         const resultItem = itemsById.get(r.resultItemId);
         if (!resultItem) return false;
         
-        // Show if item is for user's faction, is a common item, or a wanderer item.
-        return resultItem.factionId === userFaction || resultItem.factionId === 'common' || resultItem.factionId === 'wanderer' || !resultItem.factionId;
+        return resultItem.factionId === activeFactionTab;
     });
 
-  }, [staticData, userData, itemsById]);
+  }, [staticData, itemsById, activeFactionTab]);
 
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -232,7 +234,7 @@ export default function CraftingPage() {
   }, [userData, allItems]);
 
   const targettableItems = useMemo(() => {
-    if (!staticData || !selectedBaseId || !selectedMaterialId || !userData) return [];
+    if (!staticData || !selectedBaseId || !selectedMaterialId) return [];
     
     const matchingRecipe = staticData.craftRecipes.find(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
     if (!matchingRecipe) return [];
@@ -240,15 +242,9 @@ export default function CraftingPage() {
     const targetItem = itemsById.get(matchingRecipe.resultItemId);
     if (!targetItem) return [];
 
-    // Also filter the target dropdown by faction
-    const userFaction = userData.factionId;
-    if (targetItem.factionId === userFaction || targetItem.factionId === 'common' || targetItem.factionId === 'wanderer' || !targetItem.factionId) {
-      return [targetItem];
-    }
-    
-    return [];
+    return [targetItem];
 
-  }, [staticData, selectedBaseId, selectedMaterialId, itemsById, userData]);
+  }, [staticData, selectedBaseId, selectedMaterialId, itemsById]);
   
   useEffect(() => {
     const newTargetId = targettableItems[0]?.id || '';
@@ -407,10 +403,18 @@ export default function CraftingPage() {
         </Card>
       </div>
       <div>
-        <RecipeTable recipes={recipes} itemsById={itemsById} />
+         <Tabs defaultValue="yelu" value={activeFactionTab} onValueChange={setActiveFactionTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="yelu">夜鷺</TabsTrigger>
+                <TabsTrigger value="association">協會</TabsTrigger>
+                <TabsTrigger value="wanderer">流浪者</TabsTrigger>
+                <TabsTrigger value="common">通用</TabsTrigger>
+            </TabsList>
+        </Tabs>
+        <div className="mt-4">
+            <RecipeTable recipes={recipes} itemsById={itemsById} />
+        </div>
       </div>
     </div>
   );
 }
-
-    
