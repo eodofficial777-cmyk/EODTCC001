@@ -2,21 +2,9 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import { getDatabase, ref, push } from 'firebase/database';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
-
-// RTDB needs client SDK for pushing logs
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const rtdbLogPusher = getDatabase(app);
 
 // Helper function to roll dice, needed for probabilistic damage
 function rollDice(diceNotation: string): number {
@@ -213,9 +201,9 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
     // --- Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
-        const battleLogRtdbRef = ref(rtdbLogPusher, `battle_buffer/${battleId}`);
+        const battleLogRtdbRef = rtdbAdmin.ref(`battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
-        await push(battleLogRtdbRef, rtdbLogEntry);
+        await battleLogRtdbRef.push(rtdbLogEntry);
     }
 
     return { success: true, logMessage };

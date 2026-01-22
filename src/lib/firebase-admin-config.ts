@@ -1,5 +1,6 @@
 import { initializeApp, getApps, cert, getApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { firebaseConfig } from '@/firebase/config';
 
 export function getAdminDb() {
   // 1. 檢查 App 是否已經初始化
@@ -33,6 +34,7 @@ export function getAdminDb() {
         clientEmail,
         privateKey,
       }),
+      databaseURL: firebaseConfig.databaseURL,
     });
     console.log("✅ Firebase Admin Initialized Successfully");
     return getFirestore(app);

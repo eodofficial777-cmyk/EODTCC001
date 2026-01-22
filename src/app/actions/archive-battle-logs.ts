@@ -1,25 +1,16 @@
 
 'use server';
 
-import { getDatabase, ref, get, remove } from 'firebase/database';
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import { initializeApp, getApps, App } from 'firebase/app';
-import { firebaseConfig } from '@/firebase/config';
+import { getDatabase as getAdminDatabase } from 'firebase-admin/database';
 import type { CombatLog } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 
-// RTDB needs client SDK for now
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const rtdb = getDatabase(app);
-
 // Use Admin SDK for Firestore
 const db = getAdminDb();
+// Use Admin SDK for RTDB
+const rtdb = getAdminDatabase();
 
 
 interface ArchiveResult {
@@ -36,8 +27,8 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
       throw new Error('缺少戰場 ID。');
     }
 
-    const rtdbRef = ref(rtdb, `battle_buffer/${battleId}`);
-    const snapshot = await get(rtdbRef);
+    const rtdbRef = rtdb.ref(`battle_buffer/${battleId}`);
+    const snapshot = await rtdbRef.get();
 
     if (!snapshot.exists()) {
       return { success: true, message: 'RTDB 緩衝區中沒有待處理的日誌。', archivedCount: 0 };
@@ -76,7 +67,7 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
     await batch.commit();
 
     // After successful commit to Firestore, clear the RTDB buffer
-    await remove(rtdbRef);
+    await rtdbRef.remove();
 
     const damageStats = Object.entries(damageByUser).map(([userId, data]) => ({
       userId,
