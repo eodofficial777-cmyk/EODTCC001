@@ -207,8 +207,8 @@ export default function CraftingPage() {
         const resultItem = itemsById.get(r.resultItemId);
         if (!resultItem) return false;
         
-        // Show if item is for user's faction or is a common item
-        return resultItem.factionId === userFaction || resultItem.factionId === 'common' || !resultItem.factionId;
+        // Show if item is for user's faction, is a common item, or a wanderer item.
+        return resultItem.factionId === userFaction || resultItem.factionId === 'common' || resultItem.factionId === 'wanderer' || !resultItem.factionId;
     });
 
   }, [staticData, userData, itemsById]);
@@ -242,7 +242,7 @@ export default function CraftingPage() {
 
     // Also filter the target dropdown by faction
     const userFaction = userData.factionId;
-    if (targetItem.factionId === userFaction || targetItem.factionId === 'common' || !targetItem.factionId) {
+    if (targetItem.factionId === userFaction || targetItem.factionId === 'common' || targetItem.factionId === 'wanderer' || !targetItem.factionId) {
       return [targetItem];
     }
     
@@ -412,3 +412,5 @@ export default function CraftingPage() {
     </div>
   );
 }
+
+    
