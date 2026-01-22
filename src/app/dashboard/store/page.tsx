@@ -77,7 +77,7 @@ const ItemCard = ({ item, userData, onBuy, isBuying }: { item: Item, userData: a
     return (
       <Card key={item.id} className="flex flex-col">
         <CardHeader>
-          <div className="relative h-48 w-full mb-4">
+          <div className="relative aspect-square w-full mb-4">
             {item.imageUrl ? (
               <Image
                 src={item.imageUrl}
@@ -95,7 +95,7 @@ const ItemCard = ({ item, userData, onBuy, isBuying }: { item: Item, userData: a
           <CardTitle className="font-headline">{item.name}</CardTitle>
           <CardDescription>{item.description}</CardDescription>
         </CardHeader>
-        <CardContent className="flex-grow space-y-4">
+        <CardContent className="flex-grow space-y-4 min-h-24">
            <div className="text-sm space-y-1">
             <span className="font-semibold">效果：</span>
             {item.effects && item.effects.length > 0 ? (
@@ -186,9 +186,7 @@ export default function StorePage() {
   
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
-    return items.filter(
-      (item) => item.isPublished && (item.factionId === userFactionId)
-    );
+    return items.filter(item => item.isPublished && item.factionId === userFactionId);
   }, [items, userFactionId]);
 
 
