@@ -304,116 +304,112 @@ export default function CraftingPage() {
 
   return (
     <div className="w-full space-y-6">
-      <div>
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-headline flex items-center gap-2"><Hammer /> 裝備合成</CardTitle>
-            <CardDescription>
-              選擇一件裝備作為基底，並加入特殊材料來合成全新的強力裝備。
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                <FormField
-                  control={form.control}
-                  name="baseItemId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>1. 選擇基底裝備</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="選擇您擁有的裝備..." />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {ownedEquipment.length > 0 ? ownedEquipment.map(item => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.name}
-                            </SelectItem>
-                          )) : <SelectItem value="none" disabled>沒有可用的裝備</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-headline flex items-center gap-2"><Hammer /> 裝備合成</CardTitle>
+          <CardDescription>
+            選擇一件裝備作為基底，並加入特殊材料來合成全新的強力裝備。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              <FormField
+                control={form.control}
+                name="baseItemId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>1. 選擇基底裝備</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="選擇您擁有的裝備..." />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {ownedEquipment.length > 0 ? ownedEquipment.map(item => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.name}
+                          </SelectItem>
+                        )) : <SelectItem value="none" disabled>沒有可用的裝備</SelectItem>}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-                <FormField
-                  control={form.control}
-                  name="materialItemId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>2. 選擇合成材料</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="選擇您擁有的特殊道具..." />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {ownedSpecialItems.length > 0 ? ownedSpecialItems.map(item => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.name}
-                            </SelectItem>
-                          )) : <SelectItem value="none" disabled>沒有可用的特殊道具</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                
-                <div className="flex justify-center items-center">
-                  <ArrowRight className="h-6 w-6 text-muted-foreground" />
-                </div>
+              <FormField
+                control={form.control}
+                name="materialItemId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>2. 選擇合成材料</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="選擇您擁有的特殊道具..." />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {ownedSpecialItems.length > 0 ? ownedSpecialItems.map(item => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.name}
+                          </SelectItem>
+                        )) : <SelectItem value="none" disabled>沒有可用的特殊道具</SelectItem>}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              
+              <div className="flex justify-center items-center">
+                <ArrowRight className="h-6 w-6 text-muted-foreground" />
+              </div>
 
-                <FormField
-                  control={form.control}
-                  name="targetItemId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>3. 合成目標</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value} disabled={targettableItems.length === 0}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="選擇基底與材料後將自動顯示" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {targettableItems.length > 0 ? targettableItems.map(item => (
-                              <SelectItem key={item.id} value={item.id}>
-                                  {item.name}
-                              </SelectItem>
-                          )) : <SelectItem value="none" disabled>沒有可合成的目標</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                
-                <Button type="submit" className="w-full" disabled={form.formState.isSubmitting || !form.getValues('targetItemId')}>
-                  {form.formState.isSubmitting ? '合成中...' : '開始合成'}
-                </Button>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
-      </div>
-      <div>
-         <Tabs defaultValue="yelu" value={activeFactionTab} onValueChange={setActiveFactionTab} className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+              <FormField
+                control={form.control}
+                name="targetItemId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>3. 合成目標</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value} disabled={targettableItems.length === 0}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="選擇基底與材料後將自動顯示" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {targettableItems.length > 0 ? targettableItems.map(item => (
+                            <SelectItem key={item.id} value={item.id}>
+                                {item.name}
+                            </SelectItem>
+                        )) : <SelectItem value="none" disabled>沒有可合成的目標</SelectItem>}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              
+              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting || !form.getValues('targetItemId')}>
+                {form.formState.isSubmitting ? '合成中...' : '開始合成'}
+              </Button>
+            </form>
+          </Form>
+        </CardContent>
+      </Card>
+      
+      <div className="space-y-4">
+        <Tabs defaultValue="yelu" value={activeFactionTab} onValueChange={setActiveFactionTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="yelu">夜鷺</TabsTrigger>
                 <TabsTrigger value="association">協會</TabsTrigger>
                 <TabsTrigger value="wanderer">流浪者</TabsTrigger>
-                <TabsTrigger value="common">通用</TabsTrigger>
             </TabsList>
         </Tabs>
-        <div className="mt-4">
-            <RecipeTable recipes={recipes} itemsById={itemsById} />
-        </div>
+        <RecipeTable recipes={recipes} itemsById={itemsById} />
       </div>
     </div>
   );

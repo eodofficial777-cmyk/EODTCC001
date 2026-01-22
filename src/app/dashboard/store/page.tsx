@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -187,12 +186,8 @@ export default function StorePage() {
   
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
-    // An item is visible if it's published and belongs to the user's faction,
-    // or if it's a 'common' or 'wanderer' item (which are available to all factions).
-    // This aligns the display logic with the backend purchasing rules in `buy-item.ts`.
-    const visibleFactions = [userFactionId, 'common', 'wanderer'];
     return items.filter(
-      (item) => item.isPublished && visibleFactions.includes(item.factionId)
+      (item) => item.isPublished && item.factionId === userFactionId
     );
   }, [items, userFactionId]);
 
