@@ -705,19 +705,19 @@ function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
     let desc = `${effect.probability}%機率`;
     switch(effect.effectType) {
         case 'hp_recovery':
-            desc += `恢復 ${effect.value} HP`;
+            desc += `恢復 ${effect.value} 點 HP`;
             break;
         case 'damage_enemy':
             desc += `造成 ${effect.value} 點傷害`;
             break;
         case 'atk_buff':
-            desc += `提升攻擊力 ${effect.value}%`;
+            desc += `提升攻擊力 ${Number(effect.value) * 100}%`;
             break;
         case 'def_buff':
-            desc += `提升防禦力 ${effect.value}%`;
+            desc += `提升防禦力 ${Number(effect.value) * 100}%`;
             break;
         case 'hp_cost':
-            desc += `消耗 ${effect.value} HP`;
+            desc += `消耗 ${effect.value} 點 HP`;
             break;
     }
     if (effect.duration) {
@@ -958,11 +958,11 @@ function ItemEditor({
                                 </SelectContent>
                             </Select>
                             <Input
-                                type="text"
+                                type={effect.effectType === 'atk_buff' || effect.effectType === 'def_buff' ? 'text' : 'number'}
                                 placeholder="數值"
                                 value={effect.value}
                                 onChange={e => handleTriggeredEffectChange(index, 'value', e.target.value)}
-                            />
+                             />
                              <Input
                                 type="text"
                                 placeholder="機率 (0-100)%"
@@ -1091,20 +1091,30 @@ function ItemEditor({
 }
 
 
-function StoreManagement({ items, titles, onRefresh, isLoading }: { items: Item[], titles: Title[], onRefresh: () => Promise<void>, isLoading: boolean }) {
+function StoreManagement({
+  items,
+  titles,
+  onItemUpdated,
+  isLoading,
+}: {
+  items: Item[];
+  titles: Title[];
+  onItemUpdated: (item: Partial<Item> & { _delete?: boolean }) => void;
+  isLoading: boolean;
+}) {
     const { toast } = useToast();
     const [isSaving, setIsSaving] = useState(false);
     const [editingItem, setEditingItem] = useState<Partial<Item> | null>(null);
     const [activeFactionTab, setActiveFactionTab] = useState<string>('yelu');
 
-    const handleSave = async (itemData: Partial<Item>) => {
+    const handleSave = async (itemData: Partial<Item> & { _delete?: boolean }) => {
         setIsSaving(true);
         try {
-            const result = await updateItem(itemData as Item);
+            const result = await updateItem(itemData);
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '道具已儲存。' });
             setEditingItem(null);
-            await onRefresh();
+            onItemUpdated(itemData);
         } catch (error: any) {
             toast({ variant: 'destructive', title: '儲存失敗', description: error.message });
         } finally {
@@ -1566,7 +1576,15 @@ function SkillEditor({
 }
 
 
-function SkillManagement({ skills, onRefresh, isLoading }: { skills: Skill[], onRefresh: () => Promise<void>, isLoading: boolean }) {
+function SkillManagement({
+  skills,
+  onSkillUpdated,
+  isLoading,
+}: {
+  skills: Skill[];
+  onSkillUpdated: (skill: Partial<Skill> & { _delete?: boolean }) => void;
+  isLoading: boolean;
+}) {
     const { toast } = useToast();
     const [isSaving, setIsSaving] = useState(false);
     const [editingSkill, setEditingSkill] = useState<Partial<Skill> | null>(null);
@@ -1584,14 +1602,14 @@ function SkillManagement({ skills, onRefresh, isLoading }: { skills: Skill[], on
         setEditingSkill(null);
     };
 
-    const handleSave = async (skillData: Partial<Skill>) => {
+    const handleSave = async (skillData: Partial<Skill> & { _delete?: boolean }) => {
         setIsSaving(true);
         try {
-            const result = await updateSkill(skillData as Skill);
+            const result = await updateSkill(skillData);
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '技能已儲存。' });
             setEditingSkill(null);
-            await onRefresh();
+            onSkillUpdated(skillData);
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {
@@ -1795,19 +1813,29 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
 }
 
 
-function TitleManagement({ titles, items, onRefresh, isLoading }: { titles: Title[], items: Item[], onRefresh: () => Promise<void>, isLoading: boolean }) {
+function TitleManagement({
+  titles,
+  items,
+  onTitleUpdated,
+  isLoading,
+}: {
+  titles: Title[];
+  items: Item[];
+  onTitleUpdated: (title: Partial<Title> & { _delete?: boolean }) => void;
+  isLoading: boolean;
+}) {
     const { toast } = useToast();
     const [isSaving, setIsSaving] = useState(false);
     const [editingTitle, setEditingTitle] = useState<Partial<Title> | null>(null);
 
-    const handleSave = async (titleData: Partial<Title>) => {
+    const handleSave = async (titleData: Partial<Title> & { _delete?: boolean }) => {
         setIsSaving(true);
         try {
-            const result = await updateTitle(titleData as Title);
+            const result = await updateTitle(titleData);
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '稱號已儲存。' });
             setEditingTitle(null);
-            await onRefresh();
+            onTitleUpdated(titleData);
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {
@@ -2856,60 +2884,6 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
     );
 }
 
-function AdminNotifications({ notifications, users, onMarkRead }: { notifications: AdminNotification[], users: User[], onMarkRead: (id: string) => Promise<void>}) {
-    const usersById = useMemo(() => new Map(users.map(u => [u.id, u])), [users]);
-    const [isMarking, setIsMarking] = useState<string | null>(null);
-    
-    const handleMarkRead = async (id: string) => {
-        setIsMarking(id);
-        await onMarkRead(id);
-        setIsMarking(null);
-    }
-    
-    const unreadNotifications = useMemo(() => notifications.filter(n => !n.read).sort((a,b) => b.timestamp.seconds - a.timestamp.seconds), [notifications]);
-
-    return (
-        <div>
-             <div className="flex justify-between items-center mb-4">
-              <div>
-                  <h3 className="text-lg font-semibold">系統通知</h3>
-                  <p className="text-muted-foreground mt-1 text-sm">
-                      查看玩家的特殊道具使用紀錄。
-                  </p>
-              </div>
-            </div>
-             <Card>
-                <CardContent className="pt-6">
-                    {unreadNotifications.length === 0 ? (
-                        <div className="text-center py-16 text-muted-foreground">
-                            <Bell className="h-12 w-12 mx-auto mb-4"/>
-                            <p>沒有新的通知</p>
-                        </div>
-                    ) : (
-                        <div className="space-y-4">
-                            {unreadNotifications.map(n => (
-                                <Alert key={n.id}>
-                                    <Terminal className="h-4 w-4" />
-                                    <AlertTitle className="flex justify-between items-center">
-                                        <span>玩家使用特殊道具</span>
-                                        <Button size="sm" variant="ghost" onClick={() => handleMarkRead(n.id)} disabled={isMarking === n.id}>
-                                            {isMarking === n.id ? "..." : <Check className="h-4 w-4" />}
-                                        </Button>
-                                    </AlertTitle>
-                                    <AlertDescription>
-                                        玩家 <strong>{n.userName || usersById.get(n.userId)?.roleName || '未知'}</strong> 於 {new Date((n.timestamp as Timestamp).seconds * 1000).toLocaleString()} 使用了道具「<strong>{n.itemName}</strong>」。
-                                    </AlertDescription>
-                                </Alert>
-                            ))}
-                        </div>
-                    )}
-                </CardContent>
-             </Card>
-        </div>
-    )
-}
-
-
 export default function AdminPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [items, setItems] = useState<Item[]>([]);
@@ -2922,6 +2896,55 @@ export default function AdminPage() {
   const firestore = useFirestore();
   const { user } = useUser();
   const { toast } = useToast();
+
+  const handleLocalItemUpdate = (updatedItem: Partial<Item> & { _delete?: boolean }) => {
+    setItems((prevItems) => {
+      if (updatedItem._delete) {
+        return prevItems.filter((i) => i.id !== updatedItem.id);
+      }
+      
+      const index = prevItems.findIndex((i) => i.id === updatedItem.id);
+      if (index > -1) {
+        const newItems = [...prevItems];
+        newItems[index] = { ...newItems[index], ...updatedItem } as Item;
+        return newItems;
+      } else {
+        return [...prevItems, updatedItem as Item];
+      }
+    });
+  };
+
+  const handleLocalSkillUpdate = (updatedSkill: Partial<Skill> & { _delete?: boolean }) => {
+    setSkills((prevSkills) => {
+        if (updatedSkill._delete) {
+            return prevSkills.filter((s) => s.id !== updatedSkill.id);
+        }
+        const index = prevSkills.findIndex((s) => s.id === updatedSkill.id);
+        if (index > -1) {
+            const newSkills = [...prevSkills];
+            newSkills[index] = { ...newSkills[index], ...updatedSkill } as Skill;
+            return newSkills;
+        } else {
+            return [...prevSkills, updatedSkill as Skill];
+        }
+    });
+  };
+  
+  const handleLocalTitleUpdate = (updatedTitle: Partial<Title> & { _delete?: boolean }) => {
+    setTitles((prevTitles) => {
+        if (updatedTitle._delete) {
+            return prevTitles.filter((t) => t.id !== updatedTitle.id);
+        }
+        const index = prevTitles.findIndex((t) => t.id === updatedTitle.id);
+        if (index > -1) {
+            const newTitles = [...prevTitles];
+            newTitles[index] = { ...newTitles[index], ...updatedTitle } as Title;
+            return newTitles;
+        } else {
+            return [...prevTitles, updatedTitle as Title];
+        }
+    });
+  };
 
   const notificationsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore, user]);
   const { data: notifications, mutate: mutateNotifications } = useCollection<AdminNotification>(notificationsQuery);
@@ -3058,7 +3081,12 @@ export default function AdminPage() {
                 />
               </TabsContent>
               <TabsContent value="store">
-                 <StoreManagement items={items} titles={titles} onRefresh={() => fetchSpecificData('items')} isLoading={isLoading} />
+                 <StoreManagement
+                    items={items}
+                    titles={titles}
+                    onItemUpdated={handleLocalItemUpdate}
+                    isLoading={isLoading}
+                 />
               </TabsContent>
                <TabsContent value="crafting">
                  <CraftingManagement
@@ -3078,13 +3106,17 @@ export default function AdminPage() {
                 <Link href="/dashboard/admin/history">前往歷史賽季與資料庫管理</Link>
               </TabsContent>
                <TabsContent value="skills">
-                 <SkillManagement skills={skills} onRefresh={() => fetchSpecificData('skills')} isLoading={isLoading} />
+                 <SkillManagement
+                    skills={skills}
+                    onSkillUpdated={handleLocalSkillUpdate}
+                    isLoading={isLoading}
+                 />
               </TabsContent>
                <TabsContent value="titles">
                  <TitleManagement
                     titles={titles}
                     items={items}
-                    onRefresh={() => fetchSpecificData('titles')}
+                    onTitleUpdated={handleLocalTitleUpdate}
                     isLoading={isLoading}
                  />
               </TabsContent>
