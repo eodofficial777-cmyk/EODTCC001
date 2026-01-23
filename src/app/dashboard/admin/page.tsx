@@ -83,7 +83,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
 import { useDoc, useFirestore, useMemoFirebase, useCollection, useUser } from '@/firebase';
 import { doc, collection, query, orderBy, limit, writeBatch, Timestamp } from 'firebase/firestore';
-import { createBattle, startBattle, endBattle, addMonsterToBattle } from '@/app/actions/manage-battle';
+import { createBattle, startBattle, endBattle, addMonsterToBattle } from '@/app/actions/create-battle';
 import { getBattleLogs } from '@/app/actions/get-battle-logs';
 import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewards';
 import { Separator } from '@/components/ui/separator';
@@ -105,6 +105,48 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: '完成主線任務數', value: 'task_type_main_count' },
     { label: '完成支線任務數', value: 'task_type_side_count' },
 ];
+
+function AdminNotifications({ notifications, users, onMarkRead }: { notifications: AdminNotification[], users: User[], onMarkRead: (id: string) => void }) {
+  if (notifications.length === 0) {
+    return (
+      <div className="text-center text-muted-foreground py-16">
+        <Bell className="mx-auto h-12 w-12" />
+        <h3 className="mt-4 text-lg font-semibold">沒有新的通知</h3>
+        <p className="mt-1 text-sm">目前系統中沒有需要處理的通知。</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {notifications.map((notif) => (
+        <Alert key={notif.id} className={cn(notif.read && "opacity-60")}>
+          <Bell className="h-4 w-4" />
+          <AlertTitle>
+            {notif.type === 'special_item_used' ? '特殊道具使用紀錄' : '系統通知'}
+          </AlertTitle>
+          <AlertDescription className="flex justify-between items-center">
+            <div>
+              <p>玩家 <strong>{notif.userName}</strong> 使用了特殊道具「{notif.itemName}」。</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {notif.timestamp?.toDate ? new Date(notif.timestamp.toDate()).toLocaleString() : ''}
+              </p>
+            </div>
+            {!notif.read && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onMarkRead(notif.id)}
+              >
+                標示為已讀
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      ))}
+    </div>
+  );
+}
 
 
 function PasswordResetDialog({ user, isOpen, onOpenChange }: { user: User, isOpen: boolean, onOpenChange: (open: boolean) => void }) {
