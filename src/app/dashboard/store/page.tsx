@@ -217,8 +217,8 @@ export default function StorePage() {
   const renderContent = (filteredItems: Item[]) => {
     if (isLoading) {
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 3 }).map((_, i) => (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
+          {Array.from({ length: 5 }).map((_, i) => (
             <Card key={i}>
               <CardHeader>
                 <Skeleton className="aspect-square w-full mb-4"/>
@@ -246,7 +246,7 @@ export default function StorePage() {
     }
     
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
             {userData && filteredItems.map((item) => (
                 <ItemCard 
                     key={item.id}
