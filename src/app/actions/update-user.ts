@@ -1,8 +1,6 @@
-
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
-import { getAuth } from 'firebase-admin/auth';
+import { getAdminDb, getAdminAuth } from '@/lib/firebase-admin-config';
 import { revalidatePath } from 'next/cache';
 
 interface UserUpdatePayload {
@@ -22,6 +20,7 @@ export async function updateUser(userId: string, payload: UserUpdatePayload, ski
 
   try {
     const adminDb = getAdminDb();
+    const adminAuth = getAdminAuth();
     
     const updateData: { [key: string]: any } = {};
     
@@ -44,7 +43,7 @@ export async function updateUser(userId: string, payload: UserUpdatePayload, ski
     // 如果是設定管理員權限，要同步到 Firebase Auth Custom Claims
     if (payload.isAdmin !== undefined) {
       try {
-        await getAuth().setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
+        await adminAuth.setCustomUserClaims(userId, { isAdmin: payload.isAdmin });
       } catch (authError) {
         console.error("⚠️ Failed to set auth custom claims:", authError);
       }

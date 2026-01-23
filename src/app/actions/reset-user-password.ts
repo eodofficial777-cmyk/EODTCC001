@@ -2,8 +2,7 @@
 
 import { initializeApp, getApps, App } from 'firebase/app';
 import { getAuth as getClientAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminAuth } from '@/lib/firebase-admin-config';
 import { firebaseConfig } from '@/firebase/config';
 
 
@@ -53,11 +52,9 @@ export async function resetUserPassword(payload: ResetPasswordPayload): Promise<
     // 1. Ensure the calling context is from an authenticated admin
     await ensureAdminAuth();
 
-    // 2. Initialize admin app to get admin auth instance
-    getAdminDb(); // This ensures app is initialized
-    
-    // 3. Use the Admin SDK to update the user's password
-    await getAdminAuth().updateUser(userId, {
+    // 2. Use the Admin SDK to update the user's password
+    const auth = getAdminAuth();
+    await auth.updateUser(userId, {
       password: newPassword,
     });
 

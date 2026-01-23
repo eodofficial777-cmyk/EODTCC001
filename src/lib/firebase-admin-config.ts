@@ -1,6 +1,7 @@
-import { initializeApp, getApps, cert, getApp, App } from 'firebase-admin/app';
+import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getDatabase } from 'firebase-admin/database';
+import { getAuth } from 'firebase-admin/auth';
 
 const ADMIN_APP_NAME = 'firebase-admin-app-eod';
 
@@ -64,4 +65,13 @@ export function getAdminDb() {
 export function getAdminRtdb() {
   const app = initializeAdminApp();
   return getDatabase(app);
+}
+
+/**
+ * Gets the Auth instance from the uniquely named Firebase Admin App.
+ * @returns The Auth instance.
+ */
+export function getAdminAuth() {
+    const app = initializeAdminApp();
+    return getAuth(app);
 }

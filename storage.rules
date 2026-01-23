@@ -1,19 +1,27 @@
-
 rules_version = '2';
-
 service firebase.storage {
   match /b/{bucket}/o {
-    // Allow public read access to all files by default.
-    // This is useful for user-uploaded content like avatars that need to be public.
-    match /{allPaths=**} {
-      allow read;
+    
+    // 定義安全檢查：必須是圖片，且小於 5MB
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
     }
 
-    // Restrict writes to specific user folders.
-    // A user can only write to their own folder, identified by their UID.
-    match /users/{userId}/{allPaths=**} {
-      // Only the authenticated user matching the {userId} can write to this path.
-      allow write: if request.auth != null && request.auth.uid == userId;
+    // 針對 user-uploads 資料夾 (註冊時圖片上傳到這裡)
+    // 注意：請確認您的前端程式碼是上傳到 'user-uploads/...' 開頭的路徑
+    match /user-uploads/{allPaths=**} {
+      // 1. 讀取：開放給所有人
+      allow read: if true;
+      
+      // 2. 寫入：開放給未登入者 (註冊用)，但必須符合圖片檢查
+      allow write: if (request.auth != null || request.auth == null)
+                   && isValidImage();
+    }
+
+    // 其他路徑維持嚴格限制
+    match /{allPaths=**} {
+      allow read, write: if request.auth != null;
     }
   }
 }

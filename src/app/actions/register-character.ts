@@ -1,7 +1,6 @@
 'use server';
 
-import { getAuth } from 'firebase-admin/auth';
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import { RACES } from '@/lib/game-data';
 
@@ -18,7 +17,8 @@ interface RegisterPayload {
 }
 
 export async function registerCharacter(payload: RegisterPayload): Promise<{ success: boolean; error?: string }> {
-    const db = getAdminDb(); // Ensures Admin SDK is initialized
+    const db = getAdminDb();
+    const auth = getAdminAuth();
 
     try {
         const email = `${payload.account}@eodtcc.com`;
@@ -43,7 +43,7 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
             }
         });
         
-        const userRecord = await getAuth().createUser({
+        const userRecord = await auth.createUser({
             email,
             password: payload.password,
             displayName: payload.characterName,
