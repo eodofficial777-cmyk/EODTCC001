@@ -167,6 +167,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         let diceAtkParts: string[] = [];
         let diceDefParts: string[] = [];
 
+        let currentFinalHP = baseHP;
         (equippedItems || []).forEach(itemId => {
             const item = allItems.find(i => i.id === itemId);
             if (item) {
@@ -190,6 +191,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                 });
             }
         });
+        currentFinalHP += equipHP;
         
         (activeBuffs || []).forEach(buff => {
             if (buff.effectType === 'atk_buff' && 'value' in buff) atkMultiplier *= Number(buff.value);
@@ -202,7 +204,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         const totalDef = (baseDef + equipDef) * defMultiplier;
         const diceDefString = diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '';
         
-        const finalHP = baseHP + equipHP;
+        const finalHP = currentFinalHP;
 
         return {
             finalAtk: Math.round(totalAtk), baseAtk, equipAtk, atkMultiplier, diceAtkString,
@@ -607,22 +609,7 @@ export default function BattlegroundPage() {
     
     const isEquipping = !equippedItems.includes(itemId);
     
-    // 1. Calculate OLD max HP
-    const baseMaxHP = userData.attributes.hp;
-    let oldMaxHP = baseMaxHP;
-    equippedItems.forEach(eqId => {
-        const item = allItems.find(i => i.id === eqId);
-        item?.effects?.forEach(effect => {
-            if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
-                oldMaxHP += Number(effect.value) || 0;
-            }
-        });
-    });
-    
-    // 2. Get OLD current HP
-    const oldCurrentHP = participantData?.hp ?? oldMaxHP;
-    
-    // 3. Determine new equipment list
+    // Determine new equipment list
     let newEquipped = [...equippedItems];
     if (isEquipping) {
         if (newEquipped.length >= 2) {
@@ -634,8 +621,11 @@ export default function BattlegroundPage() {
         newEquipped = newEquipped.filter(id => id !== itemId);
     }
     
-    // 4. Calculate NEW max HP
-    let newMaxHP = baseMaxHP;
+    // 1. Get current HP
+    const oldCurrentHP = participantData?.hp ?? userData.attributes.hp;
+
+    // 2. Calculate NEW max HP
+    let newMaxHP = userData.attributes.hp;
     newEquipped.forEach(eqId => {
         const item = allItems.find(i => i.id === eqId);
         item?.effects?.forEach(effect => {
@@ -645,24 +635,18 @@ export default function BattlegroundPage() {
         });
     });
 
-    // 5. Determine NEW current HP based on user's logic
+    // 3. Determine NEW current HP
     let newCurrentHP;
-    const isAtFullHealth = oldCurrentHP >= oldMaxHP;
-
     if (isEquipping) {
-        if (isAtFullHealth) {
-            // User is at full health, so new HP should also be full
-            newCurrentHP = newMaxHP;
-        } else {
-            // User is wounded, HP should not change
-            newCurrentHP = oldCurrentHP;
-        }
-    } else { // Unequipping
-        // HP is capped by the new, lower max HP
+        // When equipping, current HP does not change.
+        newCurrentHP = oldCurrentHP;
+    } else {
+        // When unequipping, cap the current HP at the new, lower max HP.
         newCurrentHP = Math.min(oldCurrentHP, newMaxHP);
     }
 
-    // 6. Update Firestore
+
+    // 4. Update Firestore
     const participants = {
         ...(currentBattle.participants || {}),
         [user.uid]: {
