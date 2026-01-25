@@ -604,14 +604,7 @@ export default function BattlegroundPage() {
 
     const itemBeingToggled = allItems.find(i => i.id === itemId);
     if (!itemBeingToggled) return;
-
-    let hpBonus = 0;
-    itemBeingToggled.effects?.forEach(effect => {
-        if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
-            hpBonus += Number(effect.value) || 0;
-        }
-    });
-
+    
     const isEquipping = !equippedItems.includes(itemId);
     let newEquipped = [...equippedItems];
 
@@ -624,8 +617,13 @@ export default function BattlegroundPage() {
     } else {
         newEquipped = newEquipped.filter(id => id !== itemId);
     }
+    
+    // --- Corrected HP Logic ---
+    // 1. Get user's base HP
+    const baseMaxHP = userData.attributes.hp;
 
-    let newMaxHP = userData.attributes.hp;
+    // 2. Calculate the new max HP based on the NEW list of equipment
+    let newMaxHP = baseMaxHP;
     newEquipped.forEach(eqId => {
         const item = allItems.find(i => i.id === eqId);
         item?.effects?.forEach(effect => {
@@ -635,20 +633,18 @@ export default function BattlegroundPage() {
         });
     });
 
-    let currentParticipantHP = participantData?.hp ?? userData.attributes.hp;
-    let newCurrentHP;
+    // 3. Get the current HP before the change
+    const currentParticipantHP = participantData?.hp ?? baseMaxHP;
 
-    if (isEquipping) {
-        newCurrentHP = currentParticipantHP + hpBonus;
-    } else {
-        newCurrentHP = Math.min(currentParticipantHP, newMaxHP);
-    }
-    
+    // 4. The new current HP is the lower of the old current HP and the new max HP.
+    // This prevents "healing" on equip and correctly caps HP on unequip.
+    const newCurrentHP = Math.min(currentParticipantHP, newMaxHP);
+
     const participants = {
         ...(currentBattle.participants || {}),
         [user.uid]: {
             ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
-            hp: newCurrentHP,
+            hp: newCurrentHP, // Use the corrected HP value
             equippedItems: newEquipped
         }
     };
