@@ -2,11 +2,11 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import type { CombatLog, Title, User, Item } from '@/lib/types';
+import type { CombatLog, Title, User, Item, RewardPayload as SingleRewardPayload } from '@/lib/types';
 import { FieldValue, Transaction, DocumentReference } from 'firebase-admin/firestore';
 
-
-interface RewardPayload {
+interface ThresholdRewardTier {
+    damageThreshold: number;
     titleId?: string;
     itemId?: string;
     honorPoints?: number;
@@ -16,27 +16,23 @@ interface RewardPayload {
 interface AwardPayload {
   battleId: string;
   isPreview?: boolean; 
-  thresholdReward: {
-    enabled: boolean;
-    damageThreshold: number;
-    titleId: string;
-  };
+  thresholdRewards: ThresholdRewardTier[];
   topYeluPlayerReward: {
     enabled: boolean;
-  } & RewardPayload;
+  } & SingleRewardPayload;
   topAssociationPlayerReward: {
     enabled: boolean;
-  } & RewardPayload;
+  } & SingleRewardPayload;
    topWandererPlayerReward: {
     enabled: boolean;
-  } & RewardPayload;
+  } & SingleRewardPayload;
 }
 
 
 async function awardSingleUser(
     transaction: Transaction, 
     userRef: DocumentReference,
-    reward: RewardPayload, 
+    reward: SingleRewardPayload, 
     logMessage: string,
     dataNames: { itemName: string, titleName: string },
     db: FirebaseFirestore.Firestore
@@ -48,7 +44,6 @@ async function awardSingleUser(
     const updates: { [key: string]: any } = {};
     const changeLog: string[] = [];
 
-    // --- Manual Calculation for all fields ---
     if (reward.honorPoints) {
         updates.honorPoints = FieldValue.increment(reward.honorPoints);
         changeLog.push(`+${reward.honorPoints} 榮譽點`);
@@ -94,7 +89,7 @@ function parseDamageFromLog(logData: string): number {
 export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{ success: boolean; error?: string; message?: string, damageStats?: any[] }> {
   const db = getAdminDb();
   try {
-    const { battleId, isPreview, thresholdReward, topYeluPlayerReward, topAssociationPlayerReward, topWandererPlayerReward } = payload;
+    const { battleId, isPreview, thresholdRewards, topYeluPlayerReward, topAssociationPlayerReward, topWandererPlayerReward } = payload;
 
     if (!battleId) throw new Error('缺少戰場 ID。');
 
@@ -143,7 +138,7 @@ export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{
         return { success: true, damageStats };
     }
 
-    const allRewardPayloads = [thresholdReward, topYeluPlayerReward, topAssociationPlayerReward, topWandererPlayerReward];
+    const allRewardPayloads = [topYeluPlayerReward, topAssociationPlayerReward, topWandererPlayerReward, ...thresholdRewards];
     const uniqueTitleIds = [...new Set(allRewardPayloads.map(r => r.titleId).filter(Boolean))] as string[];
     const uniqueItemIds = [...new Set(allRewardPayloads.map(r => r.itemId).filter(Boolean))] as string[];
     
@@ -154,6 +149,87 @@ export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{
     const itemNames = new Map(itemDocs.map(d => [d.id, (d.data() as Item)?.name || '']));
 
     let messages: string[] = [];
+    
+    if (thresholdRewards && thresholdRewards.length > 0) {
+      const sortedThresholds = [...thresholdRewards].sort((a, b) => b.damageThreshold - a.damageThreshold);
+      let awardedUsersCount = 0;
+
+      for (const userStat of damageStats) {
+        if (userStat.totalDamage <= 0) continue;
+
+        try {
+          let transactionMade = false;
+          await db.runTransaction(async transaction => {
+            const userRef = db.collection('users').doc(userStat.userId);
+            const userSnap = await transaction.get(userRef);
+            if (!userSnap.exists) return;
+            const user = userSnap.data() as User;
+            
+            const qualifyingTiers = sortedThresholds.filter(tier => userStat.totalDamage >= tier.damageThreshold);
+            if (qualifyingTiers.length === 0) return;
+
+            const updates: { [key: string]: any } = {};
+            const changeLogItems: string[] = [];
+            let totalHonor = 0;
+            let totalCurrency = 0;
+            const itemsToAdd = new Set<string>();
+            const titlesToAdd = new Set<string>();
+
+            qualifyingTiers.forEach(tier => {
+                totalHonor += tier.honorPoints || 0;
+                totalCurrency += tier.currency || 0;
+                if (tier.itemId) itemsToAdd.add(tier.itemId);
+                if (tier.titleId && !user.titles.includes(tier.titleId)) titlesToAdd.add(tier.titleId);
+            });
+
+            if (totalHonor > 0) {
+                updates.honorPoints = FieldValue.increment(totalHonor);
+                changeLogItems.push(`+${totalHonor} 榮譽點`);
+            }
+            if (totalCurrency > 0) {
+                updates.currency = FieldValue.increment(totalCurrency);
+                updates.totalCurrencyEarned = FieldValue.increment(totalCurrency);
+                changeLogItems.push(`+${totalCurrency} 貨幣`);
+            }
+            if (itemsToAdd.size > 0) {
+                updates.items = FieldValue.arrayUnion(...Array.from(itemsToAdd));
+                const itemNamesStr = Array.from(itemsToAdd).map(id => itemNames.get(id) || id).join(', ');
+                changeLogItems.push(`獲得道具: ${itemNamesStr}`);
+            }
+            if (titlesToAdd.size > 0) {
+                updates.titles = FieldValue.arrayUnion(...Array.from(titlesToAdd));
+                const titleNamesStr = Array.from(titlesToAdd).map(id => titleNames.get(id) || id).join(', ');
+                changeLogItems.push(`獲得稱號: ${titleNamesStr}`);
+            }
+
+            if (Object.keys(updates).length > 0) {
+                transactionMade = true;
+                transaction.update(userRef, updates);
+                const activityLogRef = db.collection(`users/${userStat.userId}/activityLogs`).doc();
+                transaction.set(activityLogRef, {
+                    id: activityLogRef.id,
+                    userId: userStat.userId,
+                    timestamp: FieldValue.serverTimestamp(),
+                    description: `在戰役「${battleData.name}」中達成傷害條件`,
+                    change: changeLogItems.join(', ')
+                });
+            }
+          });
+
+          if(transactionMade) awardedUsersCount++;
+
+        } catch (e: any) {
+          messages.push(`為 ${userStat.roleName} 發放傷害達標獎勵時失敗: ${e.message}`);
+          console.error(`Failed to award threshold rewards to ${userStat.userId}:`, e.message);
+        }
+      }
+      if(awardedUsersCount > 0) {
+        messages.push(`已為 ${awardedUsersCount} 位達成傷害條件的玩家發放獎勵。`);
+      } else {
+        messages.push(`沒有玩家達成任何傷害條件。`);
+      }
+    }
+
 
     const yeluPlayers = damageStats.filter(p => p.factionId === 'yelu');
     const associationPlayers = damageStats.filter(p => p.factionId === 'association');
@@ -163,41 +239,6 @@ export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{
     const topAssociationPlayer = associationPlayers.length > 0 ? associationPlayers[0] : undefined;
     const topWandererPlayer = wandererPlayers.length > 0 ? wandererPlayers[0] : undefined;
 
-    // --- Process Threshold Reward in a separate transaction ---
-    if (thresholdReward.enabled && thresholdReward.titleId && thresholdReward.damageThreshold > 0) {
-        const userIdsToAward = Array.from(damageByUser.entries())
-            .filter(([_, totalDamage]) => totalDamage >= thresholdReward.damageThreshold)
-            .map(([userId, _]) => userId);
-        
-        const titleName = titleNames.get(thresholdReward.titleId) || '未知稱號';
-        if (userIdsToAward.length > 0) {
-            for (const userId of userIdsToAward) {
-                try {
-                    await db.runTransaction(async (transaction) => {
-                        const userRef = db.collection('users').doc(userId);
-                        
-                        transaction.update(userRef, { titles: FieldValue.arrayUnion(thresholdReward.titleId) });
-                        
-                        const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
-                        transaction.set(activityLogRef, {
-                            id: activityLogRef.id,
-                            userId: userId,
-                            timestamp: FieldValue.serverTimestamp(),
-                            description: `在戰役「${battleData.name}」中造成大量傷害，獲得了特殊成就。`,
-                            change: `獲得稱號「${titleName}」`
-                        });
-                    });
-                } catch (e: any) {
-                     console.error(`Failed to award threshold title to ${userId}:`, e.message);
-                }
-            }
-            messages.push(`已為 ${userIdsToAward.length} 位傷害超過 ${thresholdReward.damageThreshold} 的玩家授予「${titleName}」稱號。`);
-        } else {
-             messages.push(`沒有玩家達到 ${thresholdReward.damageThreshold} 的傷害閾值。`);
-        }
-    }
-
-    // --- Process MVP Rewards in individual transactions ---
     const mvpAwards = [
       { condition: topYeluPlayerReward.enabled && topYeluPlayer, player: topYeluPlayer, reward: topYeluPlayerReward, label: `夜鷺陣營傷害冠軍` },
       { condition: topAssociationPlayerReward.enabled && topAssociationPlayer, player: topAssociationPlayer, reward: topAssociationPlayerReward, label: `協會陣營傷害冠軍` },

@@ -83,7 +83,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
 import { useDoc, useFirestore, useMemoFirebase, useCollection, useUser } from '@/firebase';
 import { doc, collection, query, orderBy, limit, writeBatch, Timestamp } from 'firebase/firestore';
-import { createBattle, startBattle, endBattle, addMonsterToBattle } from '@/app/actions/create-battle';
+import { createBattle, startBattle, endBattle, addMonstersToBattle } from '@/app/actions/create-battle';
 import { getBattleLogs } from '@/app/actions/get-battle-logs';
 import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewards';
 import { Separator } from '@/components/ui/separator';
@@ -2282,11 +2282,18 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
     const [damageStats, setDamageStats] = useState<any[] | null>(null);
     const [mvps, setMvps] = useState<{ yelu?: any, association?: any, wanderer?: any } | null>(null);
 
-    const [thresholdReward, setThresholdReward] = useState({ enabled: true, damageThreshold: 1000, titleId: '', itemId: '', currency: 0});
+    const [thresholdRewards, setThresholdRewards] = useState([
+        { damageThreshold: 1000, titleId: '', itemId: '', honorPoints: 0, currency: 0 }
+    ]);
     const [topYeluPlayerReward, setTopYeluPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
     const [topAssociationPlayerReward, setTopAssociationPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
     const [topWandererPlayerReward, setTopWandererPlayerReward] = useState({ enabled: false, titleId: '', itemId: '', honorPoints: 0, currency: 0 });
 
+    const addThresholdTier = () => setThresholdRewards(prev => [...prev, { damageThreshold: 0, titleId: '', itemId: '', honorPoints: 0, currency: 0 }]);
+    const removeThresholdTier = (index: number) => setThresholdRewards(prev => prev.filter((_, i) => i !== index));
+    const handleThresholdChange = (index: number, field: string, value: any) => {
+        setThresholdRewards(prev => prev.map((tier, i) => i === index ? { ...tier, [field]: value } : tier));
+    };
 
     const handlePreviewDamage = async () => {
         setIsProcessing(true);
@@ -2296,7 +2303,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
             const result = await awardBattleDamageRewards({ 
                 battleId, 
                 isPreview: true, 
-                thresholdReward: { enabled: false, damageThreshold: 0, titleId: '' }, 
+                thresholdRewards: [], 
                 topYeluPlayerReward: { enabled: false }, 
                 topAssociationPlayerReward: { enabled: false },
                 topWandererPlayerReward: { enabled: false },
@@ -2332,7 +2339,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
         try {
             const result = await awardBattleDamageRewards({
                 battleId,
-                thresholdReward,
+                thresholdRewards: thresholdRewards.filter(t => t.damageThreshold > 0),
                 topYeluPlayerReward,
                 topAssociationPlayerReward,
                 topWandererPlayerReward
@@ -2422,29 +2429,31 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
 
                     {/* Threshold Reward */}
                     <div className="p-4 border rounded-lg space-y-4">
-                        <div className="flex items-center justify-between">
-                            <Label htmlFor="threshold-enabled" className="text-base font-semibold flex items-center gap-2">
-                                <Award className="h-5 w-5"/> 傷害達標獎
+                         <div className="flex items-center justify-between">
+                            <Label className="text-base font-semibold flex items-center gap-2">
+                                <Trophy className="h-5 w-5"/> 傷害達標獎勵
                             </Label>
-                            <Switch id="threshold-enabled" checked={thresholdReward.enabled} onCheckedChange={(c) => setThresholdReward(s => ({...s, enabled: c}))} />
+                            <Button size="sm" variant="outline" onClick={addThresholdTier}><Plus className="h-4 w-4 mr-2"/>新增一層</Button>
                         </div>
-                        <div className={cn("space-y-4", !thresholdReward.enabled && "opacity-50 pointer-events-none")}>
-                            <div className="space-y-2">
-                                <Label>傷害閾值</Label>
-                                <Input type="number" value={thresholdReward.damageThreshold} onChange={e => setThresholdReward(s => ({...s, damageThreshold: parseInt(e.target.value) || 0}))} />
+                        {thresholdRewards.map((tier, index) => (
+                            <div key={index} className="p-3 border rounded-md bg-background/50 space-y-3 relative">
+                                <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-7 w-7 text-muted-foreground" onClick={() => removeThresholdTier(index)}><X className="h-4 w-4"/></Button>
+                                <div className="space-y-2">
+                                    <Label>傷害閾值</Label>
+                                    <Input type="number" value={tier.damageThreshold} onChange={e => handleThresholdChange(index, 'damageThreshold', parseInt(e.target.value) || 0)} />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <div className="space-y-2"><Label>榮譽點</Label><Input type="number" value={tier.honorPoints} onChange={e => handleThresholdChange(index, 'honorPoints', parseInt(e.target.value) || 0)} /></div>
+                                    <div className="space-y-2"><Label>貨幣</Label><Input type="number" value={tier.currency} onChange={e => handleThresholdChange(index, 'currency', parseInt(e.target.value) || 0)} /></div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                     <div className="space-y-2"><Label>獎勵道具</Label><Select value={tier.itemId || 'none'} onValueChange={(v) => handleThresholdChange(index, 'itemId', v === 'none' ? '' : v)}><SelectTrigger><SelectValue placeholder="無"/></SelectTrigger><SelectContent><SelectItem value="none">無</SelectItem>{allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent></Select></div>
+                                     <div className="space-y-2"><Label>獎勵稱號</Label><Select value={tier.titleId || 'none'} onValueChange={(v) => handleThresholdChange(index, 'titleId', v === 'none' ? '' : v)}><SelectTrigger><SelectValue placeholder="無"/></SelectTrigger><SelectContent><SelectItem value="none">無</SelectItem>{allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
+                                </div>
                             </div>
-                             <div className="space-y-2">
-                                <Label>授予稱號</Label>
-                                <Select value={thresholdReward.titleId} onValueChange={(v) => setThresholdReward(s => ({...s, titleId: v === 'none' ? '' : v}))}>
-                                    <SelectTrigger><SelectValue placeholder="選擇一個稱號"/></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">無</SelectItem>
-                                        {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
+                        ))}
                     </div>
+
                      <Separator />
                     {/* Top Player Rewards */}
                     {[
@@ -2543,19 +2552,17 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
         fetchEncounters();
     }, [fetchEncounters]);
     
-    const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>>>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '' });
+    const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>> & { quantity: number }>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '', quantity: 1 });
     const [newMonsterImageFile, setNewMonsterImageFile] = useState<File | null>(null);
     const [newMonsterImageSource, setNewMonsterImageSource] = useState<'url' | 'upload'>('url');
     const [isAddingMonster, setIsAddingMonster] = useState(false);
-
-    const [lastUsedMonsterSpecs, setLastUsedMonsterSpecs] = useState({ hp: 1000, atk: '10+1D6' });
     
     const [isArchiving, setIsArchiving] = useState(false);
     
     const currentBattle = useMemo(() => allCombatEncounters?.[0] && allCombatEncounters[0].status !== 'closed' ? allCombatEncounters[0] : null, [allCombatEncounters]);
 
     const addMonster = (faction: 'yelu' | 'association' | 'common') => {
-        const monsterTemplate: Partial<Monster> = { name: '', imageUrl: '', ...lastUsedMonsterSpecs, factionId: faction };
+        const monsterTemplate: Partial<Monster> = { name: '', imageUrl: '', hp: 1000, atk: '10+1d6', factionId: faction };
         if (faction === 'yelu') setYeluMonsters([...yeluMonsters, monsterTemplate]);
         else if (faction === 'association') setAssociationMonsters([...associationMonsters, monsterTemplate]);
         else setCommonMonsters([...commonMonsters, monsterTemplate]);
@@ -2590,11 +2597,6 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
             const result = await createBattle({ name: battleName, monsters: allMonsters as Omit<Monster, 'monsterId' | 'originalHp'>[], rewards });
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: `戰場「${battleName}」已開啟！準備時間 30 分鐘。` });
-            
-            const lastMonster = allMonsters[allMonsters.length - 1];
-            if (lastMonster) {
-                setLastUsedMonsterSpecs({ hp: lastMonster.hp || 1000, atk: lastMonster.atk || '10+1D6' });
-            }
 
             setBattleName('');
             setYeluMonsters([]);
@@ -2646,14 +2648,13 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
         }
         setIsAddingMonster(true);
 
-        let finalMonsterData = { ...newMonster };
-
+        let finalImageUrl = newMonster.imageUrl || '';
          if (newMonsterImageSource === 'upload' && newMonsterImageFile) {
             try {
                 const filePath = `monsters/${currentBattle.id}/${newMonsterImageFile.name}`;
                 const fileRef = ref(storage, filePath);
                 await uploadBytes(fileRef, newMonsterImageFile);
-                finalMonsterData.imageUrl = await getDownloadURL(fileRef);
+                finalImageUrl = await getDownloadURL(fileRef);
             } catch (error: any) {
                 toast({ variant: 'destructive', title: '圖片上傳失敗', description: error.message });
                 setIsAddingMonster(false);
@@ -2662,13 +2663,23 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
         }
         
         try {
-            const result = await addMonsterToBattle(currentBattle.id, finalMonsterData as Omit<Monster, 'monsterId' | 'originalHp'>);
-            if (result.error) throw new Error(result.error);
-            toast({ title: '成功', description: `已將「${newMonster.name}」增援至戰場！` });
-            
-            setLastUsedMonsterSpecs({ hp: newMonster.hp || 1000, atk: newMonster.atk || '10+1D6' });
+            const monstersToAdd: Omit<Monster, 'originalHp' | 'monsterId'>[] = [];
+            const quantity = newMonster.quantity || 1;
+            for (let i = 0; i < quantity; i++) {
+                monstersToAdd.push({
+                    name: `${newMonster.name}${quantity > 1 ? ` #${i + 1}` : ''}`,
+                    factionId: newMonster.factionId!,
+                    hp: newMonster.hp!,
+                    atk: newMonster.atk!,
+                    imageUrl: finalImageUrl,
+                });
+            }
 
-            setNewMonster({ name: '', factionId: 'yelu', ...lastUsedMonsterSpecs, imageUrl: '' });
+            const result = await addMonstersToBattle(currentBattle.id, monstersToAdd);
+            if (result.error) throw new Error(result.error);
+            toast({ title: '成功', description: `已將 ${quantity} 隻「${newMonster.name}」增援至戰場！` });
+            
+            setNewMonster(prev => ({...prev, name: ''}));
             setNewMonsterImageFile(null);
 
             await fetchEncounters();
@@ -2766,6 +2777,7 @@ function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles
                                 <DialogHeader><DialogTitle>新增災獸至目前戰場</DialogTitle></DialogHeader>
                                 <div className="space-y-4 py-4">
                                     <div className="space-y-2"><Label>災獸名稱</Label><Input value={newMonster.name} onChange={e => setNewMonster({...newMonster, name: e.target.value})}/></div>
+                                     <div className="space-y-2"><Label>數量</Label><Input type="number" value={newMonster.quantity} onChange={e => setNewMonster({...newMonster, quantity: parseInt(e.target.value) || 1})}/></div>
                                     <div className="space-y-2">
                                         <Label>圖片</Label>
                                         <Tabs value={newMonsterImageSource} onValueChange={v => setNewMonsterImageSource(v as any)} className="w-full">
@@ -2997,7 +3009,6 @@ export default function AdminPage() {
     try {
       const result = await getAdminStaticData();
       if (result.error) throw new Error(result.error);
-      // It's safe to cast since we check for error
       const data = result as {
           taskTypes: TaskType[];
           items: Item[];
