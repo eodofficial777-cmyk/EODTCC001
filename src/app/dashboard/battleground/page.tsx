@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -151,17 +150,20 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
 
 const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems }: { userData: User | null; battleHP: number | undefined; equippedItems: string[]; activeBuffs: ActiveBuff[], allItems: Item[] | null }) => {
-    const { finalAtk, baseAtk, equipAtk, atkMultiplier, diceAtkString, finalDef, baseDef, equipDef, defMultiplier, diceDefString } = useMemo(() => {
+    const { finalAtk, baseAtk, equipAtk, atkMultiplier, diceAtkString, finalDef, baseDef, equipDef, defMultiplier, diceDefString, finalHP } = useMemo(() => {
         if (!userData || !allItems) {
-             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, atkMultiplier: 1, diceAtkString: '', finalDef: 0, baseDef: 0, equipDef: 0, defMultiplier: 1, diceDefString: '' };
+             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, atkMultiplier: 1, diceAtkString: '', finalDef: 0, baseDef: 0, equipDef: 0, defMultiplier: 1, diceDefString: '', finalHP: 0 };
         }
 
         let baseAtk = userData.attributes.atk;
         let baseDef = userData.attributes.def;
+        let baseHP = userData.attributes.hp;
+
         let equipAtk = 0;
         let atkMultiplier = 1;
         let equipDef = 0;
         let defMultiplier = 1;
+        let equipHP = 0;
         let diceAtkParts: string[] = [];
         let diceDefParts: string[] = [];
 
@@ -181,6 +183,9 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                              else if (attrEffect.operator === '*') defMultiplier *= Number(attrEffect.value);
                              else if (attrEffect.operator === 'd') diceDefParts.push(String(attrEffect.value));
                         }
+                        if (attrEffect.attribute === 'hp') {
+                            if (attrEffect.operator === '+') equipHP += Number(attrEffect.value);
+                        }
                     }
                 });
             }
@@ -196,10 +201,13 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         
         const totalDef = (baseDef + equipDef) * defMultiplier;
         const diceDefString = diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '';
+        
+        const finalHP = baseHP + equipHP;
 
         return {
             finalAtk: Math.round(totalAtk), baseAtk, equipAtk, atkMultiplier, diceAtkString,
             finalDef: Math.round(totalDef), baseDef, equipDef, defMultiplier, diceDefString,
+            finalHP,
         };
     }, [userData, equippedItems, allItems, activeBuffs]);
     
@@ -207,7 +215,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         return <Skeleton className="h-48 w-full" />;
     }
 
-    const maxHP = userData.attributes.hp;
+    const maxHP = finalHP;
     const currentHP = battleHP !== undefined ? battleHP : maxHP;
 
     return (
@@ -592,24 +600,55 @@ export default function BattlegroundPage() {
 
 
   const handleToggleEquip = async (itemId: string) => {
-    if (!user || !currentBattle || !firestore) return;
-    
+    if (!user || !currentBattle || !firestore || !allItems || !userData) return;
+
+    const itemBeingToggled = allItems.find(i => i.id === itemId);
+    if (!itemBeingToggled) return;
+
+    let hpBonus = 0;
+    itemBeingToggled.effects?.forEach(effect => {
+        if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
+            hpBonus += Number(effect.value) || 0;
+        }
+    });
+
+    const isEquipping = !equippedItems.includes(itemId);
     let newEquipped = [...equippedItems];
-    if (newEquipped.includes(itemId)) {
-        newEquipped = newEquipped.filter(id => id !== itemId);
-    } else {
-        if (newEquipped.length < 2) {
-            newEquipped.push(itemId);
-        } else {
-            toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。'})
+
+    if (isEquipping) {
+        if (newEquipped.length >= 2) {
+            toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
             return;
         }
+        newEquipped.push(itemId);
+    } else {
+        newEquipped = newEquipped.filter(id => id !== itemId);
+    }
+
+    let newMaxHP = userData.attributes.hp;
+    newEquipped.forEach(eqId => {
+        const item = allItems.find(i => i.id === eqId);
+        item?.effects?.forEach(effect => {
+            if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
+                newMaxHP += Number(effect.value) || 0;
+            }
+        });
+    });
+
+    let currentParticipantHP = participantData?.hp ?? userData.attributes.hp;
+    let newCurrentHP;
+
+    if (isEquipping) {
+        newCurrentHP = currentParticipantHP + hpBonus;
+    } else {
+        newCurrentHP = Math.min(currentParticipantHP, newMaxHP);
     }
     
     const participants = {
         ...(currentBattle.participants || {}),
         [user.uid]: {
             ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
+            hp: newCurrentHP,
             equippedItems: newEquipped
         }
     };
@@ -996,6 +1035,3 @@ export default function BattlegroundPage() {
     </div>
   );
 }
-
-
-    
