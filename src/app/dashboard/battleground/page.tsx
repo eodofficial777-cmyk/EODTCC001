@@ -606,8 +606,24 @@ export default function BattlegroundPage() {
     if (!itemBeingToggled) return;
     
     const isEquipping = !equippedItems.includes(itemId);
+    
+    // 1. Calculate OLD max HP
+    const baseMaxHP = userData.attributes.hp;
+    let oldMaxHP = baseMaxHP;
+    equippedItems.forEach(eqId => {
+        const item = allItems.find(i => i.id === eqId);
+        item?.effects?.forEach(effect => {
+            if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
+                oldMaxHP += Number(effect.value) || 0;
+            }
+        });
+    });
+    
+    // 2. Get OLD current HP
+    const oldCurrentHP = participantData?.hp ?? oldMaxHP;
+    
+    // 3. Determine new equipment list
     let newEquipped = [...equippedItems];
-
     if (isEquipping) {
         if (newEquipped.length >= 2) {
             toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
@@ -618,11 +634,7 @@ export default function BattlegroundPage() {
         newEquipped = newEquipped.filter(id => id !== itemId);
     }
     
-    // --- Corrected HP Logic ---
-    // 1. Get user's base HP
-    const baseMaxHP = userData.attributes.hp;
-
-    // 2. Calculate the new max HP based on the NEW list of equipment
+    // 4. Calculate NEW max HP
     let newMaxHP = baseMaxHP;
     newEquipped.forEach(eqId => {
         const item = allItems.find(i => i.id === eqId);
@@ -633,18 +645,29 @@ export default function BattlegroundPage() {
         });
     });
 
-    // 3. Get the current HP before the change
-    const currentParticipantHP = participantData?.hp ?? baseMaxHP;
+    // 5. Determine NEW current HP based on user's logic
+    let newCurrentHP;
+    const isAtFullHealth = oldCurrentHP >= oldMaxHP;
 
-    // 4. The new current HP is the lower of the old current HP and the new max HP.
-    // This prevents "healing" on equip and correctly caps HP on unequip.
-    const newCurrentHP = Math.min(currentParticipantHP, newMaxHP);
+    if (isEquipping) {
+        if (isAtFullHealth) {
+            // User is at full health, so new HP should also be full
+            newCurrentHP = newMaxHP;
+        } else {
+            // User is wounded, HP should not change
+            newCurrentHP = oldCurrentHP;
+        }
+    } else { // Unequipping
+        // HP is capped by the new, lower max HP
+        newCurrentHP = Math.min(oldCurrentHP, newMaxHP);
+    }
 
+    // 6. Update Firestore
     const participants = {
         ...(currentBattle.participants || {}),
         [user.uid]: {
             ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
-            hp: newCurrentHP, // Use the corrected HP value
+            hp: newCurrentHP,
             equippedItems: newEquipped
         }
     };
