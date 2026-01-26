@@ -14,11 +14,11 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -42,21 +42,38 @@ const profileSchema = z
     characterSheetFile: fileSchema,
   })
   .superRefine((data, ctx) => {
-    if (data.avatarType === 'url' && !urlSchema.safeParse(data.avatarUrl).success) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '請輸入有效的大頭貼網址',
-        path: ['avatarUrl'],
-      });
+    if (data.avatarType === 'url') {
+      if (!urlSchema.safeParse(data.avatarUrl).success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '請輸入有效的大頭貼網址',
+          path: ['avatarUrl'],
+        });
+      } else if (data.avatarUrl && !data.avatarUrl.startsWith('https://images.plurk.com/')) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '網址必須以 https://images.plurk.com/ 開頭',
+          path: ['avatarUrl'],
+        });
+      }
     }
-    if (data.characterSheetType === 'url' && !urlSchema.safeParse(data.characterSheetUrl).success) {
-      ctx.addIssue({
-        code: 'custom',
-        message: '請輸入有效的角色卡網址',
-        path: ['characterSheetUrl'],
-      });
+    if (data.characterSheetType === 'url') {
+      if (!urlSchema.safeParse(data.characterSheetUrl).success) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '請輸入有效的角色卡網址',
+          path: ['characterSheetUrl'],
+        });
+      } else if (data.characterSheetUrl && !data.characterSheetUrl.startsWith('https://images.plurk.com/')) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '網址必須以 https://images.plurk.com/ 開頭',
+          path: ['characterSheetUrl'],
+        });
+      }
     }
   });
+
 
 export function EditProfileDialog({
   user,
@@ -156,6 +173,9 @@ export function EditProfileDialog({
                             <FormControl>
                               <Input placeholder="https://images.plurk.com/..." {...field} />
                             </FormControl>
+                             <FormDescription>
+                                網址必須以 https://images.plurk.com/ 開頭才能正確顯示。
+                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
@@ -213,6 +233,9 @@ export function EditProfileDialog({
                             <FormControl>
                               <Input placeholder="https://images.plurk.com/..." {...field} />
                             </FormControl>
+                             <FormDescription>
+                                網址必須以 https://images.plurk.com/ 開頭才能正確顯示。
+                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
