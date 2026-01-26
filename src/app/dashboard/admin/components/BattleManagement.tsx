@@ -63,11 +63,13 @@ import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewa
 import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';
 import { getCombatEncountersPaginated } from '@/app/actions/get-admin-data-paginated';
 import { useStorage } from '@/firebase';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+// ✨ 引入必要的 Storage 函式
+import { ref, uploadBytes, getDownloadURL, listAll } from 'firebase/storage';
 import { cn } from '@/lib/utils';
-import { History, Plus, X, BarChart, Archive, Award, Trophy, Loader2 } from 'lucide-react';
+import { History, Plus, X, BarChart, Archive, Award, Trophy, Loader2, Image as ImageIcon, Upload, Link as LinkIcon, CheckCircle2 } from 'lucide-react';
+import Image from 'next/image';
 
-
+// --- 子元件: 戰鬥紀錄檢視器 (保持不變) ---
 function BattleLogViewer({ battleId, battleName }: { battleId: string, battleName: string }) {
     const [logs, setLogs] = useState<CombatLog[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -109,6 +111,7 @@ function BattleLogViewer({ battleId, battleName }: { battleId: string, battleNam
     )
 }
 
+// --- 子元件: 傷害獎勵結算 (保持不變) ---
 function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAwarded }: { battleId: string, battleName: string, allItems: Item[], allTitles: Title[], onAwarded: () => void}) {
     const { toast } = useToast();
     const [isOpen, setIsOpen] = useState(false);
@@ -150,7 +153,6 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
             if (stats.length === 0) {
                  toast({ variant: 'default', title: '無傷害紀錄', description: '此戰場沒有玩家造成傷害的紀錄。' });
             } else {
-                // Calculate MVPs
                 const yeluPlayers = stats.filter(p => p.factionId === 'yelu');
                 const associationPlayers = stats.filter(p => p.factionId === 'association');
                 const wandererPlayers = stats.filter(p => p.factionId === 'wanderer');
@@ -200,12 +202,10 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                     <DialogDescription>為在此戰役中表現出色的玩家授予獎勵。</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-6 py-4 max-h-[70vh] overflow-y-auto pr-4">
-                    {/* Damage Stats Preview */}
                     <div className="space-y-2">
                         <Button variant="secondary" onClick={handlePreviewDamage} disabled={isProcessing} className="w-full">
                            <BarChart className="h-4 w-4 mr-2"/> {isProcessing && damageStats === null ? '讀取中...' : '預覽傷害統計'}
                         </Button>
-
                         {mvps && (
                             <div className="border rounded-lg p-4">
                                 <h4 className="font-semibold mb-2 text-center">陣營 MVP 預覽</h4>
@@ -231,7 +231,6 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                                 </div>
                             </div>
                         )}
-
                         {damageStats && damageStats.length > 0 && (
                             <div className="border rounded-md max-h-48 overflow-y-auto">
                                 <Table>
@@ -260,8 +259,6 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                         )}
                     </div>
                     <Separator/>
-
-                    {/* Threshold Reward */}
                     <div className="p-4 border rounded-lg space-y-4">
                          <div className="flex items-center justify-between">
                             <Label className="text-base font-semibold flex items-center gap-2">
@@ -287,9 +284,7 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                             </div>
                         ))}
                     </div>
-
                      <Separator />
-                    {/* Top Player Rewards */}
                     {[
                         { id: 'yelu', label: '夜鷺', state: topYeluPlayerReward, setter: setTopYeluPlayerReward },
                         { id: 'association', label: '協會', state: topAssociationPlayerReward, setter: setTopAssociationPlayerReward },
@@ -305,34 +300,10 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                                     <Switch id={`${id}-mvp-enabled`} checked={state.enabled} onCheckedChange={(c) => setter(s => ({...s, enabled: c}))} />
                                 </div>
                                 <div className={cn("grid grid-cols-2 gap-4", !state.enabled && "opacity-50 pointer-events-none")}>
-                                     <div className="space-y-2">
-                                        <Label>榮譽點</Label>
-                                        <Input type="number" value={state.honorPoints} onChange={e => setter(s => ({...s, honorPoints: parseInt(e.target.value) || 0}))} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label>貨幣</Label>
-                                        <Input type="number" value={state.currency} onChange={e => setter(s => ({...s, currency: parseInt(e.target.value) || 0}))} />
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label>獎勵道具</Label>
-                                         <Select value={state.itemId || 'none'} onValueChange={(v) => setter(s => ({...s, itemId: v === 'none' ? undefined : v}))}>
-                                            <SelectTrigger><SelectValue placeholder="無"/></SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none">無</SelectItem>
-                                                {allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                    <div className="space-y-2">
-                                        <Label>獎勵稱號</Label>
-                                         <Select value={state.titleId || 'none'} onValueChange={(v) => setter(s => ({...s, titleId: v === 'none' ? undefined : v}))}>
-                                            <SelectTrigger><SelectValue placeholder="無"/></SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none">無</SelectItem>
-                                                {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
+                                     <div className="space-y-2"><Label>榮譽點</Label><Input type="number" value={state.honorPoints} onChange={e => setter(s => ({...s, honorPoints: parseInt(e.target.value) || 0}))} /></div>
+                                    <div className="space-y-2"><Label>貨幣</Label><Input type="number" value={state.currency} onChange={e => setter(s => ({...s, currency: parseInt(e.target.value) || 0}))} /></div>
+                                    <div className="space-y-2"><Label>獎勵道具</Label><Select value={state.itemId || 'none'} onValueChange={(v) => setter(s => ({...s, itemId: v === 'none' ? undefined : v}))}><SelectTrigger><SelectValue placeholder="無"/></SelectTrigger><SelectContent><SelectItem value="none">無</SelectItem>{allItems.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent></Select></div>
+                                    <div className="space-y-2"><Label>獎勵稱號</Label><Select value={state.titleId || 'none'} onValueChange={(v) => setter(s => ({...s, titleId: v === 'none' ? undefined : v}))}><SelectTrigger><SelectValue placeholder="無"/></SelectTrigger><SelectContent><SelectItem value="none">無</SelectItem>{allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select></div>
                                 </div>
                             </div>
                         )
@@ -347,19 +318,71 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
     )
 }
 
+// --- 主元件: BattleManagement ---
 export default function BattleManagement({ allItems, allTitles }: { allItems: Item[], allTitles: Title[] }) {
     const { toast } = useToast();
     const storage = useStorage();
     const [battleName, setBattleName] = useState('');
+    
+    // 災獸列表 State
     const [yeluMonsters, setYeluMonsters] = useState<Partial<Monster>[]>([]);
     const [associationMonsters, setAssociationMonsters] = useState<Partial<Monster>[]>([]);
     const [commonMonsters, setCommonMonsters] = useState<Partial<Monster>[]>([]);
+    
     const [rewards, setRewards] = useState<EndOfBattleRewards>({ honorPoints: 0, currency: 0, logMessage: '' });
     const [isActionLoading, setIsActionLoading] = useState(false);
     const [allCombatEncounters, setAllCombatEncounters] = useState<CombatEncounter[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [lastEncounterId, setLastEncounterId] = useState<string | null>(null);
+
+    // ✨ 圖庫 State
+    const [galleryImages, setGalleryImages] = useState<string[]>([]);
+    const [isGalleryLoading, setIsGalleryLoading] = useState(false);
+
+    // --- 增援災獸 (已開戰後) 的 State ---
+    const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>> & { quantity: number }>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '', quantity: 1 });
+    const [newMonsterImageFile, setNewMonsterImageFile] = useState<File | null>(null);
+    const [newMonsterImageSource, setNewMonsterImageSource] = useState<'gallery' | 'url' | 'upload'>('gallery');
+    const [isAddingMonster, setIsAddingMonster] = useState(false);
+    
+    // --- 批量新增災獸 (開戰前) 的 State ---
+    const [isBatchAddOpen, setIsBatchAddOpen] = useState(false);
+    const [batchAddFaction, setBatchAddFaction] = useState<'yelu' | 'association' | 'common' | null>(null);
+    const [batchMonsterData, setBatchMonsterData] = useState({ 
+        name: '', 
+        hp: 1000, 
+        atk: '10+1d6', 
+        imageUrl: '', 
+        quantity: 1 
+    });
+    const [batchImageFile, setBatchImageFile] = useState<File | null>(null);
+    const [batchImageSource, setBatchImageSource] = useState<'gallery' | 'url' | 'upload'>('gallery');
+    const [isBatchProcessing, setIsBatchProcessing] = useState(false);
+
+    const [isArchiving, setIsArchiving] = useState(false);
+    
+    const currentBattle = useMemo(() => allCombatEncounters?.[0] && allCombatEncounters[0].status !== 'closed' ? allCombatEncounters[0] : null, [allCombatEncounters]);
+
+    // ✨ 抓取圖庫圖片
+    const fetchGalleryImages = useCallback(async () => {
+        setIsGalleryLoading(true);
+        try {
+            const listRef = ref(storage, 'monsters/gallery');
+            const res = await listAll(listRef);
+            const urlPromises = res.items.map((itemRef) => getDownloadURL(itemRef));
+            const urls = await Promise.all(urlPromises);
+            setGalleryImages(urls);
+        } catch (error) {
+            console.error("Failed to fetch gallery:", error);
+        } finally {
+            setIsGalleryLoading(false);
+        }
+    }, [storage]);
+
+    useEffect(() => {
+        fetchGalleryImages();
+    }, [fetchGalleryImages]);
 
     const fetchEncounters = useCallback(async (loadMore = false) => {
         if (!loadMore) {
@@ -385,21 +408,115 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
     useEffect(() => {
         fetchEncounters();
     }, [fetchEncounters]);
-    
-    const [newMonster, setNewMonster] = useState<Partial<Omit<Monster, 'monsterId' | 'originalHp'>> & { quantity: number }>({ name: '', factionId: 'yelu', hp: 1000, atk: '10+1d6', imageUrl: '', quantity: 1 });
-    const [newMonsterImageFile, setNewMonsterImageFile] = useState<File | null>(null);
-    const [newMonsterImageSource, setNewMonsterImageSource] = useState<'url' | 'upload'>('url');
-    const [isAddingMonster, setIsAddingMonster] = useState(false);
-    
-    const [isArchiving, setIsArchiving] = useState(false);
-    
-    const currentBattle = useMemo(() => allCombatEncounters?.[0] && allCombatEncounters[0].status !== 'closed' ? allCombatEncounters[0] : null, [allCombatEncounters]);
 
-    const addMonster = (faction: 'yelu' | 'association' | 'common') => {
-        const monsterTemplate: Partial<Monster> = { name: '', imageUrl: '', hp: 1000, atk: '10+1d6', factionId: faction };
-        if (faction === 'yelu') setYeluMonsters([...yeluMonsters, monsterTemplate]);
-        else if (faction === 'association') setAssociationMonsters([...associationMonsters, monsterTemplate]);
-        else setCommonMonsters([...commonMonsters, monsterTemplate]);
+    // ✨ 抽象化的圖片選擇器 UI (重複使用於 LiveAdd 和 BatchAdd)
+    const renderImageSelector = (
+        sourceState: 'gallery' | 'url' | 'upload',
+        setSourceState: (v: 'gallery' | 'url' | 'upload') => void,
+        imageUrlState: string,
+        setImageUrlState: (v: string) => void,
+        setFileState: (f: File | null) => void
+    ) => (
+        <Tabs value={sourceState} onValueChange={(v) => setSourceState(v as any)} className="w-full">
+            <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="gallery"><ImageIcon className="h-4 w-4 mr-2"/>圖庫</TabsTrigger>
+                <TabsTrigger value="upload"><Upload className="h-4 w-4 mr-2"/>上傳</TabsTrigger>
+                <TabsTrigger value="url"><LinkIcon className="h-4 w-4 mr-2"/>網址</TabsTrigger>
+            </TabsList>
+            
+            <TabsContent value="gallery" className="mt-2">
+                <ScrollArea className="h-[200px] border rounded-md p-2 bg-muted/20">
+                    {isGalleryLoading ? <div className="flex justify-center p-4"><Loader2 className="animate-spin"/></div> : (
+                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                            {galleryImages.map((url, idx) => (
+                                <div 
+                                    key={idx} 
+                                    className={cn(
+                                        "relative aspect-square cursor-pointer rounded-md overflow-hidden border-2 hover:opacity-80 transition-all",
+                                        imageUrlState === url ? "border-primary ring-2 ring-primary/30" : "border-transparent"
+                                    )}
+                                    onClick={() => setImageUrlState(url)}
+                                >
+                                    <Image src={url} alt="gallery" fill className="object-cover" sizes="100px"/>
+                                    {imageUrlState === url && <div className="absolute inset-0 bg-primary/20 flex items-center justify-center"><CheckCircle2 className="text-white h-6 w-6 shadow-sm"/></div>}
+                                </div>
+                            ))}
+                            {galleryImages.length === 0 && <p className="col-span-full text-center text-xs text-muted-foreground py-8">圖庫是空的<br/>上傳一張新圖片就會出現在這裡</p>}
+                        </div>
+                    )}
+                </ScrollArea>
+                {imageUrlState && sourceState === 'gallery' && <p className="text-xs text-muted-foreground mt-1 truncate">已選擇: {imageUrlState}</p>}
+            </TabsContent>
+
+            <TabsContent value="upload" className="mt-2 space-y-2">
+                <div className="border-2 border-dashed rounded-md p-6 flex flex-col items-center justify-center text-muted-foreground hover:bg-muted/50 transition-colors">
+                    <Input type="file" accept="image/*" className="cursor-pointer" onChange={e => setFileState(e.target.files?.[0] || null)} />
+                    <p className="text-xs mt-2">上傳後的圖片將自動儲存至圖庫</p>
+                </div>
+            </TabsContent>
+
+            <TabsContent value="url" className="mt-2">
+                <Input placeholder="https://..." value={imageUrlState} onChange={e => setImageUrlState(e.target.value)}/>
+            </TabsContent>
+        </Tabs>
+    );
+
+    // 打開批量新增 Dialog
+    const openBatchAddDialog = (faction: 'yelu' | 'association' | 'common') => {
+        setBatchAddFaction(faction);
+        setBatchMonsterData({ name: '', hp: 1000, atk: '10+1d6', imageUrl: '', quantity: 1 });
+        setBatchImageFile(null);
+        setBatchImageSource('gallery');
+        if (galleryImages.length === 0) fetchGalleryImages();
+        setIsBatchAddOpen(true);
+    };
+
+    // 確認批量新增
+    const handleConfirmBatchAdd = async () => {
+        if (!batchAddFaction || !batchMonsterData.name) {
+            toast({ variant: 'destructive', title: '錯誤', description: '請輸入災獸名稱' });
+            return;
+        }
+
+        setIsBatchProcessing(true);
+        let finalImageUrl = batchMonsterData.imageUrl || '';
+
+        // 處理圖片上傳
+        if (batchImageSource === 'upload' && batchImageFile) {
+            try {
+                // 上傳至 gallery 資料夾
+                const filePath = `monsters/gallery/${Date.now()}_${batchImageFile.name}`;
+                const fileRef = ref(storage, filePath);
+                await uploadBytes(fileRef, batchImageFile);
+                finalImageUrl = await getDownloadURL(fileRef);
+                setGalleryImages(prev => [finalImageUrl, ...prev]);
+            } catch (error: any) {
+                toast({ variant: 'destructive', title: '圖片上傳失敗', description: error.message });
+                setIsBatchProcessing(false);
+                return;
+            }
+        }
+
+        const quantity = Math.max(1, batchMonsterData.quantity);
+        const newMonsters: Partial<Monster>[] = [];
+
+        for (let i = 0; i < quantity; i++) {
+            newMonsters.push({
+                name: `${batchMonsterData.name}${quantity > 1 ? ` #${i + 1}` : ''}`,
+                factionId: batchAddFaction,
+                hp: batchMonsterData.hp,
+                atk: batchMonsterData.atk,
+                imageUrl: finalImageUrl,
+            });
+        }
+
+        if (batchAddFaction === 'yelu') setYeluMonsters(prev => [...prev, ...newMonsters]);
+        else if (batchAddFaction === 'association') setAssociationMonsters(prev => [...prev, ...newMonsters]);
+        else setCommonMonsters(prev => [...prev, ...newMonsters]);
+
+        setIsBatchAddOpen(false);
+        setIsBatchProcessing(false);
+        toast({ title: '已新增', description: `已加入 ${quantity} 隻 ${batchMonsterData.name} 到列表。` });
     };
 
     const updateMonsterList = (setter: React.Dispatch<React.SetStateAction<Partial<Monster>[]>>, index: number, field: keyof Monster, value: any) => {
@@ -427,7 +544,6 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         
         setIsActionLoading(true);
         try {
-            
             const result = await createBattle({ name: battleName, monsters: allMonsters as Omit<Monster, 'monsterId' | 'originalHp'>[], rewards });
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: `戰場「${battleName}」已開啟！準備時間 30 分鐘。` });
@@ -475,6 +591,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         }
     }
     
+    // --- 戰場中增援 (Live Add) ---
     const handleAddMonster = async () => {
         if (!currentBattle || !newMonster.name) {
              toast({ variant: 'destructive', title: '錯誤', description: '請填寫災獸名稱。' });
@@ -485,10 +602,12 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         let finalImageUrl = newMonster.imageUrl || '';
          if (newMonsterImageSource === 'upload' && newMonsterImageFile) {
             try {
-                const filePath = `monsters/${currentBattle.id}/${newMonsterImageFile.name}`;
+                // 上傳至 gallery
+                const filePath = `monsters/gallery/${Date.now()}_${newMonsterImageFile.name}`;
                 const fileRef = ref(storage, filePath);
                 await uploadBytes(fileRef, newMonsterImageFile);
                 finalImageUrl = await getDownloadURL(fileRef);
+                setGalleryImages(prev => [finalImageUrl, ...prev]);
             } catch (error: any) {
                 toast({ variant: 'destructive', title: '圖片上傳失敗', description: error.message });
                 setIsAddingMonster(false);
@@ -515,7 +634,6 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
             
             setNewMonster(prev => ({...prev, name: ''}));
             setNewMonsterImageFile(null);
-
             await fetchEncounters();
         } catch (error: any) {
              toast({ variant: 'destructive', title: '增援失敗', description: error.message });
@@ -537,40 +655,46 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         }
     };
 
-
     const renderMonsterForm = (faction: 'yelu' | 'association' | 'common', monsters: Partial<Monster>[], setter: React.Dispatch<React.SetStateAction<Partial<Monster>[]>>) => {
         const factionInfo = faction === 'common' ? { name: '通用', color: 'hsl(var(--primary))' } : FACTIONS[faction];
         return (
             <Card style={{borderColor: factionInfo.color}}>
                 <CardHeader className="flex-row items-center justify-between">
                     <CardTitle style={{color: factionInfo.color}}>{factionInfo.name} 災獸</CardTitle>
-                    <Button variant="outline" size="sm" onClick={() => addMonster(faction)}><Plus className="h-4 w-4 mr-2" />新增</Button>
+                    <Button variant="outline" size="sm" onClick={() => openBatchAddDialog(faction)}><Plus className="h-4 w-4 mr-2" />新增</Button>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    {monsters.map((monster, index) => (
-                        <div key={index} className="p-4 border rounded-md space-y-3 relative bg-card/50">
-                            <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-7 w-7 text-muted-foreground" onClick={() => removeMonsterFromList(setter, index)}><X className="h-4 w-4"/></Button>
-                            <div className="space-y-1">
-                                <Label>災獸名稱</Label>
-                                <Input value={monster.name} onChange={(e) => updateMonsterList(setter, index, 'name', e.target.value)} />
-                            </div>
-                             <div className="space-y-1">
-                                <Label>圖片網址</Label>
-                                <Input value={monster.imageUrl} onChange={(e) => updateMonsterList(setter, index, 'imageUrl', e.target.value)} />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-1">
-                                    <Label>HP</Label>
-                                    <Input type="number" value={monster.hp} onChange={(e) => updateMonsterList(setter, index, 'hp', parseInt(e.target.value))} />
+                    <ScrollArea className="h-[400px] pr-4">
+                        <div className="space-y-4">
+                            {monsters.map((monster, index) => (
+                                <div key={index} className="p-4 border rounded-md space-y-3 relative bg-card/50">
+                                    <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-7 w-7 text-muted-foreground" onClick={() => removeMonsterFromList(setter, index)}><X className="h-4 w-4"/></Button>
+                                    <div className="space-y-1">
+                                        <Label>災獸名稱</Label>
+                                        <Input value={monster.name} onChange={(e) => updateMonsterList(setter, index, 'name', e.target.value)} />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label>圖片</Label>
+                                         <div className="flex items-center gap-2">
+                                            {monster.imageUrl && <div className="relative w-10 h-10 rounded overflow-hidden shrink-0"><Image src={monster.imageUrl} alt="img" fill className="object-cover"/></div>}
+                                            <Input value={monster.imageUrl} onChange={(e) => updateMonsterList(setter, index, 'imageUrl', e.target.value)} className="text-xs" />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="space-y-1">
+                                            <Label>HP</Label>
+                                            <Input type="number" value={monster.hp} onChange={(e) => updateMonsterList(setter, index, 'hp', parseInt(e.target.value))} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <Label>ATK (格式: 20+1d10)</Label>
+                                            <Input value={monster.atk} onChange={(e) => updateMonsterList(setter, index, 'atk', e.target.value)} />
+                                        </div>
+                                    </div>
                                 </div>
-                                <div className="space-y-1">
-                                    <Label>ATK (格式: 20+1d10)</Label>
-                                    <Input value={monster.atk} onChange={(e) => updateMonsterList(setter, index, 'atk', e.target.value)} />
-                                </div>
-                            </div>
+                            ))}
+                            {monsters.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">此分類尚無災獸</p>}
                         </div>
-                    ))}
-                    {monsters.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">此分類尚無災獸</p>}
+                    </ScrollArea>
                 </CardContent>
             </Card>
         )
@@ -594,15 +718,18 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                     <div className="space-y-4">
                         <div>
                              <h4 className="font-semibold mb-2">災獸資訊</h4>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {currentBattle.monsters.map((monster, i) => (
-                                    <div key={monster.monsterId} className="flex justify-between items-center text-sm p-2 border rounded-md">
-                                        <span>{monster.name} ({monster.factionId})</span>
-                                        <span className="font-mono text-muted-foreground">HP: {monster.hp} / ATK: {monster.atk}</span>
-                                    </div>
-                                ))}
-                            </div>
+                             <ScrollArea className="h-[200px] border rounded-md p-2">
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {currentBattle.monsters.map((monster, i) => (
+                                        <div key={monster.monsterId} className="flex justify-between items-center text-sm p-2 border rounded-md">
+                                            <span>{monster.name} ({monster.factionId})</span>
+                                            <span className="font-mono text-muted-foreground">HP: {monster.hp} / ATK: {monster.atk}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                             </ScrollArea>
                         </div>
+                         {/* Live Add Dialog */}
                          <Dialog>
                             <DialogTrigger asChild>
                                 <Button variant="outline"><Plus className="h-4 w-4 mr-2"/>增援災獸</Button>
@@ -612,21 +739,18 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 <div className="space-y-4 py-4">
                                     <div className="space-y-2"><Label>災獸名稱</Label><Input value={newMonster.name} onChange={e => setNewMonster({...newMonster, name: e.target.value})}/></div>
                                     <div className="space-y-2"><Label>數量</Label><Input type="number" value={newMonster.quantity} onChange={e => setNewMonster({...newMonster, quantity: parseInt(e.target.value) || 1})}/></div>
+                                    
                                     <div className="space-y-2">
                                         <Label>圖片</Label>
-                                        <Tabs value={newMonsterImageSource} onValueChange={v => setNewMonsterImageSource(v as any)} className="w-full">
-                                          <TabsList className="grid w-full grid-cols-2">
-                                            <TabsTrigger value="url">網址</TabsTrigger>
-                                            <TabsTrigger value="upload">上傳</TabsTrigger>
-                                          </TabsList>
-                                          <TabsContent value="url" className="mt-2">
-                                            <Input value={newMonster.imageUrl} onChange={e => setNewMonster({...newMonster, imageUrl: e.target.value})}/>
-                                          </TabsContent>
-                                          <TabsContent value="upload" className="mt-2">
-                                            <Input type="file" accept="image/*" onChange={e => setNewMonsterImageFile(e.target.files?.[0] || null)} />
-                                          </TabsContent>
-                                        </Tabs>
+                                        {/* 重用圖片選擇器 */}
+                                        {renderImageSelector(
+                                            newMonsterImageSource, setNewMonsterImageSource,
+                                            newMonster.imageUrl || '', 
+                                            (url) => setNewMonster(prev => ({...prev, imageUrl: url})),
+                                            setNewMonsterImageFile
+                                        )}
                                     </div>
+
                                     <div className="space-y-2"><Label>HP</Label><Input type="number" value={newMonster.hp} onChange={e => setNewMonster({...newMonster, hp: parseInt(e.target.value)})}/></div>
                                     <div className="space-y-2"><Label>ATK (格式: 20+1d10)</Label><Input value={newMonster.atk} onChange={e => setNewMonster({...newMonster, atk: e.target.value})}/></div>
                                     <div className="space-y-2"><Label>所屬陣營</Label>
@@ -637,8 +761,8 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                             <SelectItem value="association">協會</SelectItem>
                                             <SelectItem value="common">通用</SelectItem>
                                         </SelectContent>
-                                    </Select>
-                                    </div>
+                                     </Select>
+                                     </div>
                                 </div>
                                 <DialogFooter>
                                     <DialogClose asChild><Button variant="ghost">取消</Button></DialogClose>
@@ -670,6 +794,8 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                   </CardFooter>
               </Card>
             )}
+
+            {/* 開啟新戰場區塊 */}
             <Card className="mt-4">
                 <CardHeader>
                     <CardTitle>開啟新戰場</CardTitle>
@@ -692,16 +818,10 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                              <Input placeholder="例如：成功討伐ＯＯＯ獎勵" value={rewards.logMessage} onChange={e => setRewards(r => ({ ...r, logMessage: e.target.value }))} />
                            </div>
                            <div className="grid grid-cols-2 gap-4">
-                               <div className="space-y-2">
-                                <Label>榮譽點</Label>
-                                <Input type="number" value={rewards.honorPoints} onChange={e => setRewards(r => ({ ...r, honorPoints: parseInt(e.target.value) || 0}))} />
-                               </div>
-                               <div className="space-y-2">
-                                <Label>貨幣</Label>
-                                <Input type="number" value={rewards.currency} onChange={e => setRewards(r => ({ ...r, currency: parseInt(e.target.value) || 0}))} />
-                               </div>
+                               <div className="space-y-2"><Label>榮譽點</Label><Input type="number" value={rewards.honorPoints} onChange={e => setRewards(r => ({ ...r, honorPoints: parseInt(e.target.value) || 0}))} /></div>
+                               <div className="space-y-2"><Label>貨幣</Label><Input type="number" value={rewards.currency} onChange={e => setRewards(r => ({ ...r, currency: parseInt(e.target.value) || 0}))} /></div>
                            </div>
-                             <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
                                     <Label>獎勵道具 (選填)</Label>
                                     <Select onValueChange={v => setRewards(r => ({...r, itemId: v === 'none' ? undefined : v}))}>
@@ -726,6 +846,40 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                     </Button>
                 </CardFooter>
             </Card>
+
+            {/* ✨ 批量新增 Dialog (整合版) */}
+            <Dialog open={isBatchAddOpen} onOpenChange={setIsBatchAddOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>批量新增: {batchAddFaction && FACTIONS[batchAddFaction]?.name}</DialogTitle>
+                        <DialogDescription>設定一組災獸並加入列表。上傳的圖片會自動儲存至圖庫。</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div className="space-y-2"><Label>災獸名稱</Label><Input value={batchMonsterData.name} onChange={e => setBatchMonsterData({...batchMonsterData, name: e.target.value})} placeholder="例如：小型災獸"/></div>
+                        <div className="space-y-2"><Label>生成數量</Label><Input type="number" min={1} value={batchMonsterData.quantity} onChange={e => setBatchMonsterData({...batchMonsterData, quantity: parseInt(e.target.value) || 1})}/></div>
+                        
+                        {/* 重用圖片選擇器 */}
+                        <div className="space-y-2">
+                            <Label>圖片來源</Label>
+                            {renderImageSelector(
+                                batchImageSource, setBatchImageSource,
+                                batchMonsterData.imageUrl, 
+                                (url) => setBatchMonsterData(prev => ({...prev, imageUrl: url})),
+                                setBatchImageFile
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2"><Label>HP</Label><Input type="number" value={batchMonsterData.hp} onChange={e => setBatchMonsterData({...batchMonsterData, hp: parseInt(e.target.value)})}/></div>
+                            <div className="space-y-2"><Label>ATK</Label><Input value={batchMonsterData.atk} onChange={e => setBatchMonsterData({...batchMonsterData, atk: e.target.value})}/></div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="ghost" onClick={() => setIsBatchAddOpen(false)}>取消</Button>
+                        <Button onClick={handleConfirmBatchAdd} disabled={isBatchProcessing}>{isBatchProcessing ? '處理中...' : '確認新增'}</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <div className="mt-8">
                  <h3 className="text-lg font-semibold flex items-center gap-2 mb-4"><History /> 歷史戰場紀錄</h3>
