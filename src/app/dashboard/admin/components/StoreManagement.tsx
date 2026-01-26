@@ -1,3 +1,4 @@
+
 'use client';
 import { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
@@ -6,14 +7,13 @@ import { updateItem } from '@/app/actions/update-item';
 import { useStorage } from '@/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
-import type { Item, Title, AttributeEffect, TriggeredEffect, SecretTrigger, SecretTriggerType, TriggeredEffectType } from '@/lib/types';
+import type { Item, CombatEffect, CombatEffectType } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
@@ -45,6 +45,17 @@ import {
 import { Plus, X, Edit, Trash2 } from 'lucide-react';
 
 
+const combatEffectOptions: { value: CombatEffectType; label: string }[] = [
+    { value: 'HEAL', label: '恢復HP' },
+    { value: 'COST', label: '消耗HP' },
+    { value: 'ATK_BUFF', label: '攻擊力增加 (倍率)' },
+    { value: 'ATK_DEBUFF', label: '攻擊力減少 (倍率)' },
+    { value: 'DEF_BUFF', label: '防禦力增加 (倍率)' },
+    { value: 'DEF_DEBUFF', label: '防禦力減少 (倍率)' },
+    { value: 'DIRECT_DMG', label: '直接傷害' },
+    { value: 'CHANCE_DMG', label: '機率傷害' },
+];
+
 const itemTypeTranslations: { [key: string]: string } = {
   equipment: '裝備',
   consumable: '戰鬥道具',
@@ -52,33 +63,15 @@ const itemTypeTranslations: { [key: string]: string } = {
   stat_boost: '能力提升'
 };
 
-const triggeredEffectTypes: { value: TriggeredEffectType; label: string }[] = [
-    { value: 'hp_recovery', label: '恢復HP (HEAL)' },
-    { value: 'hp_cost', label: '扣除HP (COST)' },
-    { value: 'damage_enemy', label: '造成傷害 (DMG)' },
-    { value: 'atk_buff', label: '攻擊力提升 (ATK_UP)' },
-    { value: 'def_buff', label: '防禦力提升 (DEF_UP)' },
-    { value: 'def_break', label: '破防 (DEF_BREAK)' },
-    { value: 'weaken', label: '虛弱 (WEAKEN)' },
-];
-
-function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
-    if ('attribute' in effect) { // AttributeEffect
-        const op = effect.operator === 'd' ? `${effect.value}` : `${effect.operator} ${effect.value}`;
-        return `${effect.attribute.toUpperCase()} ${op}`;
+function formatCombatEffect(effect: CombatEffect): string {
+    const typeLabel = combatEffectOptions.find(t => t.value === effect.effectType)?.label || effect.effectType;
+    if (effect.effectType === 'CHANCE_DMG') {
+        return `${effect.probability}%機率造成 ${effect.value} 傷害`;
     }
-    // TriggeredEffect
-    let desc = '';
-    if (effect.probability < 100) {
-        desc = `${effect.probability}%機率 `;
-    }
-    const typeLabel = triggeredEffectTypes.find(t => t.value === effect.effectType)?.label || effect.effectType;
-    desc += `${typeLabel}: ${effect.value}`;
-    
     if (effect.duration) {
-        desc += `，持續 ${effect.duration} 回合`;
+        return `${typeLabel}: ${effect.value}, 持續 ${effect.duration} 回合`;
     }
-    return desc;
+    return `${typeLabel}: ${effect.value}`;
 }
 
 function ItemEditor({
@@ -86,13 +79,11 @@ function ItemEditor({
   onSave,
   onCancel,
   isSaving,
-  titles,
 }: {
   item: Partial<Item>;
   onSave: (item: Partial<Item>) => void;
   onCancel: () => void;
   isSaving: boolean;
-  titles: Title[];
 }) {
   const { toast } = useToast();
   const storage = useStorage();
@@ -132,32 +123,26 @@ function ItemEditor({
     
     onSave(finalItemData);
   };
-  
-  const isEquipment = editedItem.itemTypeId === 'equipment';
-  const isConsumable = editedItem.itemTypeId === 'consumable';
-  const isStatBoost = editedItem.itemTypeId === 'stat_boost';
-  const isSpecial = editedItem.itemTypeId === 'special';
 
-
-  const handleEffectChange = (index: number, field: keyof (AttributeEffect | TriggeredEffect), value: any) => {
+  const handleEffectChange = (index: number, field: keyof CombatEffect, value: any) => {
     setEditedItem(prev => {
         const newEffects = [...(prev.effects || [])];
         const effect = { ...newEffects[index] };
         (effect as any)[field] = value;
+        
+        if (field === 'effectType') {
+            delete effect.probability;
+            delete effect.duration;
+            if (value === 'CHANCE_DMG') effect.probability = 100;
+        }
+
         newEffects[index] = effect;
         return { ...prev, effects: newEffects };
     });
   };
 
   const addEffect = () => {
-    let newEffect: AttributeEffect | TriggeredEffect;
-    if (isEquipment || isStatBoost) {
-        newEffect = { attribute: 'atk', operator: '+', value: 0 };
-    } else if (isConsumable) {
-        newEffect = { trigger: 'on_use', probability: 100, effectType: 'hp_recovery', value: 0 };
-    } else {
-        return;
-    }
+    const newEffect: CombatEffect = { effectType: 'HEAL', value: 0 };
     setEditedItem(prev => ({ ...prev, effects: [...(prev.effects || []), newEffect] }));
   };
 
@@ -165,17 +150,18 @@ function ItemEditor({
     setEditedItem(prev => ({...prev, effects: prev.effects?.filter((_, i) => i !== index)}));
   };
   
-  const getValueHelperText = (type?: TriggeredEffectType) => {
+  const getValueHelperText = (type?: CombatEffectType) => {
     switch(type) {
-        case 'atk_buff':
-        case 'def_buff':
-        case 'def_break':
-        case 'weaken':
-            return "請輸入乘率，例如 0.5 代表 50%";
-        case 'damage_enemy':
-        case 'hp_cost':
-        case 'hp_recovery':
-            return "請輸入固定數值或骰子表達式 (e.g., 2d6)";
+        case 'ATK_BUFF':
+        case 'ATK_DEBUFF':
+        case 'DEF_BUFF':
+        case 'DEF_DEBUFF':
+            return "請輸入小數，例如 0.5 代表 50%";
+        case 'HEAL':
+        case 'COST':
+        case 'DIRECT_DMG':
+        case 'CHANCE_DMG':
+            return "請輸入整數數值";
         default:
             return "請輸入數值";
     }
@@ -188,7 +174,6 @@ function ItemEditor({
         <CardTitle>{item.id ? '編輯道具' : '新增道具'}</CardTitle>
       </CardHeader>
       <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Basic Info */}
         <div className="space-y-2">
           <Label htmlFor="item-id">ID (英文，不可重複)</Label>
           <Input id="item-id" value={editedItem.id || ''} onChange={e => setEditedItem({ ...editedItem, id: e.target.value })} disabled={!!item.id} placeholder="例如：potion-1" />
@@ -227,7 +212,6 @@ function ItemEditor({
             <Input id="item-desc" value={editedItem.description || ''} onChange={e => setEditedItem({...editedItem, description: e.target.value })} placeholder="道具的說明文字"/>
         </div>
         
-        {/* Categorization and Price */}
         <div className="space-y-2">
           <Label htmlFor="item-type">類型</Label>
           <Select value={editedItem.itemTypeId} onValueChange={(value) => setEditedItem({ ...editedItem, itemTypeId: value as Item['itemTypeId'], effects: [] })}>
@@ -248,7 +232,7 @@ function ItemEditor({
           <Select value={editedItem.factionId} onValueChange={(value) => setEditedItem({ ...editedItem, factionId: value })}>
             <SelectTrigger id="item-faction"><SelectValue placeholder="選擇陣營" /></SelectTrigger>
             <SelectContent>
-              {[...Object.values(FACTIONS), {id: 'common', name: '通用'}].map((faction) => (
+              {[...Object.values(FACTIONS), {id: 'common', name: '通用', color: ''}].map((faction) => (
                  <SelectItem key={faction.id} value={faction.id}>{faction.name}</SelectItem>
               ))}
             </SelectContent>
@@ -267,173 +251,41 @@ function ItemEditor({
           </Select>
         </div>
 
-        {/* Effects Editor */}
         <div className="md:col-span-2 space-y-4">
-            {!isSpecial && (
-                 <div className="flex justify-between items-center">
-                    <Label>效果</Label>
-                    <Button size="sm" variant="outline" onClick={addEffect}><Plus className="mr-2 h-4 w-4"/>新增效果</Button>
-                </div>
-            )}
+            <div className="flex justify-between items-center">
+                <Label>效果</Label>
+                <Button size="sm" variant="outline" onClick={addEffect}><Plus className="mr-2 h-4 w-4"/>新增效果</Button>
+            </div>
 
             {(editedItem.effects || []).map((effect, index) => (
                 <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
                     <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
-                   
-                    {(isEquipment || isStatBoost) && 'attribute' in effect && (
-                        <div className="grid grid-cols-3 gap-2">
-                            <Select value={effect.attribute} onValueChange={v => handleEffectChange(index, 'attribute', v)}>
-                                <SelectTrigger><SelectValue/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="atk">ATK</SelectItem>
-                                    <SelectItem value="def">DEF</SelectItem>
-                                    <SelectItem value="hp">HP</SelectItem>
-                                </SelectContent>
-                            </Select>
-                             <Select value={effect.operator} onValueChange={v => handleEffectChange(index, 'operator', v)}>
-                                <SelectTrigger><SelectValue/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="+">加值</SelectItem>
-                                    <SelectItem value="*">乘算</SelectItem>
-                                    <SelectItem value="d">骰子</SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Input
-                                placeholder="數值或 1d6"
-                                value={effect.value}
-                                onChange={e => handleEffectChange(index, 'value', e.target.value)}
-                            />
-                        </div>
-                    )}
-
-                    {isConsumable && 'trigger' in effect && (
-                         <div className="space-y-3">
-                           <div className="grid grid-cols-3 gap-2">
-                             <Select value={effect.effectType} onValueChange={v => handleEffectChange(index, 'effectType', v)}>
-                                <SelectTrigger><SelectValue placeholder="效果類型"/></SelectTrigger>
-                                <SelectContent>
-                                    {triggeredEffectTypes.map(t => (
-                                        <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Input
-                                placeholder="數值"
-                                value={effect.value}
-                                onChange={e => handleEffectChange(index, 'value', e.target.value)}
-                             />
-                             <Input
-                                type="number"
-                                placeholder="機率 (0-100)%"
-                                value={effect.probability}
-                                onChange={e => handleEffectChange(index, 'probability', e.target.value)}
-                             />
-                           </div>
-                           <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
-                           <Input
-                                type="number"
-                                placeholder="持續回合數 (選填)"
-                                value={effect.duration || ''}
-                                onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)}
-                            />
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Select value={effect.effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
+                            <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
+                            <SelectContent>
+                                {combatEffectOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        {effect.effectType === 'CHANCE_DMG' && (
+                            <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                        )}
+                    </div>
+                     <div className="space-y-1">
+                        <Input placeholder="數值" value={effect.value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
+                        <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
+                    </div>
+                    {['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes(effect.effectType) && (
+                        <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)} />
                     )}
                 </div>
             ))}
-            { isSpecial && 
-                <div className="flex items-center space-x-2">
-                    <Checkbox id="item-usable" checked={editedItem.isUsable} onCheckedChange={checked => setEditedItem({...editedItem, isUsable: !!checked})}/>
-                    <Label htmlFor="item-usable" className="text-sm font-medium">可於背包中使用 (消耗性)</Label>
-                </div>
-            }
         </div>
         
-        {/* Secret Trigger Section */}
-        <div className="md:col-span-2 space-y-4 p-4 border rounded-lg bg-background/50">
-            <div className="flex items-center justify-between">
-                <Label htmlFor="secret-trigger-enabled" className="text-base font-semibold">
-                    隱藏觸發條件
-                </Label>
-                <Checkbox
-                    id="secret-trigger-enabled"
-                    checked={!!editedItem.secretTrigger}
-                    onCheckedChange={checked => setEditedItem({ ...editedItem, secretTrigger: checked ? { type: 'reveal_message', consumeOnTrigger: false } : undefined })}
-                />
-            </div>
-
-            {editedItem.secretTrigger && (
-                <div className="space-y-4 pt-4 border-t">
-                    <div className="space-y-2">
-                        <Label>觸發類型</Label>
-                        <Select
-                            value={editedItem.secretTrigger.type}
-                            onValueChange={v => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger, type: v as SecretTriggerType } }))}
-                        >
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="reveal_message">顯示密文</SelectItem>
-                                <SelectItem value="usage_count">累積使用次數</SelectItem>
-                                <SelectItem value="zero_damage">戰鬥無傷觸發</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    {editedItem.secretTrigger.type === 'reveal_message' && (
-                         <div className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>密文內容</Label>
-                                <Textarea 
-                                     value={editedItem.secretTrigger.successMessage || ''}
-                                     onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, successMessage: e.target.value } }))}
-                                     placeholder="使用後對玩家顯示的文字內容..."
-                                />
-                            </div>
-                             <div className="flex items-center space-x-2">
-                                 <Checkbox
-                                    id="consume-on-trigger"
-                                    checked={editedItem.secretTrigger.consumeOnTrigger === true}
-                                    onCheckedChange={checked => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, consumeOnTrigger: !!checked } }))}
-                                 />
-                                 <Label htmlFor="consume-on-trigger">觸發後消耗道具 (預設不消耗)</Label>
-                             </div>
-                         </div>
-                    )}
-                    {(editedItem.secretTrigger.type === 'usage_count' || editedItem.secretTrigger.type === 'zero_damage') && (
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                 <Label>計數器鍵值 (可選，預設為道具ID)</Label>
-                                 <Input
-                                    value={editedItem.secretTrigger.counterKey || ''}
-                                    onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, counterKey: e.target.value } }))}
-                                    placeholder="例如: special_item_use_1"
-                                 />
-                            </div>
-                            <div className="space-y-2">
-                                 <Label>觸發門檻 (次數)</Label>
-                                 <Input
-                                    type="number"
-                                    value={editedItem.secretTrigger.threshold || 1}
-                                    onChange={e => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, threshold: parseInt(e.target.value) || 1 } }))}
-                                 />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>獎勵稱號</Label>
-                                <Select
-                                    value={editedItem.secretTrigger.awardTitleId || ''}
-                                     onValueChange={v => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger!, awardTitleId: v === 'none' ? undefined : v } }))}
-                                >
-                                    <SelectTrigger><SelectValue placeholder="選擇稱號"/></SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">無</SelectItem>
-                                        {titles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
+        <div className="md:col-span-2 flex items-center space-x-2">
+            <Checkbox id="item-usable" checked={editedItem.isUsable} onCheckedChange={checked => setEditedItem({...editedItem, isUsable: !!checked})}/>
+            <Label htmlFor="item-usable" className="text-sm font-medium">可於背包中使用 (特殊道具專用)</Label>
         </div>
-
 
         <div className="md:col-span-2 flex items-center space-x-2">
             <Checkbox id="item-published" checked={editedItem.isPublished} onCheckedChange={checked => setEditedItem({...editedItem, isPublished: !!checked})}/>
@@ -453,12 +305,10 @@ function ItemEditor({
 
 export default function StoreManagement({
   items,
-  titles,
   onItemUpdated,
   isLoading,
 }: {
   items: Item[];
-  titles: Title[];
   onItemUpdated: (item: Partial<Item> & { _delete?: boolean }) => void;
   isLoading: boolean;
 }) {
@@ -530,7 +380,6 @@ export default function StoreManagement({
                     onSave={handleSave}
                     onCancel={() => setEditingItem(null)}
                     isSaving={isSaving}
-                    titles={titles}
                 />
             )}
 
@@ -563,7 +412,7 @@ export default function StoreManagement({
                                         {group.items.map(item => (
                                              <TableRow key={item.id}>
                                                 <TableCell className="font-medium">{item.name}</TableCell>
-                                                <TableCell className="text-xs max-w-[200px] truncate">{item.effects?.map(formatEffect).join(', ') || '無'}</TableCell>
+                                                <TableCell className="text-xs max-w-[200px] truncate">{item.effects?.map(formatCombatEffect).join(', ') || '無'}</TableCell>
                                                 <TableCell>{item.price}</TableCell>
                                                 <TableCell>
                                                     <span className={item.isPublished ? 'text-green-500' : 'text-red-500'}>

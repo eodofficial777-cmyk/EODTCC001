@@ -7,37 +7,6 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
-// Helper function to roll dice, needed for probabilistic damage
-function rollDice(diceNotation: string): number {
-  if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
-  
-  const [numDiceStr, numSidesStr] = diceNotation.toLowerCase().split('d');
-  const numDice = parseInt(numDiceStr, 10) || 1;
-  const numSides = parseInt(numSidesStr, 10);
-  
-  if (isNaN(numDice) || isNaN(numSides) || numDice <= 0 || numSides <= 0) return 0;
-  
-  let total = 0;
-  for (let i = 0; i < numDice; i++) {
-    total += Math.floor(Math.random() * numSides) + 1;
-  }
-  return total;
-}
-
-// Helper function to parse a value that could be a number or a dice string
-function parseSkillValue(value: string | number | undefined): number {
-  if (value === undefined) return 0;
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    if (value.toLowerCase().includes('d')) {
-      return rollDice(value);
-    }
-    return Number(value) || 0;
-  }
-  return 0;
-}
-
-
 interface UseSkillPayload {
   userId: string;
   battleId: string;
@@ -91,7 +60,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       
       let participantData = battle.participants?.[userId];
       if (!participantData) {
-        // Initialize participant if they aren't in the battle yet
         participantData = {
           hp: user.attributes.hp,
           roleName: user.roleName,
@@ -105,75 +73,73 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       if (participantData.hp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
       if (participantData.skillCooldowns?.[skillId] > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
 
-      // Initialize fields if they don't exist
       const activeBuffs = participantData.activeBuffs || [];
       const skillCooldowns = participantData.skillCooldowns || {};
       const monsters = [...battle.monsters];
-      let logMessages: string[] = [];
+      let logMessages: string[] = [`${user.roleName} 使用了「${skill.name}」。`];
       let totalDamageDealtThisAction = 0;
       const rtdbHpUpdates: { [monsterId: string]: number } = {};
 
 
-      // Apply skill effects
       for (const effect of skill.effects) {
-          // --- Effects that apply buffs/debuffs or self-damage ---
-          if (effect.duration || effect.effectType === 'hp_cost' || effect.effectType === 'hp_recovery') {
-              if (effect.duration) {
-                  const newBuff: ActiveBuff = { ...effect, turnsLeft: effect.duration };
-                  activeBuffs.push(newBuff);
-                  logMessages.push(`${user.roleName} 獲得了「${skill.name}」的增益效果。`);
-              }
-              if (effect.effectType === 'hp_cost') {
-                  const cost = parseSkillValue(effect.value);
-                  participantData.hp = Math.max(0, participantData.hp - cost);
-                   logMessages.push(`${user.roleName} 消耗了 ${cost} HP 來發動「${skill.name}」。`);
-              }
-              if (effect.effectType === 'hp_recovery') {
-                  const recovery = parseSkillValue(effect.value);
-                  const maxHP = user.attributes.hp;
-                  participantData.hp = Math.min(maxHP, participantData.hp + recovery);
-                  logMessages.push(`${user.roleName} 恢復了 ${recovery} HP。`);
-              }
-          }
-          // --- Effects that target a monster ---
-          else if (effect.effectType === 'direct_damage' || effect.effectType === 'probabilistic_damage') {
-              if (!targetMonsterId) throw new Error('此技能需要指定一個目標。');
-              const targetIndex = monsters.findIndex(m => m.monsterId === targetMonsterId);
-              if (targetIndex === -1) throw new Error('找不到指定的目標。');
-              
-              let targetMonster = monsters[targetIndex];
-              if (targetMonster.hp <= 0) throw new Error('目標已經被擊敗了。');
+        const { effectType, value, probability, duration } = effect;
 
-              let damageDealt = 0;
-              if (effect.effectType === 'direct_damage') {
-                   damageDealt = parseSkillValue(effect.value);
-              } 
-              else if (effect.effectType === 'probabilistic_damage') {
-                  const roll = Math.random() * 100;
-                  if (roll <= (parseSkillValue(effect.probability))) {
-                      damageDealt = parseSkillValue(effect.value);
-                  }
-              }
+        switch (effectType) {
+          case 'HEAL':
+            participantData.hp = Math.min(user.attributes.hp, participantData.hp + value);
+            logMessages.push(`恢復了 ${value} 點 HP。`);
+            break;
+          case 'COST':
+            participantData.hp = Math.max(0, participantData.hp - value);
+            logMessages.push(`消耗了 ${value} 點 HP。`);
+            break;
+          case 'ATK_BUFF':
+          case 'DEF_BUFF':
+          case 'ATK_DEBUFF':
+          case 'DEF_DEBUFF':
+            if (duration && duration > 0) {
+              const newBuff: ActiveBuff = { ...effect, turnsLeft: duration };
+              activeBuffs.push(newBuff);
+              logMessages.push(`獲得了增益效果，持續 ${duration} 回合。`);
+            }
+            break;
+          case 'DIRECT_DMG':
+          case 'CHANCE_DMG':
+            if (!targetMonsterId) throw new Error('此技能需要指定一個目標。');
+            const targetIndex = monsters.findIndex(m => m.monsterId === targetMonsterId);
+            if (targetIndex === -1) throw new Error('找不到指定的目標。');
+            
+            let targetMonster = monsters[targetIndex];
+            if (targetMonster.hp <= 0) throw new Error('目標已經被擊敗了。');
 
-              if (damageDealt > 0) {
-                 totalDamageDealtThisAction += damageDealt;
-                 const newHp = Math.max(0, targetMonster.hp - damageDealt);
-                 targetMonster.hp = newHp;
-                 monsters[targetIndex] = targetMonster;
-                 rtdbHpUpdates[targetMonsterId] = newHp;
-                 logMessages.push(`${user.roleName} 使用「${skill.name}」對 ${targetMonster.name} 造成了 ${damageDealt} 點直接傷害。`);
-              } else {
-                 logMessages.push(`${user.roleName} 的「${skill.name}」未對 ${targetMonster.name} 造成傷害。`);
+            let damageDealt = 0;
+            if (effectType === 'DIRECT_DMG') {
+              damageDealt = value;
+            } else if (effectType === 'CHANCE_DMG') {
+              const roll = Math.random() * 100;
+              if (roll <= (probability || 100)) {
+                damageDealt = value;
               }
-          }
+            }
+
+            if (damageDealt > 0) {
+              totalDamageDealtThisAction += damageDealt;
+              const newHp = Math.max(0, targetMonster.hp - damageDealt);
+              targetMonster.hp = newHp;
+              monsters[targetIndex] = targetMonster;
+              rtdbHpUpdates[targetMonsterId] = newHp;
+              logMessages.push(`對 ${targetMonster.name} 造成了 ${damageDealt} 點傷害。`);
+            } else {
+              logMessages.push(`的「${skill.name}」未對 ${targetMonster.name} 造成傷害。`);
+            }
+            break;
+        }
       }
       
-      // Set skill cooldown
       if (skill.cooldown > 0) {
           skillCooldowns[skillId] = skill.cooldown;
       }
 
-      // Update participant and battle data
       transaction.update(battleRef, {
         monsters,
         [`participants.${userId}`]: {
@@ -183,11 +149,9 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         },
       });
 
-      // Update user's last action timestamp
       transaction.update(userRef, { lastBattleActionTime: FieldValue.serverTimestamp() });
 
-      // Log the action
-      const finalLogMessage = logMessages.length > 0 ? logMessages.join(' ') : `${user.roleName} 使用了「${skill.name}」。`;
+      const finalLogMessage = logMessages.join(' ');
       
       const logEntry: any = {
         encounterId: battleId,
@@ -206,14 +170,12 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       return { logMessage: finalLogMessage, logEntry, rtdbHpUpdates };
     });
 
-    // --- Update RTDB HP (outside transaction) ---
     if (Object.keys(rtdbHpUpdates).length > 0) {
         for (const monsterId in rtdbHpUpdates) {
             await rtdbAdmin.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbHpUpdates[monsterId]);
         }
     }
 
-    // --- Write to Realtime Database Log Buffer (outside transaction) ---
     if (logEntry) {
         const battleLogRtdbRef = rtdbAdmin.ref(`battle_buffer/${battleId}`);
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };

@@ -1,9 +1,10 @@
+
 'use client';
 
 import { useState, useMemo } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { updateSkill } from '@/app/actions/update-skill';
-import type { Skill, SkillEffect, SkillEffectType } from '@/lib/types';
+import type { Skill, CombatEffect, CombatEffectType } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
@@ -41,22 +42,22 @@ import {
 import { Edit, Plus, X, Trash2 } from 'lucide-react';
 
 
-const skillEffectTypes: { value: SkillEffectType; label: string }[] = [
-    { value: 'hp_recovery', label: '恢復HP (HEAL)' },
-    { value: 'hp_cost', label: '扣除HP (COST)' },
-    { value: 'direct_damage', label: '直接傷害 (DIRECT_DMG)' },
-    { value: 'probabilistic_damage', label: '機率傷害 (CHANCE_DMG)' },
-    { value: 'atk_buff', label: '攻擊力提升 (ATK_UP)' },
-    { value: 'def_buff', label: '防禦力提升 (DEF_UP)' },
-    { value: 'def_break', label: '破防 (DEF_BREAK)' },
-    { value: 'weaken', label: '虛弱 (WEAKEN)' },
+const combatEffectOptions: { value: CombatEffectType; label: string }[] = [
+    { value: 'HEAL', label: '恢復HP' },
+    { value: 'COST', label: '消耗HP' },
+    { value: 'ATK_BUFF', label: '攻擊力增加 (倍率)' },
+    { value: 'ATK_DEBUFF', label: '攻擊力減少 (倍率)' },
+    { value: 'DEF_BUFF', label: '防禦力增加 (倍率)' },
+    { value: 'DEF_DEBUFF', label: '防禦力減少 (倍率)' },
+    { value: 'DIRECT_DMG', label: '直接傷害' },
+    { value: 'CHANCE_DMG', label: '機率傷害' },
 ];
 
-function formatSkillEffects(effects: SkillEffect[]): string {
+function formatSkillEffects(effects: CombatEffect[]): string {
     if (!effects || effects.length === 0) return '無';
     return effects.map(e => {
-        const typeLabel = skillEffectTypes.find(t => t.value === e.effectType)?.label || e.effectType;
-        if (e.effectType === 'probabilistic_damage') {
+        const typeLabel = combatEffectOptions.find(t => t.value === e.effectType)?.label || e.effectType;
+        if (e.effectType === 'CHANCE_DMG') {
             return `${e.probability}%機率造成 ${e.value} 傷害`;
         }
         if (e.duration) {
@@ -87,24 +88,16 @@ function SkillEditor({
         effects: skill.effects || [],
     });
 
-    const handleEffectChange = (index: number, field: keyof SkillEffect, value: any) => {
+    const handleEffectChange = (index: number, field: keyof CombatEffect, value: any) => {
         const newEffects = [...(editedSkill.effects || [])];
         const effect = { ...newEffects[index] };
         
         (effect as any)[field] = value;
 
-        // Reset irrelevant fields when effectType changes
         if (field === 'effectType') {
-            if (value !== 'probabilistic_damage') {
-                delete effect.probability;
-            }
-            const buffTypes: SkillEffectType[] = ['atk_buff', 'def_buff', 'def_break', 'weaken'];
-            if (!buffTypes.includes(value as SkillEffectType)) {
-                delete effect.duration;
-            }
-            if (value === 'probabilistic_damage' && !effect.probability) {
-                effect.probability = 100;
-            }
+            delete effect.probability;
+            delete effect.duration;
+            if (value === 'CHANCE_DMG') effect.probability = 100;
         }
 
         newEffects[index] = effect;
@@ -112,7 +105,7 @@ function SkillEditor({
     };
 
     const addEffect = () => {
-        const newEffect: SkillEffect = { effectType: 'hp_recovery', value: '0' };
+        const newEffect: CombatEffect = { effectType: 'HEAL', value: 0 };
         setEditedSkill({ ...editedSkill, effects: [...(editedSkill.effects || []), newEffect] });
     };
 
@@ -128,21 +121,20 @@ function SkillEditor({
         onSave(editedSkill);
     };
 
-    const getValueHelperText = (type?: SkillEffectType) => {
+    const getValueHelperText = (type?: CombatEffectType) => {
         switch(type) {
-            case 'atk_buff':
-            case 'def_buff':
-            case 'def_break':
-            case 'weaken':
-                return "請輸入乘率，例如 0.5 代表 50%";
-            case 'direct_damage':
-            case 'hp_cost':
-            case 'hp_recovery':
-                return "請輸入固定數值";
-             case 'probabilistic_damage':
-                return "請輸入傷害值或骰子表達式 (e.g. 2d6)";
+            case 'ATK_BUFF':
+            case 'ATK_DEBUFF':
+            case 'DEF_BUFF':
+            case 'DEF_DEBUFF':
+                return "請輸入小數，例如 0.5 代表 50%";
+            case 'HEAL':
+            case 'COST':
+            case 'DIRECT_DMG':
+            case 'CHANCE_DMG':
+                return "請輸入整數數值";
             default:
-                return "請輸入數值或骰子表達式";
+                return "請輸入數值";
         }
     }
 
@@ -183,18 +175,18 @@ function SkillEditor({
                                 <Select value={effect.effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
                                     <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
                                     <SelectContent>
-                                        {skillEffectTypes.map(type => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+                                        {combatEffectOptions.map(type => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
-                                {effect.effectType === 'probabilistic_damage' && (
+                                {effect.effectType === 'CHANCE_DMG' && (
                                     <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
                                 )}
                             </div>
                             <div className="space-y-1">
-                                <Input placeholder="數值" value={effect.value || ''} onChange={e => handleEffectChange(index, 'value', e.target.value)} />
+                                <Input placeholder="數值" value={effect.value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
                                 <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
                             </div>
-                            {['atk_buff', 'def_buff', 'def_break', 'weaken'].includes(effect.effectType) && (
+                            {['ATK_BUFF', 'ATK_DEBUFF', 'DEF_BUFF', 'DEF_DEBUFF'].includes(effect.effectType) && (
                                 <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value))} />
                             )}
                         </div>

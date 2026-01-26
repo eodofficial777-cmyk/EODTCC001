@@ -1,16 +1,11 @@
+// New Unified Combat Effect System
+export type CombatEffectType = 'HEAL' | 'COST' | 'ATK_BUFF' | 'ATK_DEBUFF' | 'DEF_BUFF' | 'DEF_DEBUFF' | 'DIRECT_DMG' | 'CHANCE_DMG';
 
-
-// New Type for Item Secret Triggers
-export type SecretTriggerType = 'usage_count' | 'zero_damage' | 'reveal_message';
-
-// New Interface for Item Secret Triggers
-export interface SecretTrigger {
-  type: SecretTriggerType;
-  threshold?: number;
-  counterKey?: string;
-  awardTitleId?: string;
-  successMessage?: string;
-  consumeOnTrigger?: boolean;
+export interface CombatEffect {
+  effectType: CombatEffectType;
+  value: number; // For multipliers, 0.5 means 50%. For flat values, it's the amount.
+  probability?: number; // For CHANCE_DMG
+  duration?: number; // For buffs/debuffs
 }
 
 // New Type for Global Achievement Stats
@@ -44,7 +39,6 @@ export interface User {
   hpZeroCount?: number;
   itemUseCount?: { [itemId: string]: number };
   isAdmin?: boolean;
-  // New properties for achievement system
   statistics?: Record<string, number>;
   hiddenCounters?: Record<string, number>;
   lastParticipatedBattleId?: string;
@@ -79,36 +73,18 @@ export interface TaskType {
   singleSubmission?: boolean;
 }
 
-export type AttributeEffect = {
-  attribute: 'hp' | 'atk' | 'def';
-  operator: '+' | '*' | 'd'; 
-  value: number | string;
-};
-
-export type TriggeredEffectType = 'hp_recovery' | 'damage_enemy' | 'atk_buff' | 'def_buff' | 'hp_cost' | 'def_break' | 'weaken';
-
-export type TriggeredEffect = {
-  trigger: 'on_use';
-  probability: number | string; // 0-100
-  effectType: TriggeredEffectType;
-  value: number | string;
-  duration?: number | string; // in turns
-};
-
 export interface Item {
     id: string;
     name: string;
     description: string;
-    effects: Array<AttributeEffect | TriggeredEffect>;
+    effects: CombatEffect[];
     imageUrl: string;
     price: number;
     itemTypeId: 'equipment' | 'consumable' | 'special' | 'stat_boost';
     factionId: string;
     raceId: string;
     isPublished: boolean;
-    isUsable?: boolean; // New field for special items
-    // New property for secret triggers
-    secretTrigger?: SecretTrigger;
+    isUsable?: boolean;
 }
 
 export interface CraftRecipe {
@@ -127,15 +103,6 @@ export interface ActivityLog {
   change: string;
 }
 
-export type SkillEffectType = 'hp_recovery' | 'direct_damage' | 'atk_buff' | 'def_buff' | 'hp_cost' | 'probabilistic_damage' | 'def_break' | 'weaken';
-
-export type SkillEffect = {
-    effectType: SkillEffectType;
-    value?: number | string;
-    probability?: number;
-    duration?: number;
-}
-
 export interface Skill {
     id: string;
     name: string;
@@ -143,7 +110,7 @@ export interface Skill {
     cooldown: number;
     factionId?: string;
     raceId?: string;
-    effects: SkillEffect[];
+    effects: CombatEffect[];
 }
 
 export interface Title {
@@ -152,7 +119,6 @@ export interface Title {
   description: string;
   isHidden: boolean;
   isManual: boolean;
-  // New property for global stats achievements
   unlockCondition?: {
     enabled: boolean;
     statKey: StatKey;
@@ -168,7 +134,6 @@ export interface RegistrationStatus {
   isOpen: boolean;
 }
 
-
 export interface Monster {
     monsterId: string;
     name: string;
@@ -179,7 +144,7 @@ export interface Monster {
     atk: string; // e.g. "20+1D10"
 }
 
-export interface ActiveBuff extends SkillEffect, TriggeredEffect {
+export interface ActiveBuff extends CombatEffect {
     turnsLeft: number;
 }
 
