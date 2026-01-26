@@ -47,6 +47,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { RefreshCw, ThumbsUp, ThumbsDown, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
 
 function TaskTypeEditor({
   taskType,
@@ -91,9 +92,14 @@ function TaskTypeEditor({
              <Label htmlFor="task-category">類型 (自定義分類)</Label>
              <Input id="task-category" value={editedTask.category || ''} onChange={e => setEditedTask({...editedTask, category: e.target.value })} placeholder="例如: 主線, 支線, 活動"/>
         </div>
+        <div className="space-y-2">
+            <Label htmlFor="task-exclusive-group">互斥群組 ID (選填)</Label>
+            <Input id="task-exclusive-group" value={editedTask.exclusiveGroupId || ''} onChange={e => setEditedTask({...editedTask, exclusiveGroupId: e.target.value })} placeholder="例如：main-quest-1"/>
+             <p className="text-xs text-muted-foreground">屬於同一個 ID 的任務，玩家只能擇一完成。</p>
+        </div>
         <div className="md:col-span-2 space-y-2">
             <Label htmlFor="task-desc">描述</Label>
-            <Input id="task-desc" value={editedTask.description || ''} onChange={e => setEditedTask({...editedTask, description: e.target.value })} placeholder="任務的詳細說明"/>
+            <Textarea id="task-desc" value={editedTask.description || ''} onChange={e => setEditedTask({...editedTask, description: e.target.value })} placeholder="任務的詳細說明"/>
         </div>
          <div className="space-y-2">
             <Label htmlFor="task-honor">榮譽點</Label>

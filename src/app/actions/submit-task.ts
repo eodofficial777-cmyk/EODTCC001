@@ -3,8 +3,9 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
-import type { TaskType, User } from '@/lib/types';
+import type { Task, TaskType, User } from '@/lib/types';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
+import { getGameData } from './get-game-data';
 
 
 interface SubmitTaskPayload {
@@ -32,44 +33,67 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     return { error: '缺少必要的提交資訊。' };
   }
   
+  const adminDb = getAdminDb();
   let updatedUserDataForCheck: User | null = null;
 
   try {
-    const adminDb = getAdminDb();
-    const userRef = adminDb.collection('users').doc(userId);
+    // --- Pre-transaction validation ---
+    const allGameData = await getGameData();
+    if (allGameData.error) throw new Error(allGameData.error);
+    const allTaskTypes = allGameData.data?.taskTypes || [];
 
-    await adminDb.runTransaction(async (transaction) => {
-      const taskTypeRef = adminDb.collection('taskTypes').doc(taskTypeId);
-      const seasonRef = adminDb.collection('war-seasons').doc('current');
-      
-      const duplicateUrlQuery = adminDb.collection('tasks').where('submissionUrl', '==', submissionUrl);
-      
-      const [userDoc, taskTypeSnap, duplicateSnapshot] = await Promise.all([
-        transaction.get(userRef),
-        transaction.get(taskTypeRef),
-        duplicateUrlQuery.get() // Run query outside transaction or accept eventual consistency
-      ]);
+    const taskType = allTaskTypes.find(t => t.id === taskTypeId);
+    if (!taskType) throw new Error('無效的任務類型');
 
-      if (!duplicateSnapshot.empty) {
-        throw new Error('這個噗浪網址已經被提交過了。');
+    // 1. Check for duplicate URL
+    const duplicateUrlQuery = adminDb.collection('tasks').where('submissionUrl', '==', submissionUrl);
+    const duplicateSnapshot = await duplicateUrlQuery.get();
+    if (!duplicateSnapshot.empty) {
+      throw new Error('這個噗浪網址已經被提交過了。');
+    }
+
+    const nonRejectedStatuses = ['pending', 'approved'];
+
+    // 2. Check for single submission
+    if (taskType.singleSubmission) {
+      const singleSubmissionQuery = adminDb.collection('tasks')
+        .where('userId', '==', userId)
+        .where('taskTypeId', '==', taskTypeId)
+        .where('status', 'in', nonRejectedStatuses);
+      const singleSubmissionSnapshot = await singleSubmissionQuery.get();
+      if (!singleSubmissionSnapshot.empty) {
+        throw new Error('您已經提交過此類型的任務，且其狀態為「審核中」或「已通過」。');
       }
+    }
+    
+    // 3. Check for exclusive group submission
+    if (taskType.exclusiveGroupId) {
+      const siblingTaskTypeIds = allTaskTypes
+        .filter(t => t.exclusiveGroupId === taskType.exclusiveGroupId)
+        .map(t => t.id);
+
+      if (siblingTaskTypeIds.length > 0) {
+        const exclusiveGroupQuery = adminDb.collection('tasks')
+          .where('userId', '==', userId)
+          .where('taskTypeId', 'in', siblingTaskTypeIds)
+          .where('status', 'in', nonRejectedStatuses);
+        const exclusiveGroupSnapshot = await exclusiveGroupQuery.get();
+        if (!exclusiveGroupSnapshot.empty) {
+          throw new Error('您已經提交過此互斥群組中的其他任務。');
+        }
+      }
+    }
+    
+    // --- Firestore Transaction ---
+    const userRef = adminDb.collection('users').doc(userId);
+    await adminDb.runTransaction(async (transaction) => {
+      const seasonRef = adminDb.collection('war-seasons').doc('current');
+      const userDoc = await transaction.get(userRef);
       
       if (!userDoc.exists) {
         throw new Error('找不到使用者資料');
       }
-      
-      if (!taskTypeSnap.exists) {
-        throw new Error('無效的任務類型');
-      }
-
-      const taskType = taskTypeSnap.data() as TaskType;
       const userData = userDoc.data() as User;
-      const existingTasks = userData.tasks || [];
-      
-      // Ensure single submission tasks are only submitted once
-      if (taskType.singleSubmission && existingTasks.some((t: any) => t.taskTypeId === taskTypeId)) {
-          throw new Error('您已經提交過此類型的任務。');
-      }
       
       const newTaskRef = adminDb.collection('tasks').doc();
       const newTaskDataForUser = { taskId: newTaskRef.id, taskTypeId: taskTypeId };
@@ -125,7 +149,6 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
 
       transaction.update(userRef, userUpdateData);
       
-      // Prepare data for achievement check after transaction
       updatedUserDataForCheck = { ...userData };
       if (!updatedUserDataForCheck.statistics) updatedUserDataForCheck.statistics = {};
       updatedUserDataForCheck.statistics.task_submitted_count = (updatedUserDataForCheck.statistics.task_submitted_count || 0) + 1;

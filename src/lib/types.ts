@@ -72,6 +72,7 @@ export interface TaskType {
   itemAwarded?: string;
   requiresApproval?: boolean;
   singleSubmission?: boolean;
+  exclusiveGroupId?: string;
 }
 
 export type AttributeEffect = {
@@ -93,7 +94,7 @@ export interface Item {
     id: string;
     name: string;
     description: string;
-    effects: (AttributeEffect | TriggeredEffect | CombatEffect)[];
+    effects: (AttributeEffect | CombatEffect)[];
     imageUrl: string;
     price: number;
     itemTypeId: 'equipment' | 'consumable' | 'special' | 'stat_boost';
@@ -101,6 +102,14 @@ export interface Item {
     raceId: string;
     isPublished: boolean;
     isUsable?: boolean;
+    secretTrigger?: {
+        type: 'usage_count' | 'reveal_message';
+        threshold?: number;
+        counterKey?: string;
+        awardTitleId?: string;
+        successMessage?: string;
+        consumeOnTrigger?: boolean;
+    }
 }
 
 export interface CraftRecipe {
