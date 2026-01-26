@@ -439,7 +439,6 @@ export default function BattlegroundPage() {
   const isBattleActiveForState = currentBattle && ['preparing', 'active'].includes(currentBattle.status);
 
   const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
-  const scrollAreaRef = useRef<HTMLDivElement>(null);
   const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
 
   const displayedLogs = useMemo(() => {
@@ -651,7 +650,6 @@ export default function BattlegroundPage() {
     const currentHP = participantData?.hp ?? userData.attributes.hp;
     const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
     
-    // Using dot notation to prevent race conditions
     await updateDoc(battleDocRef, {
         [`participants.${user.uid}.equippedItems`]: newEquipped,
         [`participants.${user.uid}.hp`]: currentHP,
@@ -666,10 +664,8 @@ export default function BattlegroundPage() {
 
       const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
       
-      // Using dot notation to prevent race conditions
       await updateDoc(battleDocRef, {
           [`participants.${user.uid}.supportedFaction`]: factionId,
-          [`participants.${user.uid}.hp`]: participantData?.hp ?? userData.attributes.hp,
           [`participants.${user.uid}.roleName`]: userData.roleName,
           [`participants.${user.uid}.factionId`]: userData.factionId,
       });
@@ -713,7 +709,7 @@ export default function BattlegroundPage() {
                 }}>確認繼續</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
-    </>
+      </AlertDialog>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Battle Area */}
         <div className="lg:col-span-2 space-y-4">
@@ -927,7 +923,7 @@ export default function BattlegroundPage() {
                     </Tabs>
                   </CardHeader>
                   <CardContent>
-                      <ScrollArea className="h-64" ref={scrollAreaRef}>
+                      <ScrollArea className="h-64">
                           <div className="space-y-3 text-sm font-mono pr-4">
                               {displayedLogs && displayedLogs.length > 0 ? displayedLogs.map(log => (
                                   <p key={log.id} className={cn(log.userId === user?.uid && "text-amber-300")}>
