@@ -96,22 +96,25 @@ function RevokeDialog({ task, taskTypeName, onRevoke }: { task: Task, taskTypeNa
 export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskType[] }) {
     const { toast } = useToast();
     const [submissions, setSubmissions] = useState<Task[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const [isLoading, setIsLoading] = useState(false);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [lastVisibleId, setLastVisibleId] = useState<string | null>(null);
-    const [hasMore, setHasMore] = useState(true);
+    const [hasMore, setHasMore] = useState(false);
     const [userName, setUserName] = useState('');
     const [status, setStatus] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
 
     const taskTypesMap = new Map(taskTypes.map(t => [t.id, t.name]));
 
-    const fetchSubmissions = useCallback(async (loadMore = false, newSearch = false) => {
-        if (newSearch) {
+    const fetchSubmissions = useCallback(async (currentUserName: string, currentStatus: typeof status, loadMore = false) => {
+        // If not loading more and no filters are set, clear everything and return.
+        if (!loadMore && !currentUserName && currentStatus === 'all') {
             setSubmissions([]);
             setLastVisibleId(null);
-            setHasMore(true);
-            setIsLoading(true);
-        } else if (loadMore) {
+            setHasMore(false);
+            return;
+        }
+
+        if (loadMore) {
             setIsLoadingMore(true);
         } else {
             setIsLoading(true);
@@ -120,13 +123,18 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
         try {
             const result = await getSubmissionsPaginated({
                 limit: 15,
-                lastVisibleId: newSearch ? null : (loadMore ? lastVisibleId : null),
-                userName: userName || undefined,
-                status: status,
+                lastVisibleId: loadMore ? lastVisibleId : null,
+                userName: currentUserName || undefined,
+                status: currentStatus,
             });
             if (result.error) throw new Error(result.error);
             
-            setSubmissions(prev => newSearch ? result.tasks : (loadMore ? [...prev, ...result.tasks] : result.tasks));
+            if (loadMore) {
+                setSubmissions(prev => [...prev, ...result.tasks]);
+            } else {
+                setSubmissions(result.tasks);
+            }
+            
             setLastVisibleId(result.lastDocId);
             setHasMore(!!result.lastDocId);
         } catch (e: any) {
@@ -135,11 +143,11 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             setIsLoading(false);
             setIsLoadingMore(false);
         }
-    }, [lastVisibleId, userName, status, toast]);
+    }, [lastVisibleId, toast]);
 
     useEffect(() => {
         const handler = setTimeout(() => {
-            fetchSubmissions(false, true);
+            fetchSubmissions(userName, status, false);
         }, 500); // Debounce search
         return () => clearTimeout(handler);
     }, [userName, status, fetchSubmissions]);
@@ -150,7 +158,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             const result = await revokeTaskSubmission({ taskId, reason });
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '任務提交已成功撤回。' });
-            fetchSubmissions(false, true); // Refresh list
+            fetchSubmissions(userName, status, false); // Refresh list
         } catch (e: any) {
             toast({ variant: 'destructive', title: '撤回失敗', description: e.message });
         }
@@ -233,7 +241,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             </div>
             {hasMore && !isLoading && (
                 <div className="flex justify-center mt-4">
-                    <Button onClick={() => fetchSubmissions(true)} disabled={isLoadingMore}>
+                    <Button onClick={() => fetchSubmissions(userName, status, true)} disabled={isLoadingMore}>
                         {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 載入中...</> : '載入更多'}
                     </Button>
                 </div>
