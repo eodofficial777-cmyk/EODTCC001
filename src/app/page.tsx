@@ -85,7 +85,7 @@ const registerSchema = z.object({
   characterSheetUrl: z.string().optional(),
   characterSheetFile: fileSchema,
 }).superRefine((data, ctx) => {
-    if (data.avatarType === 'url' && (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success)) {
+    if (data.avatarType === 'url' && (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success || data.avatarUrl === 'https://images.plurk.com/')) {
         ctx.addIssue({ code: 'custom', message: '請輸入有效的大頭貼網址', path: ['avatarUrl'] });
     }
     if (data.avatarType === 'upload' && !data.avatarFile) {
@@ -95,7 +95,7 @@ const registerSchema = z.object({
         ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['avatarFile'] });
     }
 
-    if (data.characterSheetType === 'url' && (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success)) {
+    if (data.characterSheetType === 'url' && (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success || data.characterSheetUrl === 'https://images.plurk.com/')) {
         ctx.addIssue({ code: 'custom', message: '請輸入有效的角色卡網址', path: ['characterSheetUrl'] });
     }
     if (data.characterSheetType === 'upload' && !data.characterSheetFile) {
