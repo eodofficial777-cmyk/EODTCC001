@@ -123,6 +123,10 @@
             "type": "string",
             "format": "date-time",
             "description": "Timestamp of the user's last action in a battle to enforce cooldowns."
+        },
+        "battleLock": {
+            "type": "string",
+            "description": "The ID of the combat encounter the user is currently locked into."
         }
       },
       "required": [

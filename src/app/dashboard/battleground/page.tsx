@@ -30,6 +30,7 @@ import { useBattleItem } from '@/app/actions/use-battle-item';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogClose } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { getGameData } from '@/app/actions/get-game-data';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
@@ -49,25 +50,28 @@ function formatEffect(effect: AttributeEffect | TriggeredEffect | ActiveBuff | S
     }
 
     switch(effectType) {
-        case 'hp_recovery':
+        case 'HEAL':
             desc += `恢復 ${effect.value} HP`;
             break;
-        case 'damage_enemy': // This case was missing for items
-            desc += `造成 ${effect.value} 點傷害`;
-            break;
-        case 'direct_damage': // This is for skills
+        case 'DIRECT_DMG': // This is for skills
             desc += `造成 ${effect.value} 點直接傷害`;
             break;
-        case 'probabilistic_damage':
+        case 'CHANCE_DMG':
             desc = `${effect.probability || 100}%機率造成 ${effect.value} 點傷害`;
             break;
-        case 'atk_buff':
+        case 'ATK_BUFF':
             desc += `提升攻擊力 ${Number(effect.value) * 100}%`;
             break;
-        case 'def_buff':
+        case 'DEF_BUFF':
             desc += `提升防禦力 ${Number(effect.value) * 100}%`;
             break;
-        case 'hp_cost':
+        case 'ATK_DEBUFF':
+            desc += `降低攻擊力 ${Number(effect.value) * 100}%`;
+            break;
+        case 'DEF_DEBUFF':
+            desc += `降低防禦力 ${Number(effect.value) * 100}%`;
+            break;
+        case 'COST':
             desc += `消耗 ${effect.value} HP`;
             break;
     }
@@ -197,14 +201,16 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         currentFinalHP += equipHP;
         
         (activeBuffs || []).forEach(buff => {
-            if (buff.effectType === 'atk_buff' && 'value' in buff) atkMultiplier *= Number(buff.value);
-            if (buff.effectType === 'def_buff' && 'value' in buff) defMultiplier *= Number(buff.value);
+            if (buff.effectType === 'ATK_BUFF') atkMultiplier += buff.value;
+            if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= buff.value;
+            if (buff.effectType === 'DEF_BUFF') defMultiplier -= buff.value;
+            if (buff.effectType === 'DEF_DEBUFF') defMultiplier += buff.value;
         });
 
-        const totalAtk = (baseAtk + equipAtk) * atkMultiplier;
+        const totalAtk = (baseAtk + equipAtk) * Math.max(0, atkMultiplier);
         const diceAtkString = diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '';
         
-        const totalDef = (baseDef + equipDef) * defMultiplier;
+        const totalDef = (baseDef + equipDef);
         const diceDefString = diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '';
         
         const finalHP = currentFinalHP;
@@ -471,6 +477,8 @@ export default function BattlegroundPage() {
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const [confirmation, setConfirmation] = useState<{show: boolean, action: (() => void) | null}>({show: false, action: null});
+
   
   useEffect(() => {
     if (userData?.lastBattleActionTime) {
@@ -541,7 +549,7 @@ export default function BattlegroundPage() {
             supportedFaction: supportedFaction || null
         });
         if (error) throw new Error(error);
-        mutate();
+        mutateUser(); // This will re-fetch user data, including battleLock and timestamp
         setActionCooldown(Date.now());
     } catch (error: any) {
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
@@ -564,7 +572,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
-      mutate();
+      mutateUser();
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
@@ -575,12 +583,15 @@ export default function BattlegroundPage() {
   };
   
   const handleSkillClick = (skill: Skill) => {
-    const requiresTarget = skill.effects.some(e => e.effectType === 'direct_damage' || e.effectType === 'probabilistic_damage');
-    if (requiresTarget) {
-      setActionContext({ type: 'skill_target', skillId: skill.id });
-    } else {
-      handleUseSkill(skill);
-    }
+    const action = () => {
+      const requiresTarget = skill.effects.some(e => e.effectType === 'DIRECT_DMG' || e.effectType === 'CHANCE_DMG');
+      if (requiresTarget) {
+        setActionContext({ type: 'skill_target', skillId: skill.id });
+      } else {
+        handleUseSkill(skill);
+      }
+    };
+    handleActionAttempt(action);
   };
 
   const handleUseBattleItem = async (item: Item, targetMonsterId?: string) => {
@@ -596,7 +607,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
-      mutate(); // Re-fetch user data to update inventory & timestamp
+      mutateUser();
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '道具使用失敗', description: error.message });
@@ -607,17 +618,28 @@ export default function BattlegroundPage() {
   }
   
   const handleItemClick = (item: Item) => {
-    const requiresTarget = item.effects.some(e => (e as TriggeredEffect).effectType === 'damage_enemy');
-    if (requiresTarget) {
-      setActionContext({ type: 'item_target', itemId: item.id });
+    const action = () => {
+        const requiresTarget = item.effects.some(e => (e as TriggeredEffect).effectType === 'damage_enemy' || (e as CombatEffect).effectType === 'DIRECT_DMG' || (e as CombatEffect).effectType === 'CHANCE_DMG');
+        if (requiresTarget) {
+            setActionContext({ type: 'item_target', itemId: item.id });
+        } else {
+            handleUseBattleItem(item);
+        }
+    };
+    handleActionAttempt(action);
+  };
+
+  const handleActionAttempt = (actionFn: () => void) => {
+    if (userData?.battleLock || equippedItems.length >= 2) {
+      actionFn();
     } else {
-      handleUseBattleItem(item);
+      setConfirmation({ show: true, action: actionFn });
     }
   };
 
 
   const handleToggleEquip = async (itemId: string) => {
-    if (!user || !currentBattle || !firestore || !allItems || !userData) return;
+    if (!user || !currentBattle || !firestore || !allItems || !userData || userData.battleLock === currentBattle.id) return;
 
     const itemBeingToggled = allItems.find(i => i.id === itemId);
     if (!itemBeingToggled) return;
@@ -685,6 +707,24 @@ export default function BattlegroundPage() {
   const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
 
   return (
+    <>
+      <AlertDialog open={confirmation.show} onOpenChange={(open) => !open && setConfirmation({show: false, action: null})}>
+        <AlertDialogContent>
+            <AlertDialogHeader>
+                <AlertDialogTitle>確認行動？</AlertDialogTitle>
+                <AlertDialogDescription>
+                    尚未穿著兩件裝備，一旦按下攻擊或使用技能跟道具後，本次戰鬥中將無法再更換裝備。確認繼續嗎？
+                </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
+                <AlertDialogAction onClick={() => {
+                    confirmation.action?.();
+                    setConfirmation({show: false, action: null});
+                }}>確認繼續</AlertDialogAction>
+            </AlertDialogFooter>
+        </AlertDialogContent>
+    </AlertDialog>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Battle Area */}
         <div className="lg:col-span-2 space-y-4">
@@ -759,7 +799,7 @@ export default function BattlegroundPage() {
                 <CardHeader><CardTitle>行動</CardTitle></CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Dialog open={actionContext !== null} onOpenChange={(isOpen) => !isOpen && setActionContext(null)}>
-                        <Button size="lg" onClick={() => setActionContext({type: 'attack'})} disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>
+                        <Button size="lg" onClick={() => handleActionAttempt(() => setActionContext({type: 'attack'}))} disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>
                             {isProcessingAction ? '處理中...' : '攻擊'}
                         </Button>
                         <Dialog>
@@ -833,7 +873,7 @@ export default function BattlegroundPage() {
                                              <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
                                              <div className="border-t pt-2 mt-2">
                                                 {item.effects.map((effect, i) => (
-                                                    <p key={i} className="text-xs">{formatEffect(effect)}</p>
+                                                    <p key={i} className="text-xs">{formatEffect(effect as AttributeEffect | TriggeredEffect)}</p>
                                                 ))}
                                             </div>
                                         </TooltipContent>
@@ -938,7 +978,7 @@ export default function BattlegroundPage() {
                                     <Tooltip key={item.id} delayDuration={100}>
                                         <TooltipTrigger asChild>
                                             <div 
-                                                className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', equippedItems.includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted')}
+                                                className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', equippedItems.includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (userData?.battleLock === currentBattle?.id) && 'cursor-not-allowed opacity-60')}
                                                 onClick={() => handleToggleEquip(item.id)}
                                             >
                                                 <div className="flex items-center gap-2">
@@ -952,7 +992,7 @@ export default function BattlegroundPage() {
                                             <p className="font-bold">{item.name}</p>
                                             <p className="text-xs text-muted-foreground">{item.description}</p>
                                             <div className="mt-2 text-xs">
-                                                {item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}
+                                                {item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect as AttributeEffect | TriggeredEffect)}</div>)}
                                             </div>
                                         </TooltipContent>
                                     </Tooltip>
@@ -979,7 +1019,7 @@ export default function BattlegroundPage() {
                                      <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
                                      <div className="border-t pt-2 mt-2">
                                         {item.effects.map((effect, i) => (
-                                            <p key={i} className="text-xs">{formatEffect(effect)}</p>
+                                            <p key={i} className="text-xs">{formatEffect(effect as AttributeEffect | TriggeredEffect)}</p>
                                         ))}
                                     </div>
                                 </TooltipContent>
@@ -1024,5 +1064,6 @@ export default function BattlegroundPage() {
             </Tabs>
         </div>
     </div>
+    </>
   );
 }

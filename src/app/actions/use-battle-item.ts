@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, CombatEffect } from '@/lib/types';
+import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, CombatEffect, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
@@ -33,16 +33,43 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   const battleRef = db.collection('combatEncounters').doc(battleId);
   
   try {
+    
+    // Pre-fetch data to calculate max HP
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
+    const user = userSnap.data() as User;
+
+    const battleSnap = await battleRef.get();
+    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
+    const battle = battleSnap.data() as CombatEncounter;
+    
+    const participant = battle.participants?.[userId];
+    const equippedItemIds = participant?.equippedItems || [];
+
+    let maxHP = user.attributes.hp;
+    if (equippedItemIds.length > 0) {
+        const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
+        itemDocs.forEach(itemDoc => {
+            if (itemDoc.exists) {
+                const itemData = itemDoc.data() as Item;
+                itemData.effects?.forEach(eff => {
+                    const effect = eff as AttributeEffect;
+                    if(effect.attribute === 'hp' && effect.operator === '+') {
+                        maxHP += Number(effect.value);
+                    }
+                });
+            }
+        });
+    }
+
+
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
+        // Re-fetch inside transaction for consistency, though we use pre-fetched maxHP
         const userDoc = await transaction.get(userRef);
         const itemDoc = await transaction.get(itemRef);
         const battleDoc = await transaction.get(battleRef);
-
-        if (!userDoc.exists) throw new Error('找不到您的角色資料。');
-        if (!itemDoc.exists) throw new Error('找不到指定的道具。');
-        if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
-
-        let user = userDoc.data() as User;
+        
+        const user = userDoc.data() as User;
         const item = itemDoc.data() as Item;
         const battle = battleDoc.data() as CombatEncounter;
         const now = new Date();
@@ -84,7 +111,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
             switch(effect.effectType) {
                 case 'HEAL':
-                    participant.hp = Math.min(user.attributes.hp, participant.hp + effect.value);
+                    participant.hp = Math.min(maxHP, participant.hp + effect.value);
                     logMessages.push(`恢復了 ${effect.value} 點 HP。`);
                     break;
                 case 'COST':
@@ -124,6 +151,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             [`itemUseCount.${itemId}`]: FieldValue.increment(1),
             lastBattleActionTime: FieldValue.serverTimestamp()
         };
+
+        if (!user.battleLock) {
+            userUpdateData.battleLock = battleId;
+        }
+
         transaction.update(userRef, userUpdateData);
 
         transaction.update(battleRef, {

@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
+import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster, Item, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
@@ -33,14 +33,38 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   const skillRef = db.collection('skills').doc(skillId);
 
   try {
+     // Pre-fetch data to calculate max HP
+    const userSnap = await userRef.get();
+    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
+    const user = userSnap.data() as User;
+
+    const battleSnap = await battleRef.get();
+    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
+    const battle = battleSnap.data() as CombatEncounter;
+    
+    const participant = battle.participants?.[userId];
+    const equippedItemIds = participant?.equippedItems || [];
+
+    let maxHP = user.attributes.hp;
+    if (equippedItemIds.length > 0) {
+        const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
+        itemDocs.forEach(itemDoc => {
+            if (itemDoc.exists) {
+                const itemData = itemDoc.data() as Item;
+                itemData.effects?.forEach(eff => {
+                    const effect = eff as AttributeEffect;
+                    if(effect.attribute === 'hp' && effect.operator === '+') {
+                        maxHP += Number(effect.value);
+                    }
+                });
+            }
+        });
+    }
+
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
       const battleDoc = await transaction.get(battleRef);
       const skillDoc = await transaction.get(skillRef);
-
-      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
-      if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
-      if (!skillDoc.exists) throw new Error('找不到指定的技能。');
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
@@ -86,7 +110,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
         switch (effectType) {
           case 'HEAL':
-            participantData.hp = Math.min(user.attributes.hp, participantData.hp + value);
+            participantData.hp = Math.min(maxHP, participantData.hp + value);
             logMessages.push(`恢復了 ${value} 點 HP。`);
             break;
           case 'COST':
@@ -148,8 +172,12 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
           skillCooldowns: skillCooldowns,
         },
       });
-
-      transaction.update(userRef, { lastBattleActionTime: FieldValue.serverTimestamp() });
+      
+      const userUpdateData: { [key: string]: any } = { lastBattleActionTime: FieldValue.serverTimestamp() };
+      if (!user.battleLock) {
+        userUpdateData.battleLock = battleId;
+      }
+      transaction.update(userRef, userUpdateData);
 
       const finalLogMessage = logMessages.join(' ');
       

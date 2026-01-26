@@ -1,8 +1,7 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, Item, CombatEncounter, Monster, ActiveBuff, Participant } from '@/lib/types';
+import type { User, Item, CombatEncounter, Monster, ActiveBuff, Participant, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 interface PerformAttackPayload {
@@ -159,6 +158,10 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         'statistics.combat_action_count': FieldValue.increment(1),
         'lastBattleActionTime': FieldValue.serverTimestamp()
       };
+
+      if (!user.battleLock) {
+        userUpdateData.battleLock = battleId;
+      }
       
       if (user.lastParticipatedBattleId !== battleId) {
         userUpdateData['statistics.combat_participation_count'] = FieldValue.increment(1);

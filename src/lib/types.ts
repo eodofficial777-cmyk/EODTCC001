@@ -43,6 +43,7 @@ export interface User {
   hiddenCounters?: Record<string, number>;
   lastParticipatedBattleId?: string;
   lastBattleActionTime?: any; // Firestore Timestamp
+  battleLock?: string; // ID of the battle the user is locked into
 }
 
 export interface Task {
@@ -73,11 +74,26 @@ export interface TaskType {
   singleSubmission?: boolean;
 }
 
+export type AttributeEffect = {
+  attribute: 'hp' | 'atk' | 'def';
+  operator: '+' | '*' | 'd';
+  value: number | string;
+};
+
+export type TriggeredEffect = {
+  trigger: 'on_use';
+  probability: number;
+  effectType: 'hp_recovery' | 'damage_enemy' | 'atk_buff' | 'def_buff' | 'hp_cost';
+  value: number;
+  duration?: number;
+};
+
+
 export interface Item {
     id: string;
     name: string;
     description: string;
-    effects: CombatEffect[];
+    effects: (AttributeEffect | TriggeredEffect | CombatEffect)[];
     imageUrl: string;
     price: number;
     itemTypeId: 'equipment' | 'consumable' | 'special' | 'stat_boost';
