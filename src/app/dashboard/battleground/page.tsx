@@ -18,7 +18,7 @@ import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird,
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
-import { ref, onValue, off, query, limitToLast } from 'firebase/database';
+import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FACTIONS, RACES } from '@/lib/game-data';
 import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, TriggeredEffect, ActiveBuff, SkillEffect } from '@/lib/types';
@@ -440,40 +440,42 @@ export default function BattlegroundPage() {
 
   const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
+
+  const displayedLogs = useMemo(() => {
+    if (logFilter === 'self') {
+      return battleLogs.filter(log => log.userId === user?.uid);
+    }
+    return battleLogs;
+  }, [battleLogs, logFilter, user?.uid]);
 
   useEffect(() => {
     if (!database || !currentBattle?.id) {
         setBattleLogs([]);
         return;
     }
-    const logsRef = ref(database, `battle_buffer/${currentBattle.id}`);
-    const logsQuery = query(logsRef, limitToLast(100));
+    const logsQuery = query(ref(database, `battle_buffer/${currentBattle.id}`), orderByChild('timestamp'), limitToLast(100));
 
-    const listener = onValue(logsQuery, (snapshot) => {
-        const data = snapshot.val();
-        if (data) {
-            const logsArray: CombatLog[] = Object.entries(data).map(([key, value]) => ({
-                id: key,
-                ...((value as any) as Omit<CombatLog, 'id'>)
-            }));
-            logsArray.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-            setBattleLogs(logsArray);
-        } else {
-            setBattleLogs([]);
-        }
+    const unsubscribe = onValue(logsQuery, (snapshot) => {
+        const logsArray: CombatLog[] = [];
+        snapshot.forEach((child) => {
+            logsArray.push({ id: child.key!, ...child.val() } as CombatLog);
+        });
+        setBattleLogs(logsArray);
     });
 
-    return () => off(logsQuery, 'value', listener);
+    return () => unsubscribe();
   }, [database, currentBattle?.id]);
+
 
   useEffect(() => {
     if (scrollAreaRef.current) {
         const scrollContainer = scrollAreaRef.current.querySelector('div:first-child > div:first-child');
         if (scrollContainer) {
-            scrollContainer.scrollTop = 0;
+            scrollContainer.scrollTop = scrollContainer.scrollHeight;
         }
     }
-  }, [battleLogs]);
+  }, [displayedLogs]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
@@ -929,12 +931,20 @@ export default function BattlegroundPage() {
               </Card>
 
               <Card>
-                  <CardHeader><CardTitle>共鬥紀錄</CardTitle></CardHeader>
+                <CardHeader className="flex flex-row items-center justify-between">
+                    <CardTitle>共鬥紀錄</CardTitle>
+                    <Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]">
+                      <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="all">全部</TabsTrigger>
+                        <TabsTrigger value="self">只看自己</TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  </CardHeader>
                   <CardContent>
                       <ScrollArea className="h-64" ref={scrollAreaRef}>
                           <div className="space-y-3 text-sm font-mono pr-4">
-                              {battleLogs && battleLogs.length > 0 ? battleLogs.map(log => (
-                                  <p key={log.id}>
+                              {displayedLogs && displayedLogs.length > 0 ? displayedLogs.map(log => (
+                                  <p key={log.id} className={cn(log.userId === user?.uid && "text-amber-300")}>
                                       <span className="text-muted-foreground/80 mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
                                       <span>{log.logData}</span>
                                   </p>
