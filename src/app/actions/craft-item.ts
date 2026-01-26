@@ -84,12 +84,14 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
       const userItems = user.items || [];
       if (!userItems.includes(baseItemId)) throw new Error(`您沒有「${baseItem.name}」。`);
       if (!userItems.includes(materialItemId)) throw new Error(`您沒有「${materialItem.name}」。`);
-
-      // 3. Perform atomic update using FieldValue for array operations
-      const itemsToRemove = [baseItemId, materialItemId];
       
-      // Admin SDK doesn't have a direct equivalent of client's array filter + push.
-      // We read, modify in memory, then write back the entire array.
+      // 3. ✨ New Check: Prevent crafting duplicate equipment
+      if (targetItem.itemTypeId === 'equipment' && userItems.includes(targetItemId)) {
+        throw new Error(`您已經擁有目標裝備「${targetItem.name}」，無法重複合成。`);
+      }
+
+      // 4. Perform atomic update
+      const itemsToRemove = [baseItemId, materialItemId];
       const newItemsArray = userItems.filter(id => !itemsToRemove.includes(id));
       newItemsArray.push(targetItemId);
 
@@ -97,7 +99,7 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
         items: newItemsArray,
       });
       
-      // 4. Create activity log
+      // 5. Create activity log
       const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
@@ -109,7 +111,7 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
 
     });
 
-    // 5. After successful transaction, reset equipped items in active battles
+    // 6. After successful transaction, reset equipped items in active battles
     await resetUserEquipmentInActiveBattles(userId, baseItemId, targetItemId);
 
     return { success: true };

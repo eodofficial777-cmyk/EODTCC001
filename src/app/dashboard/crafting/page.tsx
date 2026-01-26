@@ -239,13 +239,21 @@ export default function CraftingPage() {
     const matchingRecipes = staticData.craftRecipes.filter(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
     if (matchingRecipes.length === 0) return [];
     
+    const userItems = userData?.items || [];
+
     const targetItems = matchingRecipes
       .map(recipe => itemsById.get(recipe.resultItemId))
-      .filter((item): item is Item => !!item);
+      .filter((item): item is Item => {
+          if (!item) return false;
+          // Filter out equipment the user already owns
+          if (item.itemTypeId === 'equipment') {
+              return !userItems.includes(item.id);
+          }
+          return true; // Allow crafting non-equipment items (though recipes are usually for equipment)
+      });
 
     return targetItems;
-
-  }, [staticData, selectedBaseId, selectedMaterialId, itemsById]);
+  }, [staticData, selectedBaseId, selectedMaterialId, itemsById, userData?.items]);
   
   useEffect(() => {
     const newTargetId = targettableItems[0]?.id || '';

@@ -3,7 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
-import type { Task, TaskType, User } from '@/lib/types';
+import type { Task, TaskType, User, Item } from '@/lib/types';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { getGameData } from './get-game-data';
 
@@ -41,6 +41,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     const allGameData = await getGameData();
     if (allGameData.error) throw new Error(allGameData.error);
     const allTaskTypes = allGameData.data?.taskTypes || [];
+    const allItems = allGameData.data?.items || [];
 
     const taskType = allTaskTypes.find(t => t.id === taskTypeId);
     if (!taskType) throw new Error('無效的任務類型');
@@ -143,8 +144,23 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       if (!taskType.requiresApproval && taskType.titleAwarded) {
           userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
+      
+      // ✨ Fix: Handle item rewards correctly for stacking vs unique equipment
       if (!taskType.requiresApproval && taskType.itemAwarded) {
-          userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
+        const itemToAdd = taskType.itemAwarded;
+        const itemInfo = allItems.find(i => i.id === itemToAdd);
+        const userItems = userData.items || [];
+        
+        if (itemInfo?.itemTypeId === 'equipment') {
+          // Prevent adding duplicate equipment
+          if (!userItems.includes(itemToAdd)) {
+            userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
+          }
+        } else {
+          // Allow stacking for other item types by overwriting the array
+          const newItems = [...userItems, itemToAdd];
+          userUpdateData.items = newItems;
+        }
       }
 
       transaction.update(userRef, userUpdateData);
