@@ -3,6 +3,7 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { User, Task, TaskType, CraftRecipe, Skill, Title, Item, CombatEncounter } from '@/lib/types';
 import { DocumentSnapshot } from 'firebase-admin/firestore';
+import { unstable_cache as cache } from 'next/cache';
 
 async function getDocById(collection: string, id: string): Promise<DocumentSnapshot> {
     const db = getAdminDb();
@@ -104,43 +105,52 @@ export async function getCombatEncountersPaginated({ limit = 10, lastVisibleId }
 }
 
 
-// Action for static data that does not need pagination
-export async function getAdminStaticData(): Promise<{
-    taskTypes?: TaskType[];
-    items?: Item[],
-    titles?: Title[],
-    craftRecipes?: CraftRecipe[],
-    skills?: Skill[],
-    error?: string;
-}> {
-    try {
-        const db = getAdminDb();
-        const [
-            taskTypesSnapshot,
-            itemsSnapshot,
-            titlesSnapshot,
-            craftRecipesSnapshot,
-            skillsSnapshot,
-        ] = await Promise.all([
-            db.collection('taskTypes').get(),
-            db.collection('items').get(),
-            db.collection('titles').get(),
-            db.collection('craftRecipes').get(),
-            db.collection('skills').get(),
-        ]);
+// Action for static data, now wrapped in Next.js cache
+export const getAdminStaticData = cache(
+    async (): Promise<{
+        taskTypes?: TaskType[];
+        items?: Item[];
+        titles?: Title[];
+        craftRecipes?: CraftRecipe[];
+        skills?: Skill[];
+        error?: string;
+    }> => {
+        console.log('Fetching fresh admin static data from Firestore...');
+        try {
+            const db = getAdminDb();
+            const [
+                taskTypesSnapshot,
+                itemsSnapshot,
+                titlesSnapshot,
+                craftRecipesSnapshot,
+                skillsSnapshot,
+            ] = await Promise.all([
+                db.collection('taskTypes').get(),
+                db.collection('items').get(),
+                db.collection('titles').get(),
+                db.collection('craftRecipes').get(),
+                db.collection('skills').get(),
+            ]);
 
-        const taskTypes = taskTypesSnapshot.docs.map(doc => ({...doc.data(), id: doc.id } as TaskType));
-        const items = itemsSnapshot.docs.map(doc => ({...doc.data(), id: doc.id } as Item));
-        const titles = titlesSnapshot.docs.map(doc => ({...doc.data(), id: doc.id } as Title));
-        const craftRecipes = craftRecipesSnapshot.docs.map(doc => ({...doc.data(), id: doc.id } as CraftRecipe));
-        const skills = skillsSnapshot.docs.map(doc => ({...doc.data(), id: doc.id } as Skill));
+            const taskTypes = taskTypesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as TaskType));
+            const items = itemsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Item));
+            const titles = titlesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Title));
+            const craftRecipes = craftRecipesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CraftRecipe));
+            const skills = skillsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Skill));
 
-        return { taskTypes, items, titles, craftRecipes, skills };
-    } catch (error: any) {
-        console.error('Error fetching admin static data:', error);
-        return { error: '無法獲取遊戲靜態設定資料。' };
+            return { taskTypes, items, titles, craftRecipes, skills };
+        } catch (error: any) {
+            console.error('Error fetching admin static data:', error);
+            return { error: '無法獲取遊戲靜態設定資料。' };
+        }
+    },
+    ['admin-static-data'],
+    {
+        revalidate: 3600, // 1 hour
+        tags: ['game-data'],
     }
-}
+);
+
 
 export async function getSubmissionsPaginated({ 
     limit = 20, 
