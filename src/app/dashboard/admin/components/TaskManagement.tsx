@@ -302,7 +302,6 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
                   <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>名稱</TableHead><TableHead>分類</TableHead><TableHead>榮譽</TableHead><TableHead>貨幣</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
                   <TableBody>
                    {isLoading ? Array.from({ length: 3 }).map((_, i) => <TableRow key={i}><TableCell colSpan={6}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
-                  : taskTypes.length === 0 ? <TableRow><TableCell colSpan={6} className="text-center h-24">尚未建立任何任務類型</TableCell></TableRow>
                   : taskTypes.map(task => (
                       <TableRow key={task.id}>
                           <TableCell className="font-mono">{task.id}</TableCell>
