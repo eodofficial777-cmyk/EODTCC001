@@ -23,6 +23,7 @@ import { updateUser } from '@/app/actions/update-user';
 import { getGameMetadata } from '@/app/actions/get-game-metadata';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Title } from '@/lib/types';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 export function ChangeTitleDialog({
   user,
@@ -106,31 +107,40 @@ export function ChangeTitleDialog({
               <Skeleton className="h-12 w-full" />
             </div>
           ) : (
-            <TooltipProvider>
-              <RadioGroup value={selectedTitle} onValueChange={setSelectedTitle}>
-                {(userData.titles || []).map((titleId: string) => {
-                  const titleData = allTitles?.find((t: any) => t.id === titleId);
-                  const titleName = titleData?.name || titleId;
-                  const titleDescription = titleData?.description || '沒有說明';
-                  return (
-                    <Tooltip key={titleId} delayDuration={100}>
-                      <TooltipTrigger asChild>
-                        <Label
-                          htmlFor={titleId}
-                          className="flex items-center justify-between rounded-md border p-3 hover:bg-accent has-[[data-state=checked]]:border-primary"
-                        >
-                          {titleName}
-                          <RadioGroupItem value={titleId} id={titleId} />
-                        </Label>
-                      </TooltipTrigger>
-                      <TooltipContent side="right">
-                        <p>{titleDescription}</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-              </RadioGroup>
-            </TooltipProvider>
+            <ScrollArea className="h-[50vh] pr-4">
+              <TooltipProvider>
+                <RadioGroup
+                  value={selectedTitle}
+                  onValueChange={setSelectedTitle}
+                  className="space-y-2"
+                >
+                  {(userData.titles || []).map((titleId: string) => {
+                    const titleData = allTitles?.find(
+                      (t: any) => t.id === titleId
+                    );
+                    const titleName = titleData?.name || titleId;
+                    const titleDescription =
+                      titleData?.description || '沒有說明';
+                    return (
+                      <Tooltip key={titleId} delayDuration={100}>
+                        <TooltipTrigger asChild>
+                          <Label
+                            htmlFor={titleId}
+                            className="flex items-center justify-between rounded-md border p-3 hover:bg-accent has-[[data-state=checked]]:border-primary"
+                          >
+                            {titleName}
+                            <RadioGroupItem value={titleId} id={titleId} />
+                          </Label>
+                        </TooltipTrigger>
+                        <TooltipContent side="right">
+                          <p>{titleDescription}</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  })}
+                </RadioGroup>
+              </TooltipProvider>
+            </ScrollArea>
           )}
         </div>
         <DialogFooter>
