@@ -24,6 +24,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import FactionScoreLog from './FactionScoreLog';
+
 
 const CACHE_KEY = 'conflict_page_data';
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -220,6 +223,23 @@ export default function ConflictPage() {
                   </div>
                 )}
                 </div>
+            </div>
+
+            <div className="mt-8">
+                <h4 className="font-headline text-xl mb-4 text-center">陣營貢獻紀錄 (公平性驗證)</h4>
+                <p className="text-center text-muted-foreground text-sm mb-4">此處顯示各陣營成員的任務貢獻紀錄以確保透明度。</p>
+                <Tabs defaultValue="yelu" className="w-full">
+                    <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="yelu">夜鷺</TabsTrigger>
+                        <TabsTrigger value="association">協會</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="yelu" className="mt-4">
+                        <FactionScoreLog factionId="yelu" />
+                    </TabsContent>
+                    <TabsContent value="association" className="mt-4">
+                        <FactionScoreLog factionId="association" />
+                    </TabsContent>
+                </Tabs>
             </div>
         </CardContent>
       </Card>

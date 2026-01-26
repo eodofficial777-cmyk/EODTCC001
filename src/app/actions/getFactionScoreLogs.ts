@@ -1,0 +1,82 @@
+'use server';
+
+import { getAdminDb } from '@/lib/firebase-admin-config';
+import type { Task } from '@/lib/types';
+import { DocumentSnapshot } from 'firebase-admin/firestore';
+
+export interface FactionLog {
+    id: string;
+    userName: string;
+    taskName: string;
+    honorPointsAwarded: number;
+    submissionDate: string;
+}
+
+interface GetLogsPayload {
+    factionId: 'yelu' | 'association';
+    limit?: number;
+    lastVisibleId?: string | null;
+}
+
+export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ logs: FactionLog[], lastDocId: string | null, error?: string }> {
+  const { factionId, limit = 10, lastVisibleId = null } = payload;
+
+  try {
+    const db = getAdminDb();
+    
+    // To show all contributions, we need to query for both direct faction members and wanderers who contributed.
+    // Firestore does not support OR queries on different fields.
+    // The most performant and scalable approach for pagination is to use a single query.
+    // Therefore, this log will primarily show contributions from direct faction members.
+    let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
+        .where('status', '==', 'approved')
+        .where('honorPointsAwarded', '>', 0)
+        .where('userFactionId', '==', factionId)
+        .orderBy('submissionDate', 'desc');
+
+    if (lastVisibleId) {
+        const lastVisibleDoc = await db.collection('tasks').doc(lastVisibleId).get();
+        if (lastVisibleDoc.exists) {
+            tasksQuery = tasksQuery.startAfter(lastVisibleDoc);
+        }
+    }
+    
+    tasksQuery = tasksQuery.limit(limit);
+
+    const tasksSnapshot = await tasksQuery.get();
+
+    if (tasksSnapshot.empty) {
+      return { logs: [], lastDocId: null };
+    }
+    
+    const taskTypeIds = [...new Set(tasksSnapshot.docs.map(doc => doc.data().taskTypeId))];
+    const taskTypesMap = new Map<string, string>();
+    if (taskTypeIds.length > 0) {
+        // Fetch all needed task types in one go
+        const taskTypesSnapshot = await db.collection('taskTypes').where('id', 'in', taskTypeIds).get();
+        taskTypesSnapshot.forEach(doc => {
+            taskTypesMap.set(doc.id, doc.data().name);
+        });
+    }
+
+    const logs: FactionLog[] = tasksSnapshot.docs.map(doc => {
+        const task = doc.data() as Task;
+        return {
+            id: doc.id,
+            userName: task.userName,
+            taskName: taskTypesMap.get(task.taskTypeId) || '未知任務',
+            honorPointsAwarded: task.honorPointsAwarded,
+            submissionDate: task.submissionDate.toDate().toISOString(),
+        }
+    });
+
+    const lastDoc = tasksSnapshot.docs[tasksSnapshot.docs.length - 1];
+    const newLastDocId = logs.length === limit ? lastDoc.id : null;
+
+    return { logs, lastDocId: newLastDocId };
+
+  } catch (error: any) {
+    console.error('Error fetching faction score logs:', error);
+    return { logs: [], lastDocId: null, error: `無法獲取貢獻紀錄：${error.message}` };
+  }
+}
