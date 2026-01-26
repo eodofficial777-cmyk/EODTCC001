@@ -6,6 +6,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  CardFooter,
 } from '@/components/ui/card';
 import {
   Tabs,
@@ -928,9 +929,9 @@ function DamageRewardDialog({ battleId, battleName, allItems, allTitles, onAward
                 battleId, 
                 isPreview: true, 
                 thresholdRewards: [], 
-                topYeluPlayerReward: { enabled: false }, 
-                topAssociationPlayerReward: { enabled: false },
-                topWandererPlayerReward: { enabled: false },
+                topYeluPlayerReward: { enabled: false, honorPoints: 0, currency: 0 }, 
+                topAssociationPlayerReward: { enabled: false, honorPoints: 0, currency: 0 },
+                topWandererPlayerReward: { enabled: false, honorPoints: 0, currency: 0 },
             });
             if (result.error) throw new Error(result.error);
             
