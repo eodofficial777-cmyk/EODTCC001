@@ -85,7 +85,7 @@ export type AttributeEffect = {
   value: number | string;
 };
 
-export type TriggeredEffectType = 'hp_recovery' | 'damage_enemy' | 'atk_buff' | 'def_buff' | 'hp_cost';
+export type TriggeredEffectType = 'hp_recovery' | 'damage_enemy' | 'atk_buff' | 'def_buff' | 'hp_cost' | 'def_break' | 'weaken';
 
 export type TriggeredEffect = {
   trigger: 'on_use';
@@ -127,7 +127,7 @@ export interface ActivityLog {
   change: string;
 }
 
-export type SkillEffectType = 'hp_recovery' | 'direct_damage' | 'atk_buff' | 'def_buff' | 'hp_cost' | 'probabilistic_damage';
+export type SkillEffectType = 'hp_recovery' | 'direct_damage' | 'atk_buff' | 'def_buff' | 'hp_cost' | 'probabilistic_damage' | 'def_break' | 'weaken';
 
 export type SkillEffect = {
     effectType: SkillEffectType;

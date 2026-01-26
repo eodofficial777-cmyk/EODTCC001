@@ -6,7 +6,7 @@ import { updateItem } from '@/app/actions/update-item';
 import { useStorage } from '@/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
-import type { Item, Title, AttributeEffect, TriggeredEffect, SecretTrigger, SecretTriggerType } from '@/lib/types';
+import type { Item, Title, AttributeEffect, TriggeredEffect, SecretTrigger, SecretTriggerType, TriggeredEffectType } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
@@ -43,6 +43,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Plus, X, Edit, Trash2 } from 'lucide-react';
+import { FormDescription } from '@/components/ui/form';
 
 
 const itemTypeTranslations: { [key: string]: string } = {
@@ -52,30 +53,29 @@ const itemTypeTranslations: { [key: string]: string } = {
   stat_boost: '能力提升'
 };
 
+const triggeredEffectTypes: { value: TriggeredEffectType; label: string }[] = [
+    { value: 'hp_recovery', label: '恢復HP (HEAL)' },
+    { value: 'hp_cost', label: '扣除HP (COST)' },
+    { value: 'damage_enemy', label: '造成傷害 (DMG)' },
+    { value: 'atk_buff', label: '攻擊力提升 (ATK_UP)' },
+    { value: 'def_buff', label: '防禦力提升 (DEF_UP)' },
+    { value: 'def_break', label: '破防 (DEF_BREAK)' },
+    { value: 'weaken', label: '虛弱 (WEAKEN)' },
+];
+
 function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
     if ('attribute' in effect) { // AttributeEffect
         const op = effect.operator === 'd' ? `${effect.value}` : `${effect.operator} ${effect.value}`;
         return `${effect.attribute.toUpperCase()} ${op}`;
     }
     // TriggeredEffect
-    let desc = `${effect.probability}%機率`;
-    switch(effect.effectType) {
-        case 'hp_recovery':
-            desc += `恢復 ${effect.value} 點 HP`;
-            break;
-        case 'damage_enemy':
-            desc += `造成 ${effect.value} 點傷害`;
-            break;
-        case 'atk_buff':
-            desc += `提升攻擊力 ${Number(effect.value) * 100}%`;
-            break;
-        case 'def_buff':
-            desc += `提升防禦力 ${Number(effect.value) * 100}%`;
-            break;
-        case 'hp_cost':
-            desc += `消耗 ${effect.value} 點 HP`;
-            break;
+    let desc = '';
+    if (effect.probability < 100) {
+        desc = `${effect.probability}%機率 `;
     }
+    const typeLabel = triggeredEffectTypes.find(t => t.value === effect.effectType)?.label || effect.effectType;
+    desc += `${typeLabel}: ${effect.value}`;
+    
     if (effect.duration) {
         desc += `，持續 ${effect.duration} 回合`;
     }
@@ -140,20 +140,10 @@ function ItemEditor({
   const isSpecial = editedItem.itemTypeId === 'special';
 
 
-  const handleEffectChange = (index: number, field: keyof AttributeEffect, value: any) => {
+  const handleEffectChange = (index: number, field: keyof (AttributeEffect | TriggeredEffect), value: any) => {
     setEditedItem(prev => {
         const newEffects = [...(prev.effects || [])];
-        const effect = { ...newEffects[index] } as AttributeEffect;
-        (effect as any)[field] = value;
-        newEffects[index] = effect;
-        return { ...prev, effects: newEffects };
-    });
-  };
-  
-  const handleTriggeredEffectChange = (index: number, field: keyof TriggeredEffect, value: any) => {
-    setEditedItem(prev => {
-        const newEffects = [...(prev.effects || [])];
-        const effect = { ...newEffects[index] } as TriggeredEffect;
+        const effect = { ...newEffects[index] };
         (effect as any)[field] = value;
         newEffects[index] = effect;
         return { ...prev, effects: newEffects };
@@ -175,6 +165,23 @@ function ItemEditor({
   const removeEffect = (index: number) => {
     setEditedItem(prev => ({...prev, effects: prev.effects?.filter((_, i) => i !== index)}));
   };
+  
+  const getValueHelperText = (type?: TriggeredEffectType) => {
+    switch(type) {
+        case 'atk_buff':
+        case 'def_buff':
+        case 'def_break':
+        case 'weaken':
+            return "請輸入乘率，例如 0.5 代表 50%";
+        case 'damage_enemy':
+        case 'hp_cost':
+        case 'hp_recovery':
+            return "請輸入固定數值或骰子表達式 (e.g., 2d6)";
+        default:
+            return "請輸入數值";
+    }
+  }
+
 
   return (
     <Card className="mt-4 bg-muted/30">
@@ -287,9 +294,9 @@ function ItemEditor({
                              <Select value={effect.operator} onValueChange={v => handleEffectChange(index, 'operator', v)}>
                                 <SelectTrigger><SelectValue/></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="+">+</SelectItem>
-                                    <SelectItem value="*">*</SelectItem>
-                                    <SelectItem value="d">d (骰)</SelectItem>
+                                    <SelectItem value="+">加值</SelectItem>
+                                    <SelectItem value="*">乘算</SelectItem>
+                                    <SelectItem value="d">骰子</SelectItem>
                                 </SelectContent>
                             </Select>
                             <Input
@@ -303,34 +310,32 @@ function ItemEditor({
                     {isConsumable && 'trigger' in effect && (
                          <div className="space-y-3">
                            <div className="grid grid-cols-3 gap-2">
-                             <Select value={effect.effectType} onValueChange={v => handleTriggeredEffectChange(index, 'effectType', v)}>
+                             <Select value={effect.effectType} onValueChange={v => handleEffectChange(index, 'effectType', v)}>
                                 <SelectTrigger><SelectValue placeholder="效果類型"/></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="hp_recovery">恢復HP</SelectItem>
-                                    <SelectItem value="damage_enemy">造成傷害</SelectItem>
-                                    <SelectItem value="atk_buff">攻擊加成</SelectItem>
-                                    <SelectItem value="def_buff">防禦加成</SelectItem>
-                                    <SelectItem value="hp_cost">扣除HP</SelectItem>
+                                    {triggeredEffectTypes.map(t => (
+                                        <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                                    ))}
                                 </SelectContent>
                             </Select>
                             <Input
-                                type={effect.effectType === 'atk_buff' || effect.effectType === 'def_buff' ? 'text' : 'number'}
                                 placeholder="數值"
                                 value={effect.value}
-                                onChange={e => handleTriggeredEffectChange(index, 'value', e.target.value)}
+                                onChange={e => handleEffectChange(index, 'value', e.target.value)}
                              />
                              <Input
-                                type="text"
+                                type="number"
                                 placeholder="機率 (0-100)%"
                                 value={effect.probability}
-                                onChange={e => handleTriggeredEffectChange(index, 'probability', e.target.value)}
+                                onChange={e => handleEffectChange(index, 'probability', e.target.value)}
                              />
                            </div>
+                           <FormDescription className="text-xs px-1">{getValueHelperText(effect.effectType)}</FormDescription>
                            <Input
                                 type="number"
                                 placeholder="持續回合數 (選填)"
                                 value={effect.duration || ''}
-                                onChange={e => handleTriggeredEffectChange(index, 'duration', parseInt(e.target.value) || undefined)}
+                                onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)}
                             />
                         </div>
                     )}

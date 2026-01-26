@@ -39,15 +39,18 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Edit, Plus, X, Trash2 } from 'lucide-react';
+import { FormDescription } from '@/components/ui/form';
 
 
-const skillEffectTypes: { value: SkillEffectType; label: string; requiresItem: boolean }[] = [
-    { value: 'hp_recovery', label: '恢復HP', requiresItem: false },
-    { value: 'direct_damage', label: '造成直接傷害', requiresItem: false },
-    { value: 'atk_buff', label: '增加攻擊倍率(%)', requiresItem: false },
-    { value: 'def_buff', label: '增加防禦倍率(%)', requiresItem: false },
-    { value: 'hp_cost', label: '扣除HP', requiresItem: false },
-    { value: 'probabilistic_damage', label: '機率傷害', requiresItem: false },
+const skillEffectTypes: { value: SkillEffectType; label: string }[] = [
+    { value: 'hp_recovery', label: '恢復HP (HEAL)' },
+    { value: 'hp_cost', label: '扣除HP (COST)' },
+    { value: 'direct_damage', label: '直接傷害 (DIRECT_DMG)' },
+    { value: 'probabilistic_damage', label: '機率傷害 (CHANCE_DMG)' },
+    { value: 'atk_buff', label: '攻擊力提升 (ATK_UP)' },
+    { value: 'def_buff', label: '防禦力提升 (DEF_UP)' },
+    { value: 'def_break', label: '破防 (DEF_BREAK)' },
+    { value: 'weaken', label: '虛弱 (WEAKEN)' },
 ];
 
 function formatSkillEffects(effects: SkillEffect[]): string {
@@ -57,8 +60,11 @@ function formatSkillEffects(effects: SkillEffect[]): string {
         if (e.effectType === 'probabilistic_damage') {
             return `${e.probability}%機率造成 ${e.value} 傷害`;
         }
+        if (e.duration) {
+            return `${typeLabel}: ${e.value}, 持續 ${e.duration} 回合`;
+        }
         return `${typeLabel}: ${e.value}`;
-    }).join(', ');
+    }).join('; ');
 }
 
 function SkillEditor({
@@ -93,7 +99,8 @@ function SkillEditor({
             if (value !== 'probabilistic_damage') {
                 delete effect.probability;
             }
-            if (value !== 'atk_buff' && value !== 'def_buff') {
+            const buffTypes: SkillEffectType[] = ['atk_buff', 'def_buff', 'def_break', 'weaken'];
+            if (!buffTypes.includes(value as SkillEffectType)) {
                 delete effect.duration;
             }
             if (value === 'probabilistic_damage' && !effect.probability) {
@@ -121,6 +128,24 @@ function SkillEditor({
         }
         onSave(editedSkill);
     };
+
+    const getValueHelperText = (type?: SkillEffectType) => {
+        switch(type) {
+            case 'atk_buff':
+            case 'def_buff':
+            case 'def_break':
+            case 'weaken':
+                return "請輸入乘率，例如 0.5 代表 50%";
+            case 'direct_damage':
+            case 'hp_cost':
+            case 'hp_recovery':
+                return "請輸入固定數值";
+             case 'probabilistic_damage':
+                return "請輸入傷害值或骰子表達式 (e.g. 2d6)";
+            default:
+                return "請輸入數值或骰子表達式";
+        }
+    }
 
     return (
         <Card className="mt-4 bg-muted/30">
@@ -166,8 +191,11 @@ function SkillEditor({
                                     <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
                                 )}
                             </div>
-                            <Input placeholder="數值 (e.g. 1.5, -10, 2d6)" value={effect.value || ''} onChange={e => handleEffectChange(index, 'value', e.target.value)} />
-                            {(effect.effectType === 'atk_buff' || effect.effectType === 'def_buff') && (
+                            <div className="space-y-1">
+                                <Input placeholder="數值" value={effect.value || ''} onChange={e => handleEffectChange(index, 'value', e.target.value)} />
+                                <FormDescription className="text-xs px-1">{getValueHelperText(effect.effectType)}</FormDescription>
+                            </div>
+                            {['atk_buff', 'def_buff', 'def_break', 'weaken'].includes(effect.effectType) && (
                                 <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value))} />
                             )}
                         </div>
