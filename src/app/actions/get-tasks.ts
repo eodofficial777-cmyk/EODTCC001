@@ -4,6 +4,7 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { Task } from '@/lib/types';
 import { DocumentSnapshot } from 'firebase-admin/firestore';
+import { getGameData } from './get-game-data';
 
 export interface TaskFilter {
     category?: string;
@@ -16,16 +17,22 @@ export interface GetTasksPayload {
     lastVisibleId?: string | null;
 }
 
+// This function now uses the cached game data instead of querying Firestore directly.
 async function getTaskTypeIdsForCategory(category: string): Promise<string[]> {
     if (!category) return [];
     
-    const db = getAdminDb();
-    const q = db.collection('taskTypes').where('category', '==', category);
-    const snapshot = await q.get();
-    
-    if (snapshot.empty) return [];
-    
-    return snapshot.docs.map(doc => doc.id);
+    // Call the cached server action. This will hit the cache and not the database.
+    const { data: gameData, error } = await getGameData();
+
+    if (error || !gameData) {
+        console.error('Failed to get game data for category filter', error);
+        return [];
+    }
+
+    // Filter the already-fetched task types in memory.
+    return gameData.taskTypes
+        .filter(taskType => taskType.category === category)
+        .map(taskType => taskType.id);
 }
 
 
@@ -42,6 +49,7 @@ export async function getTasks(payload: GetTasksPayload) {
         if (taskTypeIds.length > 0) {
             tasksQuery = tasksQuery.where('taskTypeId', 'in', taskTypeIds);
         } else {
+            // If a category is selected but no task types match, return no results.
             return { tasks: [], lastDocId: null };
         }
     }
