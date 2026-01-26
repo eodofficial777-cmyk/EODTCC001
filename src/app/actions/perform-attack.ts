@@ -24,6 +24,8 @@ export interface PerformAttackResult {
     unlockedTitles?: string[];
 }
 
+const BATTLE_COOLDOWN_SECONDS = 20;
+
 function rollDice(diceNotation: string): number {
   if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
   
@@ -79,6 +81,16 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
+      const now = new Date();
+
+      if (user.lastBattleActionTime) {
+        const lastActionDate = user.lastBattleActionTime.toDate();
+        const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
+        if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
+          const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
+          throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
+        }
+      }
 
       // --- [新增] 讀取消耗品資料 ---
       let consumableItem: Item | null = null;
@@ -195,6 +207,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       const userUpdateData: { [key: string]: any } = {
         'statistics.combat_total_damage': FieldValue.increment(finalPlayerDamage),
         'statistics.combat_action_count': FieldValue.increment(1),
+        'lastBattleActionTime': FieldValue.serverTimestamp()
       };
       
       // Zero Damage Trigger Logic

@@ -5,6 +5,8 @@ import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, TriggeredEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
+const BATTLE_COOLDOWN_SECONDS = 20;
+
 // Helper function to parse dice notation
 function rollDice(diceNotation: string): number {
   if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
@@ -74,6 +76,16 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         let user = userDoc.data() as User;
         const item = itemDoc.data() as Item;
         const battle = battleDoc.data() as CombatEncounter;
+        const now = new Date();
+
+        if (user.lastBattleActionTime) {
+            const lastActionDate = user.lastBattleActionTime.toDate();
+            const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
+            if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
+                const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
+                throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
+            }
+        }
 
         if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
         
@@ -139,7 +151,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         userItems.splice(itemIndex, 1);
         const userUpdateData: {[key: string]: any} = {
             items: userItems,
-            [`itemUseCount.${itemId}`]: FieldValue.increment(1)
+            [`itemUseCount.${itemId}`]: FieldValue.increment(1),
+            lastBattleActionTime: FieldValue.serverTimestamp()
         };
         transaction.update(userRef, userUpdateData);
 

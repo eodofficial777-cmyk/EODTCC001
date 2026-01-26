@@ -5,6 +5,8 @@ import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
+const BATTLE_COOLDOWN_SECONDS = 20;
+
 // Helper function to roll dice, needed for probabilistic damage
 function rollDice(diceNotation: string): number {
   if (!diceNotation || typeof diceNotation !== 'string' || !diceNotation.toLowerCase().includes('d')) return 0;
@@ -74,6 +76,16 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
       const skill = skillDoc.data() as Skill;
+      const now = new Date();
+
+      if (user.lastBattleActionTime) {
+        const lastActionDate = user.lastBattleActionTime.toDate();
+        const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
+        if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
+            const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
+            throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
+        }
+      }
       
       if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
       
@@ -170,6 +182,9 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
           skillCooldowns: skillCooldowns,
         },
       });
+
+      // Update user's last action timestamp
+      transaction.update(userRef, { lastBattleActionTime: FieldValue.serverTimestamp() });
 
       // Log the action
       const finalLogMessage = logMessages.length > 0 ? logMessages.join(' ') : `${user.roleName} 使用了「${skill.name}」。`;

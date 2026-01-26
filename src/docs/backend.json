@@ -118,6 +118,11 @@
             "type": "object",
             "description": "A map of item IDs to the number of times the user has used them.",
             "additionalProperties": { "type": "number" }
+        },
+        "lastBattleActionTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Timestamp of the user's last action in a battle to enforce cooldowns."
         }
       },
       "required": [

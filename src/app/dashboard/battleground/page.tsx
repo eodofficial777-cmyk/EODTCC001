@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -30,6 +31,8 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription, DialogClose } from '@/components/ui/dialog';
 import { getGameData } from '@/app/actions/get-game-data';
+
+const BATTLE_COOLDOWN_SECONDS = 20;
 
 // --- Sub-components for better organization ---
 
@@ -320,7 +323,7 @@ const MonsterCard = ({ monster, isAttackable, onSelect, actionContext }: { monst
 const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCooldownEnd: () => void }) => {
     const [remainingTime, setRemainingTime] = useState(0);
     const progressRef = useRef(0);
-    const totalDuration = 20 * 1000; // 20 seconds in ms
+    const totalDuration = BATTLE_COOLDOWN_SECONDS * 1000;
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -350,7 +353,7 @@ const ActionCooldown = ({ cooldown, onCooldownEnd }: { cooldown: number, onCoold
         animationFrameId = requestAnimationFrame(frame);
 
         return () => cancelAnimationFrame(animationFrameId);
-    }, [cooldown, onCooldownEnd]);
+    }, [cooldown, onCooldownEnd, totalDuration]);
 
     if (cooldown === 0 || remainingTime <= 0) {
         return null;
@@ -469,6 +472,19 @@ export default function BattlegroundPage() {
   const [actionCooldown, setActionCooldown] = useState<number>(0);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
   
+  useEffect(() => {
+    if (userData?.lastBattleActionTime) {
+        const lastActionTimestamp = userData.lastBattleActionTime.toDate().getTime();
+        const now = Date.now();
+        const elapsed = now - lastActionTimestamp;
+        const cooldownPeriod = BATTLE_COOLDOWN_SECONDS * 1000;
+
+        if (elapsed < cooldownPeriod) {
+            setActionCooldown(lastActionTimestamp);
+        }
+    }
+  }, [userData]);
+
   const participantData = useMemo(() => isBattleActiveForState ? currentBattle?.participants?.[user?.uid ?? ''] : undefined, [currentBattle, user, isBattleActiveForState]);
   const battleHP = participantData?.hp;
   const supportedFaction = participantData?.supportedFaction;
@@ -480,7 +496,7 @@ export default function BattlegroundPage() {
   const playerTargetFaction = isWanderer ? supportedFaction : userData?.factionId;
   const combatStatus = currentBattle?.status;
   const hasFallen = battleHP !== undefined && battleHP <= 0;
-  const isOnCooldown = actionCooldown > 0;
+  const isOnCooldown = actionCooldown > 0 && (Date.now() - actionCooldown < BATTLE_COOLDOWN_SECONDS * 1000);
   
   const battleEndTime = useMemo(() => {
     if (currentBattle?.status === 'active' && currentBattle.startTime) {
@@ -525,7 +541,7 @@ export default function BattlegroundPage() {
             supportedFaction: supportedFaction || null
         });
         if (error) throw new Error(error);
-        mutateBattle();
+        mutate();
         setActionCooldown(Date.now());
     } catch (error: any) {
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
@@ -548,7 +564,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
-      mutateBattle();
+      mutate();
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
@@ -580,8 +596,7 @@ export default function BattlegroundPage() {
       });
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
-      mutateBattle();
-      mutateUser(); // Re-fetch user data to update inventory
+      mutate(); // Re-fetch user data to update inventory & timestamp
       setActionCooldown(Date.now());
     } catch (error: any) {
       toast({ variant: 'destructive', title: '道具使用失敗', description: error.message });
@@ -607,11 +622,8 @@ export default function BattlegroundPage() {
     const itemBeingToggled = allItems.find(i => i.id === itemId);
     if (!itemBeingToggled) return;
     
-    const isEquipping = !equippedItems.includes(itemId);
-    
-    // Determine new equipment list
     let newEquipped = [...equippedItems];
-    if (isEquipping) {
+    if (!equippedItems.includes(itemId)) {
         if (newEquipped.length >= 2) {
             toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
             return;
@@ -621,37 +633,13 @@ export default function BattlegroundPage() {
         newEquipped = newEquipped.filter(id => id !== itemId);
     }
     
-    // 1. Get current HP
-    const oldCurrentHP = participantData?.hp ?? userData.attributes.hp;
+    const currentHP = participantData?.hp ?? userData.attributes.hp;
 
-    // 2. Calculate NEW max HP
-    let newMaxHP = userData.attributes.hp;
-    newEquipped.forEach(eqId => {
-        const item = allItems.find(i => i.id === eqId);
-        item?.effects?.forEach(effect => {
-            if ('attribute' in effect && effect.attribute === 'hp' && effect.operator === '+') {
-                newMaxHP += Number(effect.value) || 0;
-            }
-        });
-    });
-
-    // 3. Determine NEW current HP
-    let newCurrentHP;
-    if (isEquipping) {
-        // When equipping, current HP does not change.
-        newCurrentHP = oldCurrentHP;
-    } else {
-        // When unequipping, cap the current HP at the new, lower max HP.
-        newCurrentHP = Math.min(oldCurrentHP, newMaxHP);
-    }
-
-
-    // 4. Update Firestore
     const participants = {
         ...(currentBattle.participants || {}),
         [user.uid]: {
             ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
-            hp: newCurrentHP,
+            hp: currentHP,
             equippedItems: newEquipped
         }
     };

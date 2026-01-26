@@ -48,6 +48,7 @@ export interface User {
   statistics?: Record<string, number>;
   hiddenCounters?: Record<string, number>;
   lastParticipatedBattleId?: string;
+  lastBattleActionTime?: any; // Firestore Timestamp
 }
 
 export interface Task {
