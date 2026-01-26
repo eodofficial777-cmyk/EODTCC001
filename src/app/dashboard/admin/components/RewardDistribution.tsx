@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { distributeRewards, FilterCriteria } from '@/app/actions/distribute-rewards';
-import type { User, Item, Title } from '@/lib/types';
+import type { Item, Title } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
+import { UserSearchComboBox } from '@/components/admin/UserSearchComboBox';
 import {
   Card,
   CardHeader,
@@ -39,19 +40,19 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { RotateCcw } from 'lucide-react';
 
 
-export default function RewardDistribution({ users, items, titles, isLoading, onRefreshUsers }: { users: User[], items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void }) {
+export default function RewardDistribution({ items, titles, isLoading, onRefreshUsers }: { items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void }) {
     const { toast } = useToast();
     const [mode, setMode] = useState<'filter' | 'single'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
     const [rewards, setRewards] = useState({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
-    const [selectedUser, setSelectedUser] = useState<string>('');
+    const [selectedUser, setSelectedUser] = useState<string | null>(null);
     const [preview, setPreview] = useState<{ count: number; users: { id: string; roleName: string }[] } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
 
     const handleReset = () => {
         setFilters({});
         setRewards({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
-        setSelectedUser('');
+        setSelectedUser(null);
         setPreview(null);
         toast({ title: '已重設', description: '所有篩選和獎勵條件都已清空。' });
     };
@@ -143,7 +144,7 @@ export default function RewardDistribution({ users, items, titles, isLoading, on
                     <CardTitle>1. 選擇目標</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUser('') }} className="mb-4">
+                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUser(null); }} className="mb-4">
                         <div className="flex items-center space-x-2"><RadioGroupItem value="filter" id="filter" /><Label htmlFor="filter">複合篩選</Label></div>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="single" id="single" /><Label htmlFor="single">指定單一玩家</Label></div>
                     </RadioGroup>
@@ -233,12 +234,7 @@ export default function RewardDistribution({ users, items, titles, isLoading, on
                         </div>
                     )}
                     {mode === 'single' && (
-                        <Select onValueChange={setSelectedUser} value={selectedUser}>
-                            <SelectTrigger><SelectValue placeholder="選擇一個玩家..." /></SelectTrigger>
-                            <SelectContent>
-                                {users.map(u => <SelectItem key={u.id} value={u.id}>{u.roleName}</SelectItem>)}
-                            </SelectContent>
-                        </Select>
+                        <UserSearchComboBox onSelect={setSelectedUser} />
                     )}
                 </CardContent>
             </Card>

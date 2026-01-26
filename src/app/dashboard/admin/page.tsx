@@ -272,7 +272,6 @@ export default function AdminPage() {
               </TabsContent>
                <TabsContent value="rewards">
                   <RewardDistribution
-                    users={users}
                     items={items}
                     titles={titles}
                     isLoading={isLoading}
