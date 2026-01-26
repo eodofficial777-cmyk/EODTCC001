@@ -254,6 +254,7 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                         <span className="font-mono">{currentHP} / {maxHP}</span>
                     </div>
                     <Progress value={(currentHP / (maxHP || 1)) * 100} className="h-3 bg-green-500/20 [&>div]:bg-green-500" />
+                    <p className="text-xs text-muted-foreground text-center pt-1">HP歸零後無法恢復，將視為受傷狀態無法重回戰場。</p>
                 </div>
                 <div className="grid grid-cols-1 gap-4">
                    <div className="flex flex-col gap-1 border p-2 rounded-md">
