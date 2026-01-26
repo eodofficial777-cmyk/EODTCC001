@@ -66,7 +66,7 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
             honorPoints: 0,
             currency: 50,
             totalCurrencyEarned: 50,
-            titles: ['title005'],
+            titles: [],
             equipment: [],
             items: [],
             tasks: [],
