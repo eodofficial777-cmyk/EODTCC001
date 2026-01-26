@@ -43,7 +43,6 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Plus, X, Edit, Trash2 } from 'lucide-react';
-import { FormDescription } from '@/components/ui/form';
 
 
 const itemTypeTranslations: { [key: string]: string } = {
@@ -330,7 +329,7 @@ function ItemEditor({
                                 onChange={e => handleEffectChange(index, 'probability', e.target.value)}
                              />
                            </div>
-                           <FormDescription className="text-xs px-1">{getValueHelperText(effect.effectType)}</FormDescription>
+                           <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
                            <Input
                                 type="number"
                                 placeholder="持續回合數 (選填)"

@@ -39,7 +39,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Edit, Plus, X, Trash2 } from 'lucide-react';
-import { FormDescription } from '@/components/ui/form';
 
 
 const skillEffectTypes: { value: SkillEffectType; label: string }[] = [
@@ -193,7 +192,7 @@ function SkillEditor({
                             </div>
                             <div className="space-y-1">
                                 <Input placeholder="數值" value={effect.value || ''} onChange={e => handleEffectChange(index, 'value', e.target.value)} />
-                                <FormDescription className="text-xs px-1">{getValueHelperText(effect.effectType)}</FormDescription>
+                                <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
                             </div>
                             {['atk_buff', 'def_buff', 'def_break', 'weaken'].includes(effect.effectType) && (
                                 <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value))} />
