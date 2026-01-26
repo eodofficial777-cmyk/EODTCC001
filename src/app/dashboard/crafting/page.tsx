@@ -77,7 +77,7 @@ function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
             desc += `提升防禦力 ${effect.value}%`;
             break;
         case 'hp_cost':
-            desc += `消耗 ${effect.value} HP`;
+            desc += `消耗 ${effect.value} 點 HP`;
             break;
     }
     if (effect.duration) {
@@ -236,13 +236,14 @@ export default function CraftingPage() {
   const targettableItems = useMemo(() => {
     if (!staticData || !selectedBaseId || !selectedMaterialId) return [];
     
-    const matchingRecipe = staticData.craftRecipes.find(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
-    if (!matchingRecipe) return [];
+    const matchingRecipes = staticData.craftRecipes.filter(r => r.baseItemId === selectedBaseId && r.materialItemId === selectedMaterialId);
+    if (matchingRecipes.length === 0) return [];
     
-    const targetItem = itemsById.get(matchingRecipe.resultItemId);
-    if (!targetItem) return [];
+    const targetItems = matchingRecipes
+      .map(recipe => itemsById.get(recipe.resultItemId))
+      .filter((item): item is Item => !!item);
 
-    return [targetItem];
+    return targetItems;
 
   }, [staticData, selectedBaseId, selectedMaterialId, itemsById]);
   
