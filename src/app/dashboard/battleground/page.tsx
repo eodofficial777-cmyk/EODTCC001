@@ -461,21 +461,11 @@ export default function BattlegroundPage() {
         snapshot.forEach((child) => {
             logsArray.push({ id: child.key!, ...child.val() } as CombatLog);
         });
-        setBattleLogs(logsArray);
+        setBattleLogs(logsArray.reverse());
     });
 
     return () => unsubscribe();
   }, [database, currentBattle?.id]);
-
-
-  useEffect(() => {
-    if (scrollAreaRef.current) {
-        const scrollContainer = scrollAreaRef.current.querySelector('div:first-child > div:first-child');
-        if (scrollContainer) {
-            scrollContainer.scrollTop = scrollContainer.scrollHeight;
-        }
-    }
-  }, [displayedLogs]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [actionCooldown, setActionCooldown] = useState<number>(0);
@@ -659,34 +649,30 @@ export default function BattlegroundPage() {
     }
     
     const currentHP = participantData?.hp ?? userData.attributes.hp;
-
-    const participants = {
-        ...(currentBattle.participants || {}),
-        [user.uid]: {
-            ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
-            hp: currentHP,
-            equippedItems: newEquipped
-        }
-    };
-    
     const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
-    await updateDoc(battleDocRef, { participants });
+    
+    // Using dot notation to prevent race conditions
+    await updateDoc(battleDocRef, {
+        [`participants.${user.uid}.equippedItems`]: newEquipped,
+        [`participants.${user.uid}.hp`]: currentHP,
+        [`participants.${user.uid}.roleName`]: userData.roleName,
+        [`participants.${user.uid}.factionId`]: userData.factionId,
+    });
     mutateBattle();
   }
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
-      if (!isWanderer || combatStatus === 'ended' || supportedFaction || !user || !currentBattle || !firestore) return;
-
-      const participants = {
-        ...(currentBattle.participants || {}),
-        [user.uid]: {
-            ...(participantData || { hp: userData?.attributes.hp, roleName: userData?.roleName, factionId: userData?.factionId }),
-            supportedFaction: factionId
-        }
-      };
+      if (!isWanderer || combatStatus === 'ended' || supportedFaction || !user || !currentBattle || !firestore || !userData) return;
 
       const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
-      await updateDoc(battleDocRef, { participants });
+      
+      // Using dot notation to prevent race conditions
+      await updateDoc(battleDocRef, {
+          [`participants.${user.uid}.supportedFaction`]: factionId,
+          [`participants.${user.uid}.hp`]: participantData?.hp ?? userData.attributes.hp,
+          [`participants.${user.uid}.roleName`]: userData.roleName,
+          [`participants.${user.uid}.factionId`]: userData.factionId,
+      });
       mutateBattle();
   }
   
@@ -727,7 +713,7 @@ export default function BattlegroundPage() {
                 }}>確認繼續</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
-    </AlertDialog>
+    </>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Battle Area */}
         <div className="lg:col-span-2 space-y-4">
