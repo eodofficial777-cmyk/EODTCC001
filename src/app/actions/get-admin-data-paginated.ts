@@ -141,3 +141,50 @@ export async function getAdminStaticData(): Promise<{
         return { error: '無法獲取遊戲靜態設定資料。' };
     }
 }
+
+export async function getSubmissionsPaginated({ 
+    limit = 20, 
+    lastVisibleId, 
+    userName, 
+    status 
+}: { 
+    limit?: number; 
+    lastVisibleId?: string | null; 
+    userName?: string; 
+    status?: 'all' | 'approved' | 'pending' | 'rejected';
+}) {
+    const db = getAdminDb();
+    let query: FirebaseFirestore.Query = db.collection('tasks');
+
+    if (userName) {
+        // This requires an index on userName. Firestore will prompt to create it if it's missing.
+        query = query.where('userName', '==', userName);
+    }
+
+    if (status && status !== 'all') {
+        // This might require a composite index if combined with userName
+        query = query.where('status', '==', status);
+    }
+    
+    query = query.orderBy('submissionDate', 'desc');
+
+    if (lastVisibleId) {
+        const lastVisibleDoc = await getDocById('tasks', lastVisibleId);
+        if (lastVisibleDoc.exists) {
+            query = query.startAfter(lastVisibleDoc);
+        }
+    }
+
+    query = query.limit(limit);
+    const snapshot = await query.get();
+
+    const tasks = snapshot.docs.map(doc => ({
+        ...doc.data(),
+        id: doc.id,
+        submissionDate: doc.data().submissionDate?.toDate ? doc.data().submissionDate.toDate().toISOString() : new Date().toISOString(),
+    } as Task));
+
+    const lastDocId = snapshot.docs.length === limit ? snapshot.docs[snapshot.docs.length - 1]?.id || null : null;
+
+    return { tasks, lastDocId };
+}

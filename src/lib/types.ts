@@ -59,6 +59,7 @@ export interface Task {
   submissionDate: any; // Firestore Timestamp
   status: 'pending' | 'approved' | 'rejected';
   factionContribution?: 'yelu' | 'association' | 'none';
+  adminComment?: string;
 }
 
 export interface TaskType {

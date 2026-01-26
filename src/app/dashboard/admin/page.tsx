@@ -19,7 +19,7 @@ import { getAdminStaticData } from '@/app/actions/get-admin-data-paginated';
 import Link from 'next/link';
 import type { User, TaskType, Item, CraftRecipe, Skill, Title, AdminNotification } from '@/lib/types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Terminal, Hammer, PackagePlus, WandSparkles, History, Award, Swords, Sparkles, Trophy, Bell, ShieldCheck } from 'lucide-react';
+import { Terminal, Hammer, PackagePlus, WandSparkles, History, Award, Swords, Sparkles, Trophy, Bell, ShieldCheck, Archive } from 'lucide-react';
 import { useDoc, useFirestore, useMemoFirebase, useCollection, useUser } from '@/firebase';
 import { doc, collection, query, orderBy, limit, writeBatch } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -33,6 +33,7 @@ import SkillManagement from './components/SkillManagement';
 import TitleManagement from './components/TitleManagement';
 import BattleManagement from './components/BattleManagement';
 import RewardDistribution from './components/RewardDistribution';
+import SubmissionManagement from './components/SubmissionManagement';
 
 
 export default function AdminPage() {
@@ -189,6 +190,7 @@ export default function AdminPage() {
     { value: 'notifications', label: '系統通知', icon: Bell },
     { value: 'accounts', label: '帳號審核', icon: ShieldCheck },
     { value: 'tasks', label: '任務中心', icon: Hammer },
+    { value: 'submissions', label: '投稿管理', icon: Archive },
     { value: 'store', label: '商店道具', icon: PackagePlus },
     { value: 'crafting', label: '裝備合成', icon: WandSparkles },
     { value: 'battle', label: '共鬥管理', icon: Swords },
@@ -209,7 +211,7 @@ export default function AdminPage() {
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="accounts" className="w-full">
-            <TabsList className="flex flex-wrap h-auto sm:grid sm:h-auto sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10">
+            <TabsList className="flex flex-wrap h-auto sm:grid sm:h-auto sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-11">
               {tabs.map(tab => (
                 <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
               ))}
@@ -230,10 +232,12 @@ export default function AdminPage() {
                     onRefresh={() => fetchSpecificData('taskTypes')}
                 />
               </TabsContent>
+              <TabsContent value="submissions">
+                <SubmissionManagement taskTypes={taskTypes} />
+              </TabsContent>
               <TabsContent value="store">
                  <StoreManagement
                     items={items}
-                    titles={titles}
                     onItemUpdated={handleLocalItemUpdate}
                     isLoading={isLoading}
                  />
