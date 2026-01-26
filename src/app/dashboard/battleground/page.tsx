@@ -86,18 +86,17 @@ function formatEffect(effect: AttributeEffect | TriggeredEffect | ActiveBuff | S
 
 
 const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, onRefresh: () => void }) => {
-    const [timeLeft, setTimeLeft] = useState('');
+    const [timeLeft, setTimeLeft] = useState('00:00:00');
+    const [isExpired, setIsExpired] = useState(false);
 
-    const onCountdownFinished = useCallback(() => {
-        onRefresh();
-    }, [onRefresh]);
-
+    useEffect(() => {
+        setIsExpired(false);
+    }, [battle?.id]);
 
     useEffect(() => {
         if (!battle) return;
 
         let targetTime: Date | null = null;
-        // Firestore timestamps can be null, so check before calling toDate()
         if (battle.status === 'preparing' && battle.preparationEndTime) {
             targetTime = battle.preparationEndTime.toDate();
         } else if (battle.status === 'active' && battle.startTime) {
@@ -115,12 +114,15 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
             const difference = targetTime!.getTime() - now.getTime();
 
             if (difference <= 0) {
-                setTimeLeft('00:00:00');
                 clearInterval(interval);
-                onCountdownFinished();
+                setTimeLeft('00:00:00');
+                if (!isExpired) {
+                    setIsExpired(true);
+                    onRefresh();
+                }
                 return;
             }
-
+            
             const hours = Math.floor(difference / (1000 * 60 * 60));
             const minutes = Math.floor((difference / 1000 / 60) % 60);
             const seconds = Math.floor((difference / 1000) % 60);
@@ -130,7 +132,7 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
         return () => clearInterval(interval);
 
-    }, [battle, onCountdownFinished]);
+    }, [battle, onRefresh, isExpired]);
 
     if (!battle || (battle.status !== 'preparing' && battle.status !== 'active')) {
         return (
@@ -436,8 +438,6 @@ export default function BattlegroundPage() {
   const allItems = staticData?.items;
   const availableSkills = staticData?.skills;
 
-  const isBattleActiveForState = currentBattle && ['preparing', 'active'].includes(currentBattle.status);
-
   const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
   const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
 
@@ -485,7 +485,7 @@ export default function BattlegroundPage() {
     }
   }, [userData]);
 
-  const participantData = useMemo(() => isBattleActiveForState ? currentBattle?.participants?.[user?.uid ?? ''] : undefined, [currentBattle, user, isBattleActiveForState]);
+  const participantData = useMemo(() => currentBattle?.participants?.[user?.uid ?? ''], [currentBattle, user]);
   const battleHP = participantData?.hp;
   const supportedFaction = participantData?.supportedFaction;
   const equippedItems = participantData?.equippedItems || [];
@@ -688,7 +688,7 @@ export default function BattlegroundPage() {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
   
-  const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status);
+  const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
   const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
 
   return (
@@ -1060,3 +1060,4 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
