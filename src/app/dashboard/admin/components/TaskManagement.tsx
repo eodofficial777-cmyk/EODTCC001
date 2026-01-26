@@ -1,0 +1,334 @@
+'use client';
+import { useState, useCallback, useEffect } from 'react';
+import Link from 'next/link';
+
+import { useToast } from '@/hooks/use-toast';
+import { getPendingTasksPaginated } from '@/app/actions/get-admin-data-paginated';
+import { updateTaskType } from '@/app/actions/update-task-type';
+import { updateTaskStatus } from '@/app/actions/update-task-status';
+
+import type { Task, TaskType, Item, Title } from '@/lib/types';
+
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardFooter,
+} from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogTrigger,
+  DialogClose,
+} from '@/components/ui/dialog';
+import { RefreshCw, ThumbsUp, ThumbsDown, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
+
+function TaskTypeEditor({
+  taskType,
+  onSave,
+  onCancel,
+  isSaving,
+  items,
+  titles,
+}: {
+  taskType: Partial<TaskType>;
+  onSave: (task: Partial<TaskType>) => void;
+  onCancel: () => void;
+  isSaving: boolean;
+  items: any[];
+  titles: any[];
+}) {
+  const [editedTask, setEditedTask] = useState(taskType);
+
+  const handleSave = () => {
+    if (!editedTask.name || !editedTask.id) {
+        alert('ID 和名稱為必填項目');
+        return;
+    }
+    onSave(editedTask);
+  };
+
+  return (
+    <Card className="mt-4 bg-muted/30">
+      <CardHeader>
+        <CardTitle>{taskType.id ? '編輯任務類型' : '新增任務類型'}</CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-2">
+            <Label htmlFor="task-id">ID (英文，不可重複)</Label>
+            <Input id="task-id" value={editedTask.id || ''} onChange={e => setEditedTask({...editedTask, id: e.target.value })} disabled={!!taskType.id} placeholder="例如：main, general-1"/>
+        </div>
+        <div className="space-y-2">
+            <Label htmlFor="task-name">名稱</Label>
+            <Input id="task-name" value={editedTask.name || ''} onChange={e => setEditedTask({...editedTask, name: e.target.value })} placeholder="例如：主線任務、夜鷺主線一"/>
+        </div>
+        <div className="space-y-2">
+             <Label htmlFor="task-category">類型 (自定義分類)</Label>
+             <Input id="task-category" value={editedTask.category || ''} onChange={e => setEditedTask({...editedTask, category: e.target.value })} placeholder="例如: 主線, 支線, 活動"/>
+        </div>
+        <div className="md:col-span-2 space-y-2">
+            <Label htmlFor="task-desc">描述</Label>
+            <Input id="task-desc" value={editedTask.description || ''} onChange={e => setEditedTask({...editedTask, description: e.target.value })} placeholder="任務的詳細說明"/>
+        </div>
+         <div className="space-y-2">
+            <Label htmlFor="task-honor">榮譽點</Label>
+            <Input id="task-honor" type="number" value={editedTask.honorPoints || 0} onChange={e => setEditedTask({...editedTask, honorPoints: parseInt(e.target.value) || 0 })} />
+        </div>
+         <div className="space-y-2">
+            <Label htmlFor="task-currency">貨幣</Label>
+            <Input id="task-currency" type="number" value={editedTask.currency || 0} onChange={e => setEditedTask({...editedTask, currency: parseInt(e.target.value) || 0 })} />
+        </div>
+        <div className="space-y-2">
+            <Label htmlFor="task-title">稱號獎勵 (選填)</Label>
+            <Select onValueChange={(value) => setEditedTask({ ...editedTask, titleAwarded: value === 'none' ? undefined : value })} value={editedTask.titleAwarded || 'none'}>
+                <SelectTrigger id="task-title">
+                    <SelectValue placeholder="選擇稱號獎勵" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="none">無</SelectItem>
+                    {titles.map(title => (
+                        <SelectItem key={title.id} value={title.id}>{title.name}</SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+        <div className="space-y-2">
+            <Label htmlFor="task-item">物品獎勵 (選填)</Label>
+            <Select onValueChange={(value) => setEditedTask({ ...editedTask, itemAwarded: value === 'none' ? undefined : value })} value={editedTask.itemAwarded || 'none'}>
+                <SelectTrigger id="task-item">
+                    <SelectValue placeholder="選擇物品獎勵" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="none">無</SelectItem>
+                     {items.map(item => (
+                        <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+        <div className="flex items-center space-x-2">
+            <Checkbox 
+                id="requires-approval" 
+                checked={editedTask.requiresApproval} 
+                onCheckedChange={checked => setEditedTask({...editedTask, requiresApproval: !!checked})}
+            />
+            <Label htmlFor="requires-approval" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                任務須經審核
+            </Label>
+        </div>
+        <div className="flex items-center space-x-2">
+            <Checkbox 
+                id="single-submission" 
+                checked={editedTask.singleSubmission}
+                onCheckedChange={checked => setEditedTask({...editedTask, singleSubmission: !!checked})}
+            />
+            <Label htmlFor="single-submission" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                任務只能繳交一次
+            </Label>
+        </div>
+      </CardContent>
+      <CardFooter className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onCancel}>取消</Button>
+        <Button onClick={handleSave} disabled={isSaving}>{isSaving ? "儲存中..." : "儲存"}</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+export default function TaskManagement({ taskTypes, items, titles, onRefresh }: { taskTypes: TaskType[], items: Item[], titles: Title[], onRefresh: () => void }) {
+  const { toast } = useToast();
+  const [isSaving, setIsSaving] = useState(false);
+  const [isProcessing, setIsProcessing] = useState<Record<string, boolean>>({});
+  const [editingTask, setEditingTask] = useState<Partial<TaskType> | null>(null);
+  const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [lastTaskId, setLastTaskId] = useState<string | null>(null);
+
+  const fetchTasks = useCallback(async (loadMore = false) => {
+    if (!loadMore) {
+        setIsLoading(true);
+        setPendingTasks([]);
+        setLastTaskId(null);
+    } else {
+        setIsLoadingMore(true);
+    }
+
+    try {
+        const result = await getPendingTasksPaginated({ lastVisibleId: loadMore ? lastTaskId : null });
+        if (result.error) throw new Error(result.error);
+        
+        setPendingTasks(prev => loadMore ? [...prev, ...result.tasks] : result.tasks);
+        setLastTaskId(result.lastDocId);
+    } catch(e: any) {
+        toast({ variant: 'destructive', title: '讀取待審核任務失敗', description: e.message });
+    } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+    }
+  }, [lastTaskId, toast]);
+
+  useEffect(() => {
+    fetchTasks();
+  }, [fetchTasks]);
+
+  const handleUpdateStatus = async (task: Task, status: 'approved' | 'rejected') => {
+    setIsProcessing(prev => ({...prev, [task.id]: true}));
+    try {
+        const result = await updateTaskStatus({ taskId: task.id, status });
+        if (result.error) throw new Error(result.error);
+        toast({ title: '成功', description: `任務「${task.title}」已${status === 'approved' ? '批准' : '拒絕'}`});
+        fetchTasks(); // Re-fetch to update the list
+    } catch(e: any) {
+        toast({ variant: 'destructive', title: '操作失敗', description: e.message });
+    } finally {
+        setIsProcessing(prev => ({...prev, [task.id]: false}));
+    }
+  }
+  
+  const handleSaveType = async (taskData: Partial<TaskType>) => {
+    setIsSaving(true);
+    try {
+        const result = await updateTaskType(taskData as TaskType & { id: string });
+        if (result.error) throw new Error(result.error);
+        toast({ title: '成功', description: '任務類型已儲存。' });
+        setEditingTask(null);
+        onRefresh();
+    } catch (error: any) {
+        toast({ variant: 'destructive', title: '儲存失败', description: error.message });
+    } finally {
+        setIsSaving(false);
+    }
+  };
+
+  const getTaskTypeName = (id: string) => taskTypes.find(t => t.id === id)?.name || id;
+
+  return (
+    <div>
+        <div className="flex justify-between items-center mb-4">
+          <div>
+            <h3 className="text-lg font-semibold">任務中心</h3>
+            <p className="text-muted-foreground mt-1 text-sm">
+                審核玩家提交的任務，並管理可用的任務類型。
+            </p>
+          </div>
+          <Button onClick={() => fetchTasks(false)} variant="outline" size="icon" disabled={isLoading}>
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+          </Button>
+        </div>
+        
+        <Card>
+            <CardHeader><CardTitle>待審核任務</CardTitle></CardHeader>
+            <CardContent>
+                <Table>
+                    <TableHeader><TableRow><TableHead>提交者</TableHead><TableHead>任務</TableHead><TableHead>連結</TableHead><TableHead className="text-right">操作</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                        {isLoading ? <TableRow><TableCell colSpan={4}><Skeleton className="w-full h-10"/></TableCell></TableRow>
+                        : pendingTasks.length > 0 ? pendingTasks.map(task => (
+                            <TableRow key={task.id}>
+                                <TableCell>{task.userName}</TableCell>
+                                <TableCell>
+                                    <p className="font-medium">{task.title}</p>
+                                    <p className="text-xs text-muted-foreground">{getTaskTypeName(task.taskTypeId)}</p>
+                                </TableCell>
+                                <TableCell><Link href={task.submissionUrl} target="_blank" className="text-primary hover:underline">查看噗文</Link></TableCell>
+                                <TableCell className="text-right space-x-2">
+                                    <Button size="icon" variant="ghost" className="text-green-500 hover:text-green-600" onClick={() => handleUpdateStatus(task, 'approved')} disabled={isProcessing[task.id]}><ThumbsUp className="h-4 w-4"/></Button>
+                                    <Button size="icon" variant="ghost" className="text-red-500 hover:text-red-600" onClick={() => handleUpdateStatus(task, 'rejected')} disabled={isProcessing[task.id]}><ThumbsDown className="h-4 w-4"/></Button>
+                                </TableCell>
+                            </TableRow>
+                        )) : <TableRow><TableCell colSpan={4} className="h-24 text-center">沒有待審核的任務</TableCell></TableRow>}
+                    </TableBody>
+                </Table>
+                 {lastTaskId && (
+                    <div className="flex justify-center mt-4">
+                        <Button onClick={() => fetchTasks(true)} disabled={isLoadingMore}>
+                            {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> 載入中...</> : '載入更多'}
+                        </Button>
+                    </div>
+                )}
+            </CardContent>
+        </Card>
+
+        <div className="mt-8">
+          <div className="flex justify-between items-center mb-4">
+              <div>
+                  <h3 className="text-lg font-semibold">任務類型管理</h3>
+                  <p className="text-muted-foreground mt-1 text-sm">
+                      新增、編輯或刪除玩家可提交的任務種類。
+                  </p>
+              </div>
+              <Button onClick={() => setEditingTask({})} disabled={!!editingTask}>
+                  新增任務類型
+              </Button>
+          </div>
+          {editingTask && (
+              <TaskTypeEditor 
+                  taskType={editingTask}
+                  onSave={handleSaveType}
+                  onCancel={() => setEditingTask(null)}
+                  isSaving={isSaving}
+                  items={items}
+                  titles={titles}
+              />
+          )}
+          <div className="border rounded-md mt-4">
+              <Table>
+                  <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>名稱</TableHead><TableHead>分類</TableHead><TableHead>榮譽</TableHead><TableHead>貨幣</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
+                  <TableBody>
+                   {isLoading ? Array.from({ length: 3 }).map((_, i) => <TableRow key={i}><TableCell colSpan={6}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
+                  : taskTypes.length === 0 ? <TableRow><TableCell colSpan={6} className="text-center h-24">尚未建立任何任務類型</TableCell></TableRow>
+                  : taskTypes.map(task => (
+                      <TableRow key={task.id}>
+                          <TableCell className="font-mono">{task.id}</TableCell>
+                          <TableCell className="font-medium">{task.name}</TableCell>
+                          <TableCell>{task.category}</TableCell>
+                          <TableCell>{task.honorPoints}</TableCell>
+                          <TableCell>{task.currency}</TableCell>
+                          <TableCell className="space-x-2">
+                              <Button variant="ghost" size="icon" onClick={() => setEditingTask(task)}><Edit className="h-4 w-4"/></Button>
+                               <Dialog>
+                                  <DialogTrigger asChild><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive"><Trash2 className="h-4 w-4"/></Button></DialogTrigger>
+                                  <DialogContent>
+                                      <DialogHeader><DialogTitle>確認刪除</DialogTitle><DialogDescription>您確定要刪除「{task.name}」這個任務類型嗎？</DialogDescription></DialogHeader>
+                                      <DialogFooter>
+                                          <DialogClose asChild><Button variant="outline">取消</Button></DialogClose>
+                                          <Button variant="destructive" onClick={() => handleSaveType({...task, id: task.id, _delete: true})}>刪除</Button>
+                                      </DialogFooter>
+                                  </DialogContent>
+                              </Dialog>
+                          </TableCell>
+                      </TableRow>
+                  ))}
+                  </TableBody>
+              </Table>
+          </div>
+        </div>
+    </div>
+  );
+}
