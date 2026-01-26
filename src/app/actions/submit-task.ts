@@ -14,7 +14,7 @@ interface SubmitTaskPayload {
   userFactionId: string;
   taskTypeId: string;
   submissionUrl: string;
-  title: string;
+  title?: string;
   factionContribution?: 'yelu' | 'association' | 'none';
 }
 
@@ -29,7 +29,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     factionContribution,
   } = payload;
   
-  if (!userId || !taskTypeId || !submissionUrl || !title) {
+  if (!userId || !taskTypeId || !submissionUrl) {
     return { error: '缺少必要的提交資訊。' };
   }
   
@@ -104,7 +104,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
         userName,
         userFactionId,
         taskTypeId,
-        title,
+        title: title || '',
         submissionUrl,
         honorPointsAwarded: taskType.honorPoints,
         currencyAwarded: taskType.currency,

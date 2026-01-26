@@ -68,7 +68,7 @@ const formSchema = z.object({
     .string()
     .url('請輸入有效的網址')
     .startsWith('https://www.plurk.com/p/', '任務網址必須是噗浪的單一噗文網址 (開頭為 https://www.plurk.com/p/)'),
-  title: z.string().min(1, '請輸入任務標題或描述'),
+  title: z.string().optional(),
   factionContribution: z.string().optional(),
 });
 
@@ -321,9 +321,9 @@ function MissionSubmitForm({
               name="title"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>任務標題</FormLabel>
+                  <FormLabel>任務標題 (選填)</FormLabel>
                   <FormControl>
-                    <Input placeholder="為作品取一個標題(選填)" {...field} />
+                    <Input placeholder="為您的作品取一個標題" {...field} value={field.value ?? ''} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -476,7 +476,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                   <TableRow key={task.id}>
                     <TableCell>
                       <Link href={task.submissionUrl} target="_blank" className="font-medium hover:underline">
-                        {task.title}
+                        {task.title || '作品連結'}
                       </Link>
                       {task.submissionDate && (
                         <div className="text-xs text-muted-foreground mt-1">
@@ -581,7 +581,7 @@ function UserSubmissionsHistory({ userId, taskTypes, refreshTrigger }: { userId:
                 <TableRow key={task.id}>
                   <TableCell>
                     <Link href={task.submissionUrl} target="_blank" className="font-medium hover:underline">
-                      {task.title}
+                      {task.title || '作品連結'}
                     </Link>
                   </TableCell>
                   <TableCell>{getTaskName(task.taskTypeId)}</TableCell>
