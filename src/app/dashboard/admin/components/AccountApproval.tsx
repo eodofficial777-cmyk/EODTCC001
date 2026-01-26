@@ -226,7 +226,7 @@ export default function AccountApproval() {
                   <TableCell>
                     {user.avatarUrl && (
                       <Image 
-                        src={user.avatarUrl}
+                        src={user.avatarUrl.trimEnd()}
                         alt={user.roleName}
                         width={40}
                         height={40}
