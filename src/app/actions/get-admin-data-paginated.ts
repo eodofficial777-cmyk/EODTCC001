@@ -157,8 +157,17 @@ export async function getSubmissionsPaginated({
     let query: FirebaseFirestore.Query = db.collection('tasks');
 
     if (userName) {
-        // This requires an index on userName. Firestore will prompt to create it if it's missing.
-        query = query.where('userName', '==', userName);
+        // First, find the user ID for the given roleName. This is more index-friendly.
+        const userQuery = db.collection('users').where('roleName', '==', userName).limit(1);
+        const userSnapshot = await userQuery.get();
+
+        if (userSnapshot.empty) {
+            // If no user found, there can be no tasks from them.
+            return { tasks: [], lastDocId: null };
+        }
+        
+        const userId = userSnapshot.docs[0].id;
+        query = query.where('userId', '==', userId);
     }
 
     if (status && status !== 'all') {
