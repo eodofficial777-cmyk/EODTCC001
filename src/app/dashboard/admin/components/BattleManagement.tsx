@@ -611,7 +611,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 <DialogHeader><DialogTitle>新增災獸至目前戰場</DialogTitle></DialogHeader>
                                 <div className="space-y-4 py-4">
                                     <div className="space-y-2"><Label>災獸名稱</Label><Input value={newMonster.name} onChange={e => setNewMonster({...newMonster, name: e.target.value})}/></div>
-                                     <div className="space-y-2"><Label>數量</Label><Input type="number" value={newMonster.quantity} onChange={e => setNewMonster({...newMonster, quantity: parseInt(e.target.value) || 1})}/></div>
+                                    <div className="space-y-2"><Label>數量</Label><Input type="number" value={newMonster.quantity} onChange={e => setNewMonster({...newMonster, quantity: parseInt(e.target.value) || 1})}/></div>
                                     <div className="space-y-2">
                                         <Label>圖片</Label>
                                         <Tabs value={newMonsterImageSource} onValueChange={v => setNewMonsterImageSource(v as any)} className="w-full">
