@@ -30,7 +30,6 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     // Therefore, this log will primarily show contributions from direct faction members.
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
         .where('status', '==', 'approved')
-        .where('honorPointsAwarded', '>', 0)
         .where('userFactionId', '==', factionId)
         .orderBy('submissionDate', 'desc');
 
@@ -77,6 +76,15 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
 
   } catch (error: any) {
     console.error('Error fetching faction score logs:', error);
+    if (error.code === 'failed-precondition' && error.message.includes('index')) {
+        const urlMatch = error.message.match(/(https?:\/\/[^\s]+)/);
+        const indexCreationUrl = urlMatch ? urlMatch[0] : 'your Firebase Console';
+        return {
+            logs: [],
+            lastDocId: null,
+            error: `查詢失敗：資料庫缺少複合索引。請點擊以下連結前往 Firebase Console 建立索引：\n${indexCreationUrl}`
+        };
+    }
     return { logs: [], lastDocId: null, error: `無法獲取貢獻紀錄：${error.message}` };
   }
 }
