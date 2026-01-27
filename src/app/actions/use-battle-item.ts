@@ -7,6 +7,41 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
+function formatEffectLog(effect: CombatEffect): string {
+    const { effectType, value, duration } = effect;
+    let description = '';
+
+    switch (effectType) {
+        case 'HEAL':
+            description = `恢復了 ${value} 點 HP`;
+            break;
+        case 'COST':
+            description = `消耗了 ${value} 點 HP`;
+            break;
+        case 'ATK_BUFF':
+            description = `攻擊力提升了 ${Number(value) * 100}%`;
+            break;
+        case 'DEF_BUFF':
+            description = `受到的傷害減少了 ${Number(value) * 100}%`;
+            break;
+        case 'ATK_DEBUFF':
+            description = `攻擊力降低了 ${Number(value) * 100}%`;
+            break;
+        case 'DEF_DEBUFF':
+            description = `受到的傷害增加了 ${Number(value) * 100}%`;
+            break;
+        // Damage types are handled separately as they need a target name.
+        default:
+            return '獲得了一個未知的效果';
+    }
+
+    if (duration) {
+        description += `，持續 ${duration} 回合。`;
+    }
+
+    return description;
+}
+
 interface UseItemPayload {
   userId: string;
   battleId: string;
@@ -112,11 +147,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             switch(effect.effectType) {
                 case 'HEAL':
                     participant.hp = Math.min(maxHP, participant.hp + effect.value);
-                    logMessages.push(`恢復了 ${effect.value} 點 HP。`);
+                    logMessages.push(formatEffectLog(effect));
                     break;
                 case 'COST':
                     participant.hp = Math.max(0, participant.hp - effect.value);
-                    logMessages.push(`消耗了 ${effect.value} 點 HP。`);
+                    logMessages.push(formatEffectLog(effect));
                     break;
                 case 'DIRECT_DMG':
                 case 'CHANCE_DMG':
@@ -139,7 +174,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     if(effect.duration && effect.duration > 0) {
                         const newBuff: ActiveBuff = { ...effect, turnsLeft: effect.duration };
                         activeBuffs.push(newBuff);
-                         logMessages.push(`獲得了增益效果，持續 ${effect.duration} 回合。`);
+                         logMessages.push(formatEffectLog(effect));
                     }
                     break;
             }

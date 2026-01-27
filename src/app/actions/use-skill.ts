@@ -2,10 +2,45 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster, Item, AttributeEffect } from '@/lib/types';
+import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster, Item, AttributeEffect, CombatEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
+
+function formatEffectLog(effect: CombatEffect): string {
+    const { effectType, value, duration } = effect;
+    let description = '';
+
+    switch (effectType) {
+        case 'HEAL':
+            description = `恢復了 ${value} 點 HP`;
+            break;
+        case 'COST':
+            description = `消耗了 ${value} 點 HP`;
+            break;
+        case 'ATK_BUFF':
+            description = `攻擊力提升了 ${Number(value) * 100}%`;
+            break;
+        case 'DEF_BUFF':
+            description = `受到的傷害減少了 ${Number(value) * 100}%`;
+            break;
+        case 'ATK_DEBUFF':
+            description = `攻擊力降低了 ${Number(value) * 100}%`;
+            break;
+        case 'DEF_DEBUFF':
+            description = `受到的傷害增加了 ${Number(value) * 100}%`;
+            break;
+        // Damage types are handled separately as they need a target name.
+        default:
+            return '獲得了一個未知的效果';
+    }
+
+    if (duration) {
+        description += `，持續 ${duration} 回合。`;
+    }
+
+    return description;
+}
 
 interface UseSkillPayload {
   userId: string;
@@ -111,11 +146,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         switch (effectType) {
           case 'HEAL':
             participantData.hp = Math.min(maxHP, participantData.hp + value);
-            logMessages.push(`恢復了 ${value} 點 HP。`);
+            logMessages.push(formatEffectLog(effect));
             break;
           case 'COST':
             participantData.hp = Math.max(0, participantData.hp - value);
-            logMessages.push(`消耗了 ${value} 點 HP。`);
+            logMessages.push(formatEffectLog(effect));
             break;
           case 'ATK_BUFF':
           case 'DEF_BUFF':
@@ -124,7 +159,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
             if (duration && duration > 0) {
               const newBuff: ActiveBuff = { ...effect, turnsLeft: duration };
               activeBuffs.push(newBuff);
-              logMessages.push(`獲得了增益效果，持續 ${duration} 回合。`);
+              logMessages.push(formatEffectLog(effect));
             }
             break;
           case 'DIRECT_DMG':
