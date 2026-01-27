@@ -32,12 +32,11 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     const seasonData = seasonDoc.data();
     const startDate = seasonData?.startDate;
     
-    // To show all contributions, we need to query for both direct faction members and wanderers who contributed.
-    // This is difficult with pagination. For now, we will focus on direct members and tasks within the current season.
-    // This avoids the complex index and correctly scopes the data.
+    // This query requires a composite index. 
+    // The error handler below will provide instructions to create it.
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
-        .where('status', '==', 'approved')
-        .where('userFactionId', '==', factionId);
+        .where('userFactionId', '==', factionId)
+        .where('status', '==', 'approved');
 
     // 2. Add the date constraint if it exists
     if (startDate) {
@@ -91,11 +90,31 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     console.error('Error fetching faction score logs:', error);
     if (error.code === 'failed-precondition' && error.message.includes('index')) {
         const urlMatch = error.message.match(/(https?:\/\/[^\s]+)/);
-        const indexCreationUrl = urlMatch ? urlMatch[0] : 'your Firebase Console';
+        const indexCreationUrl = urlMatch ? urlMatch[0] : '您的 Firebase 控制台';
+        
+        const manualSteps = `您可以透過以下兩種方式解決：
+
+方法一 (建議):
+點擊 Firebase 自動生成的連結，然後在開啟的頁面中按下「建立索引」。
+連結: ${indexCreationUrl}
+
+方法二 (手動建立):
+1. 前往 Firebase 控制台 -> Firestore Database -> 索引 (Indexes) 分頁。
+2. 點擊「新增索引」。
+3. 集合 ID:  **tasks**
+4. 要索引的欄位:
+   - 欄位 1:  **userFactionId** (升冪 Ascending)
+   - 欄位 2:  **status** (升冪 Ascending)
+   - 欄位 3:  **submissionDate** (降冪 Descending)
+5. 查詢範圍:  **集合 (Collection)**
+6. 點擊「建立」。
+
+索引建立需要幾分鐘時間。完成後請重新整理此頁面。`;
+        
         return {
             logs: [],
             lastDocId: null,
-            error: `查詢失敗：資料庫缺少複合索引。請點擊以下連結前往 Firebase Console 建立索引：\n${indexCreationUrl}`
+            error: `查詢失敗：資料庫缺少必要的複合索引。\n\n${manualSteps}`
         };
     }
     return { logs: [], lastDocId: null, error: `無法獲取貢獻紀錄：${error.message}` };
