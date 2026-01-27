@@ -4,7 +4,8 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
-import type { Task, TaskType } from '@/lib/types';
+import type { Task, TaskType, User, Item } from '@/lib/types';
+import { getGameData } from './get-game-data';
 
 interface UpdateTaskStatusPayload {
   taskId: string;
@@ -22,6 +23,10 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
   const taskRef = adminDb.collection('tasks').doc(taskId);
 
   try {
+    const { data: gameData, error: gameDataError } = await getGameData();
+    if (gameDataError) throw new Error(gameDataError);
+    const allItems = gameData?.items || [];
+    
     await adminDb.runTransaction(async (transaction) => {
       const taskSnap = await transaction.get(taskRef);
 
@@ -41,6 +46,7 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       // If approved, proceed with reward logic
       const userSnap = await transaction.get(userRef);
       if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${task.userId})`);
+      const userData = userSnap.data() as User;
 
       const taskTypeRef = adminDb.collection('taskTypes').doc(task.taskTypeId);
       const taskTypeSnap = await transaction.get(taskTypeRef);
@@ -67,9 +73,20 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (taskType.titleAwarded) {
         userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
+      
+      // Handle item rewards with stacking logic
       if (taskType.itemAwarded) {
-        userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
+        const itemInfo = allItems.find(i => i.id === taskType.itemAwarded);
+        const userItems = userData.items || [];
+        if (itemInfo?.itemTypeId === 'equipment') {
+            if (!userItems.includes(taskType.itemAwarded)) {
+                userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
+            }
+        } else {
+            userUpdateData.items = [...userItems, taskType.itemAwarded];
+        }
       }
+
       transaction.update(userRef, userUpdateData);
 
       // Update war season score

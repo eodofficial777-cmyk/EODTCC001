@@ -172,11 +172,16 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
       return { success: true, processedCount: 0, message: "沒有符合條件的玩家可供發放。" };
     }
     
+    let itemData: Item | null = null;
     let itemName = '';
     if (rewards.itemId) {
       const itemSnap = await db.collection('items').doc(rewards.itemId).get();
-      if (itemSnap.exists) itemName = (itemSnap.data() as Item).name;
+      if (itemSnap.exists) {
+          itemData = itemSnap.data() as Item;
+          itemName = itemData.name;
+      }
     }
+
     let titleName = '';
     if (rewards.titleId) {
         const titleSnap = await db.collection('titles').doc(rewards.titleId).get();
@@ -192,22 +197,18 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
     for (const chunk of userIdChunks) {
         const batch = db.batch();
 
-        // We still need to read user docs to update faction scores correctly if honor is awarded
-        const userDocsInChunk = rewards.honorPoints 
-            ? await Promise.all(chunk.map(id => db.collection('users').doc(id).get()))
-            : chunk.map(id => db.collection('users').doc(id));
-
+        // Always fetch full user docs to handle item logic correctly.
+        const userDocsInChunk = await Promise.all(chunk.map(id => db.collection('users').doc(id).get()));
 
         for (const userDoc of userDocsInChunk) {
+            if (!userDoc.exists) continue;
             
-            const userRef = 'ref' in userDoc ? userDoc.ref : userDoc;
-            let userFactionId: string | undefined = undefined;
-            if ('data' in userDoc && userDoc.exists) {
-                userFactionId = (userDoc.data() as User).factionId;
-            }
+            const userData = userDoc.data() as User;
+            const userRef = userDoc.ref;
+            const userFactionId = userData.factionId;
 
             const updates: { [key: string]: any } = {};
-            let changeLog: string[] = [];
+            const changeLog: string[] = [];
 
             if (rewards.honorPoints) {
                 updates.honorPoints = FieldValue.increment(rewards.honorPoints);
@@ -225,10 +226,27 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
                 updates.totalCurrencyEarned = FieldValue.increment(rewards.currency);
                 changeLog.push(`+${rewards.currency} 貨幣`);
             }
-            if (rewards.itemId) {
-                updates.items = FieldValue.arrayUnion(rewards.itemId);
+
+            // Handle item rewards with stacking logic
+            let itemAwardedInLog = false;
+            if (rewards.itemId && itemData) {
+                const userItems = userData.items || [];
+                if (itemData.itemTypeId === 'equipment') {
+                    // Prevent adding duplicate equipment
+                    if (!userItems.includes(rewards.itemId)) {
+                        updates.items = FieldValue.arrayUnion(rewards.itemId);
+                        itemAwardedInLog = true;
+                    }
+                } else {
+                    // Allow stacking for other item types by overwriting the array
+                    updates.items = [...userItems, rewards.itemId];
+                    itemAwardedInLog = true;
+                }
+            }
+            if(itemAwardedInLog) {
                 changeLog.push(`獲得道具「${itemName || rewards.itemId}」`);
             }
+            
             if (rewards.titleId) {
                  updates.titles = FieldValue.arrayUnion(rewards.titleId);
                  changeLog.push(`獲得稱號「${titleName || rewards.titleId}」`);
