@@ -68,7 +68,7 @@ function formatEffect(effect: AttributeEffect | CombatEffect): string {
       if (attrEffect.operator === '*') {
           const percentage = (Number(attrEffect.value) - 1) * 100;
           const sign = percentage >= 0 ? '+' : '';
-          return `${attrEffect.attribute.toUpperCase()} ${sign}${percentage.toFixed(0)}%`;
+          return `${attrEffect.attribute.toUpperCase()} ${sign}${Math.round(percentage)}%`;
       }
       const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
       return `${attrEffect.attribute.toUpperCase()} ${op}`;
@@ -136,17 +136,20 @@ function ItemEditor({
 
   const handleEffectChange = (index: number, field: keyof (AttributeEffect | CombatEffect), value: any) => {
     setEditedItem(prev => {
-        const newEffects = [...(prev.effects || [])];
-        const effect = { ...newEffects[index] };
-        (effect as any)[field] = value;
-        
-        if (field === 'effectType') {
-            delete (effect as CombatEffect).probability;
-            delete (effect as CombatEffect).duration;
-            if (value === 'CHANCE_DMG') (effect as CombatEffect).probability = 100;
-        }
-
-        newEffects[index] = effect;
+        const newEffects = (prev.effects || []).map((eff, i) => {
+            if (i === index) {
+                const updatedEffect = { ...eff, [field]: value };
+                if (field === 'effectType') {
+                    delete (updatedEffect as Partial<CombatEffect>).probability;
+                    delete (updatedEffect as Partial<CombatEffect>).duration;
+                    if (value === 'CHANCE_DMG') {
+                        (updatedEffect as Partial<CombatEffect>).probability = 100;
+                    }
+                }
+                return updatedEffect;
+            }
+            return eff;
+        });
         return { ...prev, effects: newEffects };
     });
   };
@@ -398,7 +401,7 @@ export default function StoreManagement({
             setEditingItem(null);
             onItemUpdated();
         } catch (error: any) {
-            toast({ variant: 'destructive', title: '儲存失敗', description: error.message });
+            toast({ variant: 'destructive', title: '儲存失败', description: error.message });
         } finally {
             setIsSaving(false);
         }
