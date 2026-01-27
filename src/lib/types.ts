@@ -1,3 +1,4 @@
+
 // New Unified Combat Effect System
 export type CombatEffectType = 'HEAL' | 'COST' | 'ATK_BUFF' | 'ATK_DEBUFF' | 'DEF_BUFF' | 'DEF_DEBUFF' | 'DIRECT_DMG' | 'CHANCE_DMG';
 
@@ -7,6 +8,12 @@ export interface CombatEffect {
   probability?: number; // For CHANCE_DMG
   duration?: number; // For buffs/debuffs
 }
+
+export interface AttributeEffect {
+  attribute: 'hp' | 'atk' | 'def';
+  operator: '+' | '*' | 'd';
+  value: number | string;
+};
 
 // New Type for Global Achievement Stats
 export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'combat_total_damage';
@@ -76,12 +83,6 @@ export interface TaskType {
   exclusiveGroupId?: string;
 }
 
-export type AttributeEffect = {
-  attribute: 'hp' | 'atk' | 'def';
-  operator: '+' | '*' | 'd';
-  value: number | string;
-};
-
 export type TriggeredEffect = {
   trigger: 'on_use';
   probability: number;
@@ -129,6 +130,8 @@ export interface ActivityLog {
   change: string;
 }
 
+export interface SkillEffect extends CombatEffect {}
+
 export interface Skill {
     id: string;
     name: string;
@@ -136,7 +139,7 @@ export interface Skill {
     cooldown: number;
     factionId?: string;
     raceId?: string;
-    effects: CombatEffect[];
+    effects: SkillEffect[];
 }
 
 export interface Title {
@@ -262,3 +265,5 @@ export interface Faction {
     name: string;
     color: string;
 }
+
+    

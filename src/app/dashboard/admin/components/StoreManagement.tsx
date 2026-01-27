@@ -7,7 +7,7 @@ import { updateItem } from '@/app/actions/update-item';
 import { useStorage } from '@/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
-import type { Item, CombatEffect, CombatEffectType } from '@/lib/types';
+import type { Item, CombatEffect, CombatEffectType, AttributeEffect } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
@@ -63,15 +63,21 @@ const itemTypeTranslations: { [key: string]: string } = {
   stat_boost: '能力提升'
 };
 
-function formatCombatEffect(effect: CombatEffect): string {
-    const typeLabel = combatEffectOptions.find(t => t.value === effect.effectType)?.label || effect.effectType;
-    if (effect.effectType === 'CHANCE_DMG') {
-        return `${effect.probability}%機率造成 ${effect.value} 傷害`;
+function formatEffect(effect: AttributeEffect | CombatEffect): string {
+    if ('attribute' in effect) {
+      const attrEffect = effect as AttributeEffect;
+      const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
+      return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
-    if (effect.duration) {
-        return `${typeLabel}: ${effect.value}, 持續 ${effect.duration} 回合`;
+    const combatEffect = effect as CombatEffect;
+    const typeLabel = combatEffectOptions.find(t => t.value === combatEffect.effectType)?.label || combatEffect.effectType;
+    if (combatEffect.effectType === 'CHANCE_DMG') {
+        return `${combatEffect.probability}%機率造成 ${combatEffect.value} 傷害`;
     }
-    return `${typeLabel}: ${effect.value}`;
+    if (combatEffect.duration) {
+        return `${typeLabel}: ${combatEffect.value}, 持續 ${combatEffect.duration} 回合`;
+    }
+    return `${typeLabel}: ${combatEffect.value}`;
 }
 
 function ItemEditor({
@@ -124,16 +130,16 @@ function ItemEditor({
     onSave(finalItemData);
   };
 
-  const handleEffectChange = (index: number, field: keyof CombatEffect, value: any) => {
+  const handleEffectChange = (index: number, field: keyof (AttributeEffect | CombatEffect), value: any) => {
     setEditedItem(prev => {
         const newEffects = [...(prev.effects || [])];
         const effect = { ...newEffects[index] };
         (effect as any)[field] = value;
         
         if (field === 'effectType') {
-            delete effect.probability;
-            delete effect.duration;
-            if (value === 'CHANCE_DMG') effect.probability = 100;
+            delete (effect as CombatEffect).probability;
+            delete (effect as CombatEffect).duration;
+            if (value === 'CHANCE_DMG') (effect as CombatEffect).probability = 100;
         }
 
         newEffects[index] = effect;
@@ -142,7 +148,9 @@ function ItemEditor({
   };
 
   const addEffect = () => {
-    const newEffect: CombatEffect = { effectType: 'HEAL', value: 0 };
+    const newEffect: CombatEffect | AttributeEffect = editedItem.itemTypeId === 'equipment'
+      ? { attribute: 'atk', operator: '+', value: 0 }
+      : { effectType: 'HEAL', value: 0 };
     setEditedItem(prev => ({ ...prev, effects: [...(prev.effects || []), newEffect] }));
   };
 
@@ -260,23 +268,47 @@ function ItemEditor({
             {(editedItem.effects || []).map((effect, index) => (
                 <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
                     <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <Select value={effect.effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
-                            <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
-                            <SelectContent>
-                                {combatEffectOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
-                            </SelectContent>
-                        </Select>
-                        {effect.effectType === 'CHANCE_DMG' && (
-                            <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
-                        )}
-                    </div>
-                     <div className="space-y-1">
-                        <Input placeholder="數值" value={effect.value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
-                        <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
-                    </div>
-                    {['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes(effect.effectType) && (
-                        <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)} />
+                     {editedItem.itemTypeId === 'equipment' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <Select value={(effect as AttributeEffect).attribute} onValueChange={(v) => handleEffectChange(index, 'attribute', v)}>
+                                <SelectTrigger><SelectValue placeholder="屬性"/></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="atk">ATK</SelectItem>
+                                    <SelectItem value="def">DEF</SelectItem>
+                                    <SelectItem value="hp">HP</SelectItem>
+                                </SelectContent>
+                            </Select>
+                             <Select value={(effect as AttributeEffect).operator} onValueChange={(v) => handleEffectChange(index, 'operator', v)}>
+                                <SelectTrigger><SelectValue placeholder="運算子"/></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="+">加值 (+)</SelectItem>
+                                    <SelectItem value="*">倍率 (*)</SelectItem>
+                                    <SelectItem value="d">骰子 (d)</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Input placeholder="數值" value={(effect as AttributeEffect).value || ''} onChange={e => handleEffectChange(index, 'value', (effect as AttributeEffect).operator === 'd' ? e.target.value : parseFloat(e.target.value) || 0)} />
+                        </div>
+                    ) : (
+                        <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <Select value={(effect as CombatEffect).effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
+                                    <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
+                                    <SelectContent>
+                                        {combatEffectOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                                {(effect as CombatEffect).effectType === 'CHANCE_DMG' && (
+                                    <Input type="number" placeholder="機率 (0-100)%" value={(effect as CombatEffect).probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                                )}
+                            </div>
+                            <div className="space-y-1">
+                                <Input placeholder="數值" value={(effect as CombatEffect).value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
+                                <p className="text-xs px-1 text-muted-foreground">{getValueHelperText((effect as CombatEffect).effectType)}</p>
+                            </div>
+                            {['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType) && (
+                                <Input type="number" placeholder="持續回合數 (選填)" value={(effect as CombatEffect).duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)} />
+                            )}
+                        </>
                     )}
                 </div>
             ))}
@@ -412,7 +444,7 @@ export default function StoreManagement({
                                         {group.items.map(item => (
                                              <TableRow key={item.id}>
                                                 <TableCell className="font-medium">{item.name}</TableCell>
-                                                <TableCell className="text-xs max-w-[200px] truncate">{item.effects?.map(formatCombatEffect).join(', ') || '無'}</TableCell>
+                                                <TableCell className="text-xs max-w-[200px] truncate">{item.effects?.map(formatEffect).join(', ') || '無'}</TableCell>
                                                 <TableCell>{item.price}</TableCell>
                                                 <TableCell>
                                                     <span className={item.isPublished ? 'text-green-500' : 'text-red-500'}>
@@ -449,3 +481,5 @@ export default function StoreManagement({
         </div>
     );
 }
+
+    

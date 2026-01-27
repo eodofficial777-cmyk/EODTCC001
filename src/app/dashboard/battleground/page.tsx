@@ -21,7 +21,7 @@ import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, upda
 import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FACTIONS, RACES } from '@/lib/game-data';
-import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, TriggeredEffect, ActiveBuff, SkillEffect } from '@/lib/types';
+import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, TriggeredEffect, ActiveBuff, SkillEffect, CombatEffect } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { performAttack } from '@/app/actions/perform-attack';
@@ -37,46 +37,47 @@ const BATTLE_COOLDOWN_SECONDS = 20;
 
 // --- Sub-components for better organization ---
 
-function formatEffect(effect: AttributeEffect | TriggeredEffect | ActiveBuff | SkillEffect): string {
-    if ('attribute' in effect) { // AttributeEffect
-        const op = effect.operator === 'd' ? `d${effect.value}` : `${effect.operator} ${effect.value}`;
-        return `${effect.attribute.toUpperCase()} ${op}`;
+function formatEffect(effect: AttributeEffect | TriggeredEffect | ActiveBuff | SkillEffect | CombatEffect): string {
+    if ('attribute' in effect) {
+        const attrEffect = effect as AttributeEffect;
+        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
+        return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
-    // TriggeredEffect / ActiveBuff / SkillEffect
-    const effectType = 'effectType' in effect ? effect.effectType : 'unknown';
+    
+    const combatEffect = effect as CombatEffect;
     let desc = '';
-    if ('probability' in effect && effect.probability && effect.probability < 100) {
-      desc = `${effect.probability}%機率`;
+    if ('probability' in combatEffect && combatEffect.probability && combatEffect.probability < 100) {
+      desc = `${combatEffect.probability}%機率`;
     }
 
-    switch(effectType) {
+    switch(combatEffect.effectType) {
         case 'HEAL':
-            desc += `恢復 ${effect.value} HP`;
+            desc += `恢復 ${combatEffect.value} HP`;
             break;
-        case 'DIRECT_DMG': // This is for skills
-            desc += `造成 ${effect.value} 點直接傷害`;
+        case 'DIRECT_DMG':
+            desc += `造成 ${combatEffect.value} 點直接傷害`;
             break;
         case 'CHANCE_DMG':
-            desc = `${effect.probability || 100}%機率造成 ${effect.value} 點傷害`;
+            desc = `${combatEffect.probability || 100}%機率造成 ${combatEffect.value} 點傷害`;
             break;
         case 'ATK_BUFF':
-            desc += `提升攻擊力 ${Number(effect.value) * 100}%`;
+            desc += `提升攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_BUFF':
-            desc += `提升防禦力 ${Number(effect.value) * 100}%`;
+            desc += `提升防禦力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'ATK_DEBUFF':
-            desc += `降低攻擊力 ${Number(effect.value) * 100}%`;
+            desc += `降低攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_DEBUFF':
-            desc += `降低防禦力 ${Number(effect.value) * 100}%`;
+            desc += `降低防禦力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'COST':
-            desc += `消耗 ${effect.value} HP`;
+            desc += `消耗 ${combatEffect.value} HP`;
             break;
     }
-    if (effect.duration) {
-        desc += `，持續 ${effect.duration} 回合`;
+    if (combatEffect.duration) {
+        desc += `，持續 ${combatEffect.duration} 回合`;
     }
      if ('turnsLeft' in effect && (effect as ActiveBuff).turnsLeft > 0) {
         desc += ` (剩餘 ${(effect as ActiveBuff).turnsLeft} 回合)`;
@@ -611,7 +612,7 @@ export default function BattlegroundPage() {
   
   const handleItemClick = (item: Item) => {
     const action = () => {
-        const requiresTarget = item.effects.some(e => (e as TriggeredEffect).effectType === 'damage_enemy' || (e as CombatEffect).effectType === 'DIRECT_DMG' || (e as CombatEffect).effectType === 'CHANCE_DMG');
+        const requiresTarget = item.effects.some(e => (e as CombatEffect).effectType === 'DIRECT_DMG' || (e as CombatEffect).effectType === 'CHANCE_DMG');
         if (requiresTarget) {
             setActionContext({ type: 'item_target', itemId: item.id });
         } else {
@@ -858,7 +859,7 @@ export default function BattlegroundPage() {
                                              <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
                                              <div className="border-t pt-2 mt-2">
                                                 {item.effects.map((effect, i) => (
-                                                    <p key={i} className="text-xs">{formatEffect(effect as AttributeEffect | TriggeredEffect)}</p>
+                                                    <p key={i} className="text-xs">{formatEffect(effect)}</p>
                                                 ))}
                                             </div>
                                         </TooltipContent>
@@ -985,7 +986,7 @@ export default function BattlegroundPage() {
                                             <p className="font-bold">{item.name}</p>
                                             <p className="text-xs text-muted-foreground">{item.description}</p>
                                             <div className="mt-2 text-xs">
-                                                {item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect as AttributeEffect | TriggeredEffect)}</div>)}
+                                                {item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}
                                             </div>
                                         </TooltipContent>
                                     </Tooltip>
@@ -1012,7 +1013,7 @@ export default function BattlegroundPage() {
                                      <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
                                      <div className="border-t pt-2 mt-2">
                                         {item.effects.map((effect, i) => (
-                                            <p key={i} className="text-xs">{formatEffect(effect as AttributeEffect | TriggeredEffect)}</p>
+                                            <p key={i} className="text-xs">{formatEffect(effect)}</p>
                                         ))}
                                     </div>
                                 </TooltipContent>
@@ -1061,3 +1062,4 @@ export default function BattlegroundPage() {
   );
 }
 
+    
