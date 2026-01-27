@@ -3,6 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { CraftRecipe } from '@/lib/types';
+import { revalidatePath } from 'next/cache';
 
 export async function updateCraftRecipe(payload: Partial<CraftRecipe> & { _delete?: boolean }): Promise<{ success?: boolean; error?: string }> {
   const { id, _delete, ...data } = payload;
@@ -17,10 +18,11 @@ export async function updateCraftRecipe(payload: Partial<CraftRecipe> & { _delet
     
     if (_delete) {
         await docRef.delete();
-        return { success: true };
+    } else {
+        await docRef.set(data, { merge: true });
     }
 
-    await docRef.set(data, { merge: true });
+    revalidatePath('/dashboard/admin');
 
     return { success: true };
   } catch (error: any) {

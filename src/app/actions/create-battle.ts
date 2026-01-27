@@ -7,6 +7,7 @@ import type { CombatEncounter, Monster, EndOfBattleRewards, User } from '@/lib/t
 import { randomUUID } from 'crypto';
 import { distributeRewards } from './distribute-rewards';
 import { archiveAndProcessBattleLogs } from './archive-battle-logs';
+import { revalidatePath } from 'next/cache';
 
 
 export async function createBattle(payload: CreateBattlePayload): Promise<{ success: boolean; error?: string }> {
@@ -47,6 +48,7 @@ export async function createBattle(payload: CreateBattlePayload): Promise<{ succ
     const rtdbStateRef = rtdb.ref(`battle_state/${battleId}/monsters`);
     await rtdbStateRef.set(rtdbMonsterState);
 
+    revalidatePath('/dashboard/admin');
 
     return { success: true };
   } catch (error: any) {
@@ -63,6 +65,8 @@ export async function startBattle(battleId: string): Promise<{ success: boolean;
     const battleRef = db.collection('combatEncounters').doc(battleId);
     await battleRef.update({ status: 'active' });
     
+    revalidatePath('/dashboard/admin');
+
     return { success: true };
   } catch (error: any) {
     console.error('Failed to start battle with Admin SDK:', error);
@@ -137,6 +141,7 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
     }
 
     const finalMessage = [mainRewardMessage, archiveResult.message].filter(Boolean).join('\n');
+    revalidatePath('/dashboard/admin');
     return { success: true, message: finalMessage };
 
   } catch (error: any) {
@@ -170,6 +175,7 @@ export async function addMonstersToBattle(battleId: string, monstersData: Omit<M
         });
         await rtdb.ref().update(rtdbUpdates);
 
+        revalidatePath('/dashboard/admin');
         return { success: true };
     } catch (error: any) {
         console.error('Failed to add monsters to battle with Admin SDK:', error);

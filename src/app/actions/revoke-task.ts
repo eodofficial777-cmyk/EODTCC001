@@ -1,8 +1,10 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { Task, TaskType, User } from '@/lib/types';
+import { revalidatePath } from 'next/cache';
 
 interface RevokeTaskPayload {
   taskId: string;
@@ -108,6 +110,7 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
       });
     });
 
+    revalidatePath('/dashboard/admin');
     return { success: true };
   } catch (error: any) {
     console.error('Task revocation failed:', error);

@@ -109,6 +109,7 @@ export async function resetSeason() {
     console.log("✅ 賽季重置完成！");
     revalidatePath('/dashboard/conflict');
     revalidatePath('/dashboard/admin/history');
+    revalidatePath('/dashboard/admin');
 
     return { success: true };
 

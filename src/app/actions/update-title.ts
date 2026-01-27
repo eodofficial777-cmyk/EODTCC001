@@ -4,6 +4,7 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { Title } from '@/lib/types';
+import { revalidatePath } from 'next/cache';
 
 export async function updateTitle(payload: Partial<Title> & { _delete?: boolean }): Promise<{ success?: boolean; error?: string }> {
   const { id, _delete, ...data } = payload;
@@ -18,16 +19,17 @@ export async function updateTitle(payload: Partial<Title> & { _delete?: boolean 
     
     if (_delete) {
         await docRef.delete();
-        return { success: true };
-    }
-    
-    const updateData: { [key: string]: any } = { ...data };
+    } else {
+        const updateData: { [key: string]: any } = { ...data };
 
-    if (updateData.isManual) {
-        updateData.unlockCondition = FieldValue.delete();
+        if (updateData.isManual) {
+            updateData.unlockCondition = FieldValue.delete();
+        }
+
+        await docRef.set(updateData, { merge: true });
     }
 
-    await docRef.set(updateData, { merge: true });
+    revalidatePath('/dashboard/admin');
 
     return { success: true };
   } catch (error: any) {
