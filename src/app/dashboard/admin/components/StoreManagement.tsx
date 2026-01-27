@@ -155,10 +155,12 @@ function ItemEditor({
   };
 
   const addEffect = () => {
-    const newEffect: CombatEffect | AttributeEffect = editedItem.itemTypeId === 'equipment'
-      ? { attribute: 'atk', operator: '+', value: 0 }
-      : { effectType: 'HEAL', value: 0 };
-    setEditedItem(prev => ({ ...prev, effects: [...(prev.effects || []), newEffect] }));
+    setEditedItem(prev => {
+        const newEffect: CombatEffect | AttributeEffect = prev.itemTypeId === 'equipment'
+        ? { attribute: 'atk', operator: '+', value: 0 }
+        : { effectType: 'HEAL', value: 0 };
+        return ({ ...prev, effects: [...(prev.effects || []), newEffect] })
+    });
   };
 
   const removeEffect = (index: number) => {
@@ -304,17 +306,23 @@ function ItemEditor({
                                         type={isDice ? 'text' : 'number'}
                                         value={
                                             isMultiplier
-                                                ? Math.round(((((effect as AttributeEffect).value as number) ?? 1) - 1) * 100)
+                                                ? Math.round((Number((effect as AttributeEffect).value) - 1) * 100)
                                                 : (effect as AttributeEffect).value as string | number || ''
                                         }
                                         onChange={e => {
-                                            let finalValue: string | number;
+                                            const rawValue = e.target.value;
+                                            let finalValue: number | string;
+                                    
                                             if (isMultiplier) {
-                                                finalValue = (parseFloat(e.target.value) || 0) / 100 + 1;
+                                                if (rawValue === '') {
+                                                    finalValue = 1;
+                                                } else {
+                                                    finalValue = 1 + (Number(rawValue) / 100);
+                                                }
                                             } else if (isDice) {
-                                                finalValue = e.target.value;
+                                                finalValue = rawValue;
                                             } else {
-                                                finalValue = parseFloat(e.target.value) || 0;
+                                                finalValue = Number(rawValue);
                                             }
                                             handleEffectChange(index, 'value', finalValue);
                                         }}
