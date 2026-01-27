@@ -41,7 +41,7 @@ const BATTLE_COOLDOWN_SECONDS = 20;
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
     if ('attribute' in effect) {
         const attrEffect = effect as AttributeEffect;
-        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
+        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator} ${attrEffect.value}`;
         return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
     
@@ -544,6 +544,10 @@ export default function BattlegroundPage() {
         }
     }
   }, [userData?.lastBattleActionTime, serverTimeOffset]);
+
+  const onCooldownEnd = useCallback(() => {
+    setActionCooldownRemaining(0);
+  }, []);
   
   const participantData = useMemo(() => currentBattle?.participants?.[user?.uid ?? ''], [currentBattle, user]);
   const battleHP = participantData?.hp;
@@ -931,7 +935,7 @@ export default function BattlegroundPage() {
                             )) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    <ActionCooldown initialRemainingTime={actionCooldownRemaining} onCooldownEnd={() => setActionCooldownRemaining(0)} />
+                    <ActionCooldown initialRemainingTime={actionCooldownRemaining} onCooldownEnd={onCooldownEnd} />
                 </CardContent>
               </Card>
 
