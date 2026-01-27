@@ -32,11 +32,15 @@ export async function getUsersPaginated({ limit = 20, lastVisibleId, searchTerm 
     query = query.limit(limit);
     const snapshot = await query.get();
 
-    const users = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        registrationDate: doc.data().registrationDate?.toDate ? doc.data().registrationDate.toDate().toISOString() : new Date().toISOString(),
-    } as User));
+    const users = snapshot.docs.map(doc => {
+        const data = doc.data();
+        return {
+            ...data,
+            id: doc.id,
+            registrationDate: data.registrationDate?.toDate ? data.registrationDate.toDate().toISOString() : new Date().toISOString(),
+            lastBattleActionTime: data.lastBattleActionTime?.toDate ? data.lastBattleActionTime.toDate().toISOString() : null,
+        } as User
+    });
 
     const lastDocId = snapshot.docs.length === limit ? snapshot.docs[snapshot.docs.length - 1]?.id || null : null;
 
