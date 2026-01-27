@@ -704,15 +704,6 @@ export default function BattlegroundPage() {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
   
-  const battleEndTime = useMemo(() => {
-    if (currentBattle?.status === 'active' && currentBattle.startTime) {
-      const startTime = currentBattle.startTime.toDate();
-      return new Date(startTime.getTime() + 24 * 60 * 60 * 1000);
-    }
-    return null;
-  }, [currentBattle]);
-  const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
-  
   const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
   const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
 
@@ -1085,5 +1076,3 @@ export default function BattlegroundPage() {
     </>
   );
 }
-
-    
