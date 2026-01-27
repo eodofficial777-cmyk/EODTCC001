@@ -191,11 +191,11 @@ function ItemEditor({
       <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="item-id">ID (英文，不可重複)</Label>
-          <Input id="item-id" value={editedItem.id || ''} onChange={e => setEditedItem({ ...editedItem, id: e.target.value })} disabled={!!item.id} placeholder="例如：potion-1" />
+          <Input id="item-id" value={editedItem.id || ''} onChange={e => setEditedItem(prev => ({ ...prev, id: e.target.value }))} disabled={!!item.id} placeholder="例如：potion-1" />
         </div>
         <div className="space-y-2">
           <Label htmlFor="item-name">名稱</Label>
-          <Input id="item-name" value={editedItem.name || ''} onChange={e => setEditedItem({ ...editedItem, name: e.target.value })} placeholder="例如：回復藥水" />
+          <Input id="item-name" value={editedItem.name || ''} onChange={e => setEditedItem(prev => ({ ...prev, name: e.target.value }))} placeholder="例如：回復藥水" />
         </div>
         
         <div className="md:col-span-2 space-y-2">
@@ -208,7 +208,7 @@ function ItemEditor({
               <TabsContent value="url" className="mt-2">
                  <Input 
                     value={editedItem.imageUrl || ''} 
-                    onChange={e => setEditedItem({...editedItem, imageUrl: e.target.value })}
+                    onChange={e => setEditedItem(prev => ({...prev, imageUrl: e.target.value }))}
                     placeholder="https://images.plurk.com/..."
                   />
               </TabsContent>
@@ -224,12 +224,12 @@ function ItemEditor({
 
          <div className="md:col-span-2 space-y-2">
             <Label htmlFor="item-desc">描述</Label>
-            <Input id="item-desc" value={editedItem.description || ''} onChange={e => setEditedItem({...editedItem, description: e.target.value })} placeholder="道具的說明文字"/>
+            <Input id="item-desc" value={editedItem.description || ''} onChange={e => setEditedItem(prev => ({...prev, description: e.target.value }))} placeholder="道具的說明文字"/>
         </div>
         
         <div className="space-y-2">
           <Label htmlFor="item-type">類型</Label>
-          <Select value={editedItem.itemTypeId} onValueChange={(value) => setEditedItem({ ...editedItem, itemTypeId: value as Item['itemTypeId'], effects: [] })}>
+          <Select value={editedItem.itemTypeId} onValueChange={(value) => setEditedItem(prev => ({ ...prev, itemTypeId: value as Item['itemTypeId'], effects: [] }))}>
             <SelectTrigger id="item-type"><SelectValue placeholder="選擇類型" /></SelectTrigger>
             <SelectContent>
               {Object.entries(itemTypeTranslations).map(([id, name]) => (
@@ -240,11 +240,11 @@ function ItemEditor({
         </div>
         <div className="space-y-2">
           <Label htmlFor="item-price">價格</Label>
-          <Input id="item-price" type="number" value={editedItem.price || 0} onChange={e => setEditedItem({ ...editedItem, price: parseInt(e.target.value) || 0 })} />
+          <Input id="item-price" type="number" value={editedItem.price || 0} onChange={e => setEditedItem(prev => ({ ...prev, price: parseInt(e.target.value) || 0 }))} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="item-faction">陣營</Label>
-          <Select value={editedItem.factionId} onValueChange={(value) => setEditedItem({ ...editedItem, factionId: value })}>
+          <Select value={editedItem.factionId} onValueChange={(value) => setEditedItem(prev => ({ ...prev, factionId: value }))}>
             <SelectTrigger id="item-faction"><SelectValue placeholder="選擇陣營" /></SelectTrigger>
             <SelectContent>
               {[...Object.values(FACTIONS), {id: 'common', name: '通用', color: ''}].map((faction) => (
@@ -255,7 +255,7 @@ function ItemEditor({
         </div>
         <div className="space-y-2">
           <Label htmlFor="item-race">種族限制</Label>
-          <Select value={editedItem.raceId} onValueChange={(value) => setEditedItem({ ...editedItem, raceId: value })}>
+          <Select value={editedItem.raceId} onValueChange={(value) => setEditedItem(prev => ({ ...prev, raceId: value }))}>
             <SelectTrigger id="item-race"><SelectValue placeholder="選擇種族" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">通用</SelectItem>
@@ -304,7 +304,7 @@ function ItemEditor({
                                         type={isDice ? 'text' : 'number'}
                                         value={
                                             isMultiplier
-                                                ? Math.round(((((effect as AttributeEffect).value as number) || 1) - 1) * 100)
+                                                ? Math.round(((((effect as AttributeEffect).value as number) ?? 1) - 1) * 100)
                                                 : (effect as AttributeEffect).value as string | number || ''
                                         }
                                         onChange={e => {
@@ -358,12 +358,12 @@ function ItemEditor({
         </div>
         
         <div className="md:col-span-2 flex items-center space-x-2">
-            <Checkbox id="item-usable" checked={editedItem.isUsable} onCheckedChange={checked => setEditedItem({...editedItem, isUsable: !!checked})}/>
+            <Checkbox id="item-usable" checked={editedItem.isUsable} onCheckedChange={checked => setEditedItem(prev => ({...prev, isUsable: !!checked}))}/>
             <Label htmlFor="item-usable" className="text-sm font-medium">可於背包中使用 (特殊道具專用)</Label>
         </div>
 
         <div className="md:col-span-2 flex items-center space-x-2">
-            <Checkbox id="item-published" checked={editedItem.isPublished} onCheckedChange={checked => setEditedItem({...editedItem, isPublished: !!checked})}/>
+            <Checkbox id="item-published" checked={editedItem.isPublished} onCheckedChange={checked => setEditedItem(prev => ({...prev, isPublished: !!checked}))}/>
             <Label htmlFor="item-published" className="text-sm font-medium">上架於陣營商店</Label>
         </div>
       </CardContent>
