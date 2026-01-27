@@ -1,7 +1,9 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { Task } from '@/lib/types';
+import { firestore } from 'firebase-admin';
 import { DocumentSnapshot } from 'firebase-admin/firestore';
 
 export interface FactionLog {
@@ -63,8 +65,8 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     const taskTypeIds = [...new Set(tasksSnapshot.docs.map(doc => doc.data().taskTypeId))];
     const taskTypesMap = new Map<string, string>();
     if (taskTypeIds.length > 0) {
-        // Fetch all needed task types in one go
-        const taskTypesSnapshot = await db.collection('taskTypes').where('id', 'in', taskTypeIds).get();
+        // Fetch all needed task types in one go using the document ID
+        const taskTypesSnapshot = await db.collection('taskTypes').where(firestore.FieldPath.documentId(), 'in', taskTypeIds).get();
         taskTypesSnapshot.forEach(doc => {
             taskTypesMap.set(doc.id, doc.data().name);
         });
