@@ -158,21 +158,22 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
       
-      // ✨ Fix: Handle item rewards correctly for stacking vs unique equipment
+      // Handle item rewards with stacking logic
       if (!taskType.requiresApproval && taskType.itemAwarded) {
         const itemToAdd = taskType.itemAwarded;
         const itemInfo = allItems.find(i => i.id === itemToAdd);
         const userItems = userData.items || [];
-        
-        if (itemInfo?.itemTypeId === 'equipment') {
-          // Prevent adding duplicate equipment
+        const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+
+        if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+          // Allow stacking for specified item types
+          const newItems = [...userItems, itemToAdd];
+          userUpdateData.items = newItems;
+        } else {
+          // Default to unique logic for equipment or other types
           if (!userItems.includes(itemToAdd)) {
             userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
           }
-        } else {
-          // Allow stacking for other item types by overwriting the array
-          const newItems = [...userItems, itemToAdd];
-          userUpdateData.items = newItems;
         }
       }
 

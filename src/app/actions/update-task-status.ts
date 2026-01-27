@@ -78,12 +78,16 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (taskType.itemAwarded) {
         const itemInfo = allItems.find(i => i.id === taskType.itemAwarded);
         const userItems = userData.items || [];
-        if (itemInfo?.itemTypeId === 'equipment') {
-            if (!userItems.includes(taskType.itemAwarded)) {
-                userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
-            }
+        const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+
+        if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+          // Allow stacking for specified item types
+          userUpdateData.items = [...userItems, taskType.itemAwarded];
         } else {
-            userUpdateData.items = [...userItems, taskType.itemAwarded];
+          // Default to unique logic for equipment or other types
+          if (!userItems.includes(taskType.itemAwarded)) {
+              userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
+          }
         }
       }
 

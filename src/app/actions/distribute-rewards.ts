@@ -231,18 +231,21 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
             let itemAwardedInLog = false;
             if (rewards.itemId && itemData) {
                 const userItems = userData.items || [];
-                if (itemData.itemTypeId === 'equipment') {
-                    // Prevent adding duplicate equipment
+                const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+
+                if (stackableTypes.includes(itemData.itemTypeId)) {
+                    // Allow stacking for specified item types
+                    updates.items = [...userItems, rewards.itemId];
+                    itemAwardedInLog = true;
+                } else {
+                    // Default to unique logic for equipment or other types
                     if (!userItems.includes(rewards.itemId)) {
                         updates.items = FieldValue.arrayUnion(rewards.itemId);
                         itemAwardedInLog = true;
                     }
-                } else {
-                    // Allow stacking for other item types by overwriting the array
-                    updates.items = [...userItems, rewards.itemId];
-                    itemAwardedInLog = true;
                 }
             }
+
             if(itemAwardedInLog) {
                 changeLog.push(`獲得道具「${itemName || rewards.itemId}」`);
             }
