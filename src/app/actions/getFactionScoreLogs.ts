@@ -1,4 +1,5 @@
 
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -37,7 +38,7 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     // This query requires a composite index. 
     // The error handler below will provide instructions to create it.
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
-        .where('userFactionId', '==', factionId)
+        .where('scoreContributionTo', '==', factionId)
         .where('status', '==', 'approved');
 
     // 2. Add the date constraint if it exists
@@ -105,7 +106,7 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
 2. 點擊「新增索引」。
 3. 集合 ID:  **tasks**
 4. 要索引的欄位:
-   - 欄位 1:  **userFactionId** (升冪 Ascending)
+   - 欄位 1:  **scoreContributionTo** (升冪 Ascending)
    - 欄位 2:  **status** (升冪 Ascending)
    - 欄位 3:  **submissionDate** (降冪 Descending)
 5. 查詢範圍:  **集合 (Collection)**

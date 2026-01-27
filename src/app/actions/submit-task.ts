@@ -1,4 +1,5 @@
 
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -99,6 +100,15 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       const newTaskRef = adminDb.collection('tasks').doc();
       const newTaskDataForUser = { taskId: newTaskRef.id, taskTypeId: taskTypeId };
 
+      let scoreContributionTarget: 'yelu' | 'association' | null = null;
+      if (userFactionId === 'wanderer') {
+        if (factionContribution === 'yelu' || factionContribution === 'association') {
+          scoreContributionTarget = factionContribution;
+        }
+      } else if (userFactionId === 'yelu' || userFactionId === 'association') {
+        scoreContributionTarget = userFactionId;
+      }
+
       transaction.set(newTaskRef, {
         id: newTaskRef.id,
         userId,
@@ -112,6 +122,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
         submissionDate: FieldValue.serverTimestamp(),
         status: taskType.requiresApproval ? 'pending' : 'approved',
         factionContribution: factionContribution || null,
+        scoreContributionTo: scoreContributionTarget,
       });
       
       let honorToAward = 0;
@@ -176,25 +187,14 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       if (honorToAward > 0) updatedUserDataForCheck.statistics.honor_points = (updatedUserDataForCheck.statistics.honor_points || 0) + honorToAward;
       if (!taskType.requiresApproval && taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
 
-      if (honorToAward > 0) {
-        let factionToContributeTo = 'none';
-        if (userFactionId === 'wanderer') {
-            if (factionContribution && factionContribution !== 'none') {
-                factionToContributeTo = factionContribution;
-            }
-        } else {
-            factionToContributeTo = userFactionId;
+      if (honorToAward > 0 && scoreContributionTarget) {
+        const seasonUpdate: { [key: string]: any } = { 
+            [`${scoreContributionTarget}.rawScore`]: FieldValue.increment(honorToAward) 
+        };
+        if (userFactionId !== 'wanderer' && userId) {
+             seasonUpdate[`${scoreContributionTarget}.activePlayers`] = FieldValue.arrayUnion(userId);
         }
-
-        if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
-            const seasonUpdate: { [key: string]: any } = { 
-                [`${factionToContributeTo}.rawScore`]: FieldValue.increment(honorToAward) 
-            };
-            if (userFactionId !== 'wanderer' && userId) {
-                 seasonUpdate[`${factionToContributeTo}.activePlayers`] = FieldValue.arrayUnion(userId);
-            }
-            transaction.update(seasonRef, seasonUpdate);
-        }
+        transaction.update(seasonRef, seasonUpdate);
       }
       
       const activityLogRef = adminDb.collection(`users/${userId}/activityLogs`).doc();

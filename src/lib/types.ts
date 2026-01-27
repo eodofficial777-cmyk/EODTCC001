@@ -1,4 +1,5 @@
 
+
 // New Unified Combat Effect System
 export type CombatEffectType = 'HEAL' | 'COST' | 'ATK_BUFF' | 'ATK_DEBUFF' | 'DEF_BUFF' | 'DEF_DEBUFF' | 'DIRECT_DMG' | 'CHANCE_DMG';
 
@@ -66,6 +67,7 @@ export interface Task {
   submissionDate: any; // Firestore Timestamp
   status: 'pending' | 'approved' | 'rejected';
   factionContribution?: 'yelu' | 'association' | 'none';
+  scoreContributionTo?: 'yelu' | 'association' | null;
   adminComment?: string;
 }
 
