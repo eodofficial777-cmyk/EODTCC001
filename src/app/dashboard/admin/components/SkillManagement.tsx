@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useMemo } from 'react';
@@ -127,7 +126,7 @@ function SkillEditor({
             case 'ATK_DEBUFF':
             case 'DEF_BUFF':
             case 'DEF_DEBUFF':
-                return "請輸入小數，例如 0.5 代表 50%";
+                return "請輸入百分比數值，例如 50 代表 50%";
             case 'HEAL':
             case 'COST':
             case 'DIRECT_DMG':
@@ -168,29 +167,40 @@ function SkillEditor({
                         <Label>效果</Label>
                         <Button size="sm" variant="outline" onClick={addEffect}><Plus className="mr-2 h-4 w-4" />新增效果</Button>
                     </div>
-                    {(editedSkill.effects || []).map((effect, index) => (
-                        <div key={index} className="p-3 border rounded-md bg-background/50 space-y-3 relative">
-                            <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4" /></Button>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <Select value={effect.effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
-                                    <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
-                                    <SelectContent>
-                                        {combatEffectOptions.map(type => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                                {effect.effectType === 'CHANCE_DMG' && (
-                                    <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                    {(editedSkill.effects || []).map((effect, index) => {
+                        const isBuffDebuff = ['ATK_BUFF', 'ATK_DEBUFF', 'DEF_BUFF', 'DEF_DEBUFF'].includes(effect.effectType);
+                        return (
+                            <div key={index} className="p-3 border rounded-md bg-background/50 space-y-3 relative">
+                                <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4" /></Button>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <Select value={effect.effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
+                                        <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
+                                        <SelectContent>
+                                            {combatEffectOptions.map(type => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    {effect.effectType === 'CHANCE_DMG' && (
+                                        <Input type="number" placeholder="機率 (0-100)%" value={effect.probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                                    )}
+                                </div>
+                                <div className="space-y-1">
+                                    <Input 
+                                        placeholder="數值" 
+                                        value={isBuffDebuff ? (((effect.value as number) || 0) * 100) : (effect.value || 0)} 
+                                        onChange={e => {
+                                            const rawValue = parseFloat(e.target.value) || 0;
+                                            const finalValue = isBuffDebuff ? rawValue / 100 : rawValue;
+                                            handleEffectChange(index, 'value', finalValue)
+                                        }}
+                                    />
+                                    <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
+                                </div>
+                                {['ATK_BUFF', 'ATK_DEBUFF', 'DEF_BUFF', 'DEF_DEBUFF'].includes(effect.effectType) && (
+                                    <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value))} />
                                 )}
                             </div>
-                            <div className="space-y-1">
-                                <Input placeholder="數值" value={effect.value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
-                                <p className="text-xs px-1 text-muted-foreground">{getValueHelperText(effect.effectType)}</p>
-                            </div>
-                            {['ATK_BUFF', 'ATK_DEBUFF', 'DEF_BUFF', 'DEF_DEBUFF'].includes(effect.effectType) && (
-                                <Input type="number" placeholder="持續回合數 (選填)" value={effect.duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value))} />
-                            )}
-                        </div>
-                    ))}
+                        )
+                    })}
                 </div>
             </CardContent>
             <CardFooter className="flex justify-end gap-2">

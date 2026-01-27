@@ -1,4 +1,3 @@
-
 'use client';
 import { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
@@ -164,7 +163,7 @@ function ItemEditor({
         case 'ATK_DEBUFF':
         case 'DEF_BUFF':
         case 'DEF_DEBUFF':
-            return "請輸入小數，例如 0.5 代表 50%";
+            return "請輸入百分比數值，例如 50 代表 50%";
         case 'HEAL':
         case 'COST':
         case 'DIRECT_DMG':
@@ -265,53 +264,64 @@ function ItemEditor({
                 <Button size="sm" variant="outline" onClick={addEffect}><Plus className="mr-2 h-4 w-4"/>新增效果</Button>
             </div>
 
-            {(editedItem.effects || []).map((effect, index) => (
-                <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
-                    <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
-                     {editedItem.itemTypeId === 'equipment' ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <Select value={(effect as AttributeEffect).attribute} onValueChange={(v) => handleEffectChange(index, 'attribute', v)}>
-                                <SelectTrigger><SelectValue placeholder="屬性"/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="atk">ATK</SelectItem>
-                                    <SelectItem value="def">DEF</SelectItem>
-                                    <SelectItem value="hp">HP</SelectItem>
-                                </SelectContent>
-                            </Select>
-                             <Select value={(effect as AttributeEffect).operator} onValueChange={(v) => handleEffectChange(index, 'operator', v)}>
-                                <SelectTrigger><SelectValue placeholder="運算子"/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="+">加值 (+)</SelectItem>
-                                    <SelectItem value="*">倍率 (*)</SelectItem>
-                                    <SelectItem value="d">骰子 (d)</SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Input placeholder="數值" value={(effect as AttributeEffect).value || ''} onChange={e => handleEffectChange(index, 'value', (effect as AttributeEffect).operator === 'd' ? e.target.value : parseFloat(e.target.value) || 0)} />
-                        </div>
-                    ) : (
-                        <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <Select value={(effect as CombatEffect).effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
-                                    <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
+            {(editedItem.effects || []).map((effect, index) => {
+                 const isBuffDebuff = ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
+                 return (
+                    <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
+                        <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
+                         {editedItem.itemTypeId === 'equipment' ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <Select value={(effect as AttributeEffect).attribute} onValueChange={(v) => handleEffectChange(index, 'attribute', v)}>
+                                    <SelectTrigger><SelectValue placeholder="屬性"/></SelectTrigger>
                                     <SelectContent>
-                                        {combatEffectOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                                        <SelectItem value="atk">ATK</SelectItem>
+                                        <SelectItem value="def">DEF</SelectItem>
+                                        <SelectItem value="hp">HP</SelectItem>
                                     </SelectContent>
                                 </Select>
-                                {(effect as CombatEffect).effectType === 'CHANCE_DMG' && (
-                                    <Input type="number" placeholder="機率 (0-100)%" value={(effect as CombatEffect).probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                                 <Select value={(effect as AttributeEffect).operator} onValueChange={(v) => handleEffectChange(index, 'operator', v)}>
+                                    <SelectTrigger><SelectValue placeholder="運算子"/></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="+">加值 (+)</SelectItem>
+                                        <SelectItem value="*">倍率 (*)</SelectItem>
+                                        <SelectItem value="d">骰子 (d)</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <Input placeholder="數值" value={(effect as AttributeEffect).value || ''} onChange={e => handleEffectChange(index, 'value', (effect as AttributeEffect).operator === 'd' ? e.target.value : parseFloat(e.target.value) || 0)} />
+                            </div>
+                        ) : (
+                            <>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <Select value={(effect as CombatEffect).effectType} onValueChange={(v) => handleEffectChange(index, 'effectType', v)}>
+                                        <SelectTrigger><SelectValue placeholder="效果類型" /></SelectTrigger>
+                                        <SelectContent>
+                                            {combatEffectOptions.map(opt => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    {(effect as CombatEffect).effectType === 'CHANCE_DMG' && (
+                                        <Input type="number" placeholder="機率 (0-100)%" value={(effect as CombatEffect).probability || ''} onChange={e => handleEffectChange(index, 'probability', parseInt(e.target.value))} />
+                                    )}
+                                </div>
+                                <div className="space-y-1">
+                                    <Input
+                                        placeholder="數值"
+                                        value={isBuffDebuff ? (((effect as CombatEffect).value as number) || 0) * 100 : (effect as CombatEffect).value || 0}
+                                        onChange={e => {
+                                            const rawValue = parseFloat(e.target.value) || 0;
+                                            const finalValue = isBuffDebuff ? rawValue / 100 : rawValue;
+                                            handleEffectChange(index, 'value', finalValue);
+                                        }}
+                                    />
+                                    <p className="text-xs px-1 text-muted-foreground">{getValueHelperText((effect as CombatEffect).effectType)}</p>
+                                </div>
+                                {['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType) && (
+                                    <Input type="number" placeholder="持續回合數 (選填)" value={(effect as CombatEffect).duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)} />
                                 )}
-                            </div>
-                            <div className="space-y-1">
-                                <Input placeholder="數值" value={(effect as CombatEffect).value || 0} onChange={e => handleEffectChange(index, 'value', parseFloat(e.target.value) || 0)} />
-                                <p className="text-xs px-1 text-muted-foreground">{getValueHelperText((effect as CombatEffect).effectType)}</p>
-                            </div>
-                            {['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType) && (
-                                <Input type="number" placeholder="持續回合數 (選填)" value={(effect as CombatEffect).duration || ''} onChange={e => handleEffectChange(index, 'duration', parseInt(e.target.value) || undefined)} />
-                            )}
-                        </>
-                    )}
-                </div>
-            ))}
+                            </>
+                        )}
+                    </div>
+                )
+            })}
         </div>
         
         <div className="md:col-span-2 flex items-center space-x-2">
@@ -481,5 +491,3 @@ export default function StoreManagement({
         </div>
     );
 }
-
-    
