@@ -301,7 +301,7 @@ function ItemEditor({
                                         type={isDice ? 'text' : 'number'}
                                         value={
                                             isMultiplier
-                                                ? (((effect as AttributeEffect).value as number) - 1) * 100
+                                                ? Math.round(((((effect as AttributeEffect).value as number) || 1) - 1) * 100)
                                                 : (effect as AttributeEffect).value as string | number || ''
                                         }
                                         onChange={e => {
