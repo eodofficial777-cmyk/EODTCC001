@@ -26,18 +26,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
-    // 1. Handle Attribute Effects (for equipment)
     if ('attribute' in effect) {
         const attrEffect = effect as AttributeEffect;
-        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator} ${attrEffect.value}`;
+        if (attrEffect.operator === '*') {
+            const percentage = (Number(attrEffect.value) - 1) * 100;
+            const sign = percentage >= 0 ? '+' : '';
+            return `${attrEffect.attribute.toUpperCase()} ${sign}${percentage.toFixed(0)}%`;
+        }
+        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
         return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
 
-    // 2. Handle Combat Effects (for consumables, skills)
     const combatEffect = effect as CombatEffect;
     let description = '';
 
-    // Handle probability prefix
     if (combatEffect.effectType === 'CHANCE_DMG') {
         description = `${combatEffect.probability || 100}%機率`;
     } else if (combatEffect.probability && combatEffect.probability < 100) {
@@ -61,19 +63,18 @@ function formatEffect(effect: AttributeEffect | CombatEffect): string {
             description += `提升攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_BUFF':
-            description += `提升防禦力 ${Number(combatEffect.value) * 100}%`;
+            description += `減少受到傷害 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'ATK_DEBUFF':
             description += `降低攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_DEBUFF':
-            description += `降低防禦力 ${Number(combatEffect.value) * 100}%`;
+            description += `增加受到傷害 ${Number(combatEffect.value) * 100}%`;
             break;
         default:
              return '未知效果';
     }
 
-    // Handle duration suffix
     if (combatEffect.duration) {
         description += `，持續 ${combatEffect.duration} 回合`;
     }
@@ -310,3 +311,5 @@ export default function StorePage() {
     </Tabs>
   );
 }
+
+    

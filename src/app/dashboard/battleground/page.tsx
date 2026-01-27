@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -41,41 +42,45 @@ const BATTLE_COOLDOWN_SECONDS = 20;
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
     if ('attribute' in effect) {
         const attrEffect = effect as AttributeEffect;
-        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator} ${attrEffect.value}`;
+        if (attrEffect.operator === '*') {
+            const percentage = (Number(attrEffect.value) - 1) * 100;
+            const sign = percentage >= 0 ? '+' : '';
+            return `${attrEffect.attribute.toUpperCase()} ${sign}${percentage.toFixed(0)}%`;
+        }
+        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
         return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
     
     const combatEffect = effect as CombatEffect;
     let desc = '';
-    if ('probability' in combatEffect && combatEffect.probability && combatEffect.probability < 100) {
-      desc = `${combatEffect.probability}%機率`;
-    }
 
     switch(combatEffect.effectType) {
         case 'HEAL':
             desc += `恢復 ${combatEffect.value} HP`;
             break;
+        case 'COST':
+            desc += `消耗 ${combatEffect.value} HP`;
+            break;
         case 'DIRECT_DMG':
             desc += `造成 ${combatEffect.value} 點直接傷害`;
             break;
         case 'CHANCE_DMG':
-            desc = `${combatEffect.probability || 100}%機率造成 ${combatEffect.value} 點傷害`;
+             desc = `${combatEffect.probability || 100}%機率造成 ${combatEffect.value} 點傷害`;
             break;
         case 'ATK_BUFF':
             desc += `提升攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_BUFF':
-            desc += `提升防禦力 ${Number(combatEffect.value) * 100}%`;
+            desc += `減少受到傷害 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'ATK_DEBUFF':
             desc += `降低攻擊力 ${Number(combatEffect.value) * 100}%`;
             break;
         case 'DEF_DEBUFF':
-            desc += `降低防禦力 ${Number(combatEffect.value) * 100}%`;
+            desc += `增加受到傷害 ${Number(combatEffect.value) * 100}%`;
             break;
-        case 'COST':
-            desc += `消耗 ${combatEffect.value} HP`;
-            break;
+        default:
+             return '未知效果';
     }
     if (combatEffect.duration) {
         desc += `，持續 ${combatEffect.duration} 回合`;
@@ -162,9 +167,9 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
 
 const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems }: { userData: User | null; battleHP: number | undefined; equippedItems: string[]; activeBuffs: any[], allItems: Item[] | null }) => {
-    const { finalAtk, baseAtk, equipAtk, atkMultiplier, diceAtkString, finalDef, baseDef, equipDef, defMultiplier, diceDefString, finalHP } = useMemo(() => {
+    const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent, finalHP } = useMemo(() => {
         if (!userData || !allItems) {
-             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, atkMultiplier: 1, diceAtkString: '', finalDef: 0, baseDef: 0, equipDef: 0, defMultiplier: 1, diceDefString: '', finalHP: 0 };
+             return { finalAtk: 0, baseAtk: 0, equipAtk: 0, diceAtkString: '', atkBuffPercent: 0, finalDef: 0, baseDef: 0, equipDef: 0, diceDefString: '', incomingDamagePercent: 0, finalHP: 0 };
         }
 
         let baseAtk = userData.attributes.atk;
@@ -174,12 +179,11 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         let equipAtk = 0;
         let atkMultiplier = 1;
         let equipDef = 0;
-        let defMultiplier = 1;
+        let incomingDamageMultiplier = 1.0;
         let equipHP = 0;
         let diceAtkParts: string[] = [];
         let diceDefParts: string[] = [];
 
-        let currentFinalHP = baseHP;
         (equippedItems || []).forEach(itemId => {
             const item = allItems.find(i => i.id === itemId);
             if (item) {
@@ -193,7 +197,6 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                         }
                         if (attrEffect.attribute === 'def') {
                              if (attrEffect.operator === '+') equipDef += Number(attrEffect.value);
-                             else if (attrEffect.operator === '*') defMultiplier *= Number(attrEffect.value);
                              else if (attrEffect.operator === 'd') diceDefParts.push(String(attrEffect.value));
                         }
                         if (attrEffect.attribute === 'hp') {
@@ -203,26 +206,27 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                 });
             }
         });
-        currentFinalHP += equipHP;
         
         (activeBuffs || []).forEach(buff => {
             if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
             if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
-            if (buff.effectType === 'DEF_BUFF') defMultiplier -= Number(buff.value);
-            if (buff.effectType === 'DEF_DEBUFF') defMultiplier += Number(buff.value);
+            if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
+            if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
         });
 
-        const totalAtk = (baseAtk + equipAtk) * Math.max(0, atkMultiplier);
         const diceAtkString = diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '';
-        
-        const totalDef = (baseDef + equipDef);
         const diceDefString = diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '';
         
-        const finalHP = currentFinalHP;
+        const finalHP = baseHP + equipHP;
+        const finalAtk = Math.round((baseAtk + equipAtk)); // Multiplier is shown separately
+        const finalDef = baseDef + equipDef;
+
+        const atkBuffPercent = (atkMultiplier - 1) * 100;
+        const incomingDamagePercent = (incomingDamageMultiplier - 1) * 100;
 
         return {
-            finalAtk: Math.round(totalAtk), baseAtk, equipAtk, atkMultiplier, diceAtkString,
-            finalDef: Math.round(totalDef), baseDef, equipDef, defMultiplier, diceDefString,
+            finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent,
+            finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent,
             finalHP,
         };
     }, [userData, equippedItems, allItems, activeBuffs]);
@@ -266,14 +270,24 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
                         <div className="flex items-center gap-2 text-muted-foreground"><Sword className="h-4 w-4" /> 攻擊力</div>
                         <div className="font-mono text-lg font-bold">
                             {`${finalAtk}${diceAtkString}`} 
-                            <span className="text-sm font-normal text-muted-foreground"> ({baseAtk} + {equipAtk}) * {atkMultiplier.toFixed(2)}</span>
+                            <span className="text-sm font-normal text-muted-foreground"> ({baseAtk} + {equipAtk})</span>
+                            {atkBuffPercent !== 0 && (
+                                <span className={cn("text-sm font-normal", atkBuffPercent > 0 ? "text-green-400" : "text-red-400")}>
+                                    {atkBuffPercent > 0 ? ` +${atkBuffPercent.toFixed(0)}%` : ` ${atkBuffPercent.toFixed(0)}%`}
+                                </span>
+                            )}
                         </div>
                     </div>
                     <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Shield className="h-4 w-4" /> 防禦力</div>
                          <div className="font-mono text-lg font-bold">
                             {`${finalDef}${diceDefString}`}
-                            <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef}) * {defMultiplier.toFixed(2)}</span>
+                            <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef})</span>
+                             {incomingDamagePercent !== 0 && (
+                                <span className={cn("text-sm font-normal", incomingDamagePercent > 0 ? "text-red-400" : "text-green-400")}>
+                                    (受到傷害 {incomingDamagePercent > 0 ? `+${incomingDamagePercent.toFixed(0)}%` : `${incomingDamagePercent.toFixed(0)}%`})
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -1096,3 +1110,5 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
