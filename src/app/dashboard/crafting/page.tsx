@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
@@ -38,7 +39,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import type { Item, CraftRecipe, AttributeEffect, TriggeredEffect } from '@/lib/types';
+import type { Item, CraftRecipe, AttributeEffect, CombatEffect } from '@/lib/types';
 import { craftItem } from '@/app/actions/craft-item';
 import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -56,34 +57,60 @@ const formSchema = z.object({
   targetItemId: z.string({ required_error: '請選擇合成目標' }),
 });
 
-function formatEffect(effect: AttributeEffect | TriggeredEffect): string {
-    if ('attribute' in effect) { // AttributeEffect
-        const op = effect.operator === 'd' ? `${effect.value}` : `${effect.operator} ${effect.value}`;
-        return `${effect.attribute.toUpperCase()} ${op}`;
+function formatEffect(effect: AttributeEffect | CombatEffect): string {
+    // 1. Handle Attribute Effects (for equipment)
+    if ('attribute' in effect) {
+        const attrEffect = effect as AttributeEffect;
+        const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator} ${attrEffect.value}`;
+        return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
-    // TriggeredEffect
-    let desc = `${effect.probability}%機率`;
-    switch(effect.effectType) {
-        case 'hp_recovery':
-            desc += `恢復 ${effect.value} HP`;
-            break;
-        case 'damage_enemy':
-            desc += `造成 ${effect.value} 點傷害`;
-            break;
-        case 'atk_buff':
-            desc += `提升攻擊力 ${effect.value}%`;
-            break;
-        case 'def_buff':
-            desc += `提升防禦力 ${effect.value}%`;
-            break;
-        case 'hp_cost':
-            desc += `消耗 ${effect.value} 點 HP`;
-            break;
+
+    // 2. Handle Combat Effects (for consumables, skills)
+    const combatEffect = effect as CombatEffect;
+    let description = '';
+
+    // Handle probability prefix
+    if (combatEffect.effectType === 'CHANCE_DMG') {
+        description = `${combatEffect.probability || 100}%機率`;
+    } else if (combatEffect.probability && combatEffect.probability < 100) {
+        description = `${combatEffect.probability}%機率`;
     }
-    if (effect.duration) {
-        desc += `，持續 ${effect.duration} 回合`;
+
+    switch (combatEffect.effectType) {
+        case 'HEAL':
+            description += `恢復 ${combatEffect.value} HP`;
+            break;
+        case 'COST':
+            description += `消耗 ${combatEffect.value} HP`;
+            break;
+        case 'DIRECT_DMG':
+            description += `造成 ${combatEffect.value} 點直接傷害`;
+            break;
+        case 'CHANCE_DMG':
+            description += `造成 ${combatEffect.value} 點傷害`;
+            break;
+        case 'ATK_BUFF':
+            description += `提升攻擊力 ${Number(combatEffect.value) * 100}%`;
+            break;
+        case 'DEF_BUFF':
+            description += `提升防禦力 ${Number(combatEffect.value) * 100}%`;
+            break;
+        case 'ATK_DEBUFF':
+            description += `降低攻擊力 ${Number(combatEffect.value) * 100}%`;
+            break;
+        case 'DEF_DEBUFF':
+            description += `降低防禦力 ${Number(combatEffect.value) * 100}%`;
+            break;
+        default:
+             return '未知效果';
     }
-    return desc;
+
+    // Handle duration suffix
+    if (combatEffect.duration) {
+        description += `，持續 ${combatEffect.duration} 回合`;
+    }
+
+    return description.trim();
 }
 
 
