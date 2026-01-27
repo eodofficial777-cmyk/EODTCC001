@@ -1,4 +1,5 @@
 
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -51,6 +52,13 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
 
       // Prepare user data update
       const userUpdateData: { [key: string]: any } = {};
+
+      if (taskType.category === 'main') {
+        userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
+      } else if (taskType.category === 'side') {
+        userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+      }
+
       if(task.currencyAwarded > 0) {
         userUpdateData.currency = FieldValue.increment(task.currencyAwarded);
         userUpdateData.totalCurrencyEarned = FieldValue.increment(task.currencyAwarded);

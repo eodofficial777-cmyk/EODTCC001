@@ -137,10 +137,12 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
         'statistics.task_submitted_count': FieldValue.increment(1),
       };
 
-      if (taskType.category === 'main') {
-        userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
-      } else if (taskType.category === 'side') {
-        userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+      if (!taskType.requiresApproval) {
+        if (taskType.category === 'main') {
+          userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
+        } else if (taskType.category === 'side') {
+          userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+        }
       }
 
       if (currencyToAward > 0) {
@@ -180,8 +182,10 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       if (!updatedUserDataForCheck.statistics) updatedUserDataForCheck.statistics = {};
       updatedUserDataForCheck.statistics.task_submitted_count = (updatedUserDataForCheck.statistics.task_submitted_count || 0) + 1;
 
-      if (taskType.category === 'main') updatedUserDataForCheck.statistics.task_type_main_count = (updatedUserDataForCheck.statistics.task_type_main_count || 0) + 1;
-      else if (taskType.category === 'side') updatedUserDataForCheck.statistics.task_type_side_count = (updatedUserDataForCheck.statistics.task_type_side_count || 0) + 1;
+      if (!taskType.requiresApproval) {
+        if (taskType.category === 'main') updatedUserDataForCheck.statistics.task_type_main_count = (updatedUserDataForCheck.statistics.task_type_main_count || 0) + 1;
+        else if (taskType.category === 'side') updatedUserDataForCheck.statistics.task_type_side_count = (updatedUserDataForCheck.statistics.task_type_side_count || 0) + 1;
+      }
       
       if (currencyToAward > 0) updatedUserDataForCheck.statistics.currency_accumulated = (updatedUserDataForCheck.statistics.currency_accumulated || 0) + currencyToAward;
       if (honorToAward > 0) updatedUserDataForCheck.statistics.honor_points = (updatedUserDataForCheck.statistics.honor_points || 0) + honorToAward;

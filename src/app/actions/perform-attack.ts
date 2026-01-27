@@ -111,6 +111,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       }
 
       if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');
+      const hpBeforeAttack = playerParticipantData.hp;
 
       // --- REVISED DAMAGE CALCULATION ---
 
@@ -216,7 +217,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         userUpdateData.lastParticipatedBattleId = battleId;
       }
       
-      if (playerParticipantData.hp <= 0 && user.hp > 0) { 
+      if (hpBeforeAttack > 0 && playerParticipantData.hp <= 0) { 
         userUpdateData['statistics.combat_death_count'] = FieldValue.increment(1);
       }
 
