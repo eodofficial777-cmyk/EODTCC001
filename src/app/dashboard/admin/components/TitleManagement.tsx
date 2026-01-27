@@ -182,7 +182,7 @@ export default function TitleManagement({
 }: {
   titles: Title[];
   items: Item[];
-  onTitleUpdated: (title: Partial<Title> & { _delete?: boolean }) => void;
+  onTitleUpdated: () => void;
   isLoading: boolean;
 }) {
     const { toast } = useToast();
@@ -196,7 +196,7 @@ export default function TitleManagement({
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '稱號已儲存。' });
             setEditingTitle(null);
-            onTitleUpdated(titleData);
+            onTitleUpdated();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {

@@ -15,7 +15,14 @@ import {
 } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { useState, useEffect, useCallback } from 'react';
-import { getAdminStaticData } from '@/app/actions/get-admin-data-paginated';
+import { 
+    getAdminStaticData,
+    getAdminItems,
+    getAdminTitles,
+    getAdminTaskTypes,
+    getAdminCraftRecipes,
+    getAdminSkills
+} from '@/app/actions/get-admin-data-paginated';
 import Link from 'next/link';
 import type { User, TaskType, Item, CraftRecipe, Skill, Title, AdminNotification } from '@/lib/types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -37,7 +44,6 @@ import SubmissionManagement from './components/SubmissionManagement';
 
 
 export default function AdminPage() {
-  const [users, setUsers] = useState<User[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [titles, setTitles] = useState<Title[]>([]);
   const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
@@ -49,54 +55,38 @@ export default function AdminPage() {
   const { user } = useUser();
   const { toast } = useToast();
 
-  const handleLocalItemUpdate = (updatedItem: Partial<Item> & { _delete?: boolean }) => {
-    setItems((prevItems) => {
-      if (updatedItem._delete) {
-        return prevItems.filter((i) => i.id !== updatedItem.id);
+  const fetchSpecificData = useCallback(async (dataType: 'items' | 'titles' | 'taskTypes' | 'craftRecipes' | 'skills') => {
+      try {
+          let refreshed = false;
+          switch (dataType) {
+              case 'items':
+                  setItems(await getAdminItems());
+                  refreshed = true;
+                  break;
+              case 'titles':
+                  setTitles(await getAdminTitles());
+                  refreshed = true;
+                  break;
+              case 'taskTypes':
+                  setTaskTypes(await getAdminTaskTypes());
+                  refreshed = true;
+                  break;
+              case 'craftRecipes':
+                  setCraftRecipes(await getAdminCraftRecipes());
+                  refreshed = true;
+                  break;
+              case 'skills':
+                  setSkills(await getAdminSkills());
+                  refreshed = true;
+                  break;
+          }
+          if (refreshed) {
+              toast({ title: '刷新成功', description: `已更新 ${dataType} 資料。` });
+          }
+      } catch (e: any) {
+          toast({ variant: 'destructive', title: '刷新失敗', description: e.message });
       }
-      
-      const index = prevItems.findIndex((i) => i.id === updatedItem.id);
-      if (index > -1) {
-        const newItems = [...prevItems];
-        newItems[index] = { ...newItems[index], ...updatedItem } as Item;
-        return newItems;
-      } else {
-        return [...prevItems, updatedItem as Item];
-      }
-    });
-  };
-
-  const handleLocalSkillUpdate = (updatedSkill: Partial<Skill> & { _delete?: boolean }) => {
-    setSkills((prevSkills) => {
-        if (updatedSkill._delete) {
-            return prevSkills.filter((s) => s.id !== updatedSkill.id);
-        }
-        const index = prevSkills.findIndex((s) => s.id === updatedSkill.id);
-        if (index > -1) {
-            const newSkills = [...prevSkills];
-            newSkills[index] = { ...newSkills[index], ...updatedSkill } as Skill;
-            return newSkills;
-        } else {
-            return [...prevSkills, updatedSkill as Skill];
-        }
-    });
-  };
-  
-  const handleLocalTitleUpdate = (updatedTitle: Partial<Title> & { _delete?: boolean }) => {
-    setTitles((prevTitles) => {
-        if (updatedTitle._delete) {
-            return prevTitles.filter((t) => t.id !== updatedTitle.id);
-        }
-        const index = prevTitles.findIndex((t) => t.id === updatedTitle.id);
-        if (index > -1) {
-            const newTitles = [...prevTitles];
-            newTitles[index] = { ...newTitles[index], ...updatedTitle } as Title;
-            return newTitles;
-        } else {
-            return [...prevTitles, updatedTitle as Title];
-        }
-    });
-  };
+  }, [toast]);
 
   const notificationsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, 'admin-notifications'), orderBy('timestamp', 'desc'), limit(50)) : null), [firestore, user]);
   const { data: notifications, mutate: mutateNotifications } = useCollection<AdminNotification>(notificationsQuery);
@@ -105,44 +95,18 @@ export default function AdminPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await getAdminStaticData();
-      if (result.error) throw new Error(result.error);
-      const data = result as {
-          taskTypes: TaskType[];
-          items: Item[];
-          titles: Title[];
-          craftRecipes: CraftRecipe[];
-          skills: Skill[];
-          users: User[];
-      };
-      setUsers(data.users || []);
-      setItems(result.items || []);
-      setTitles(result.titles || []);
-      setTaskTypes(result.taskTypes || []);
-      setCraftRecipes(result.craftRecipes || []);
-      setSkills(result.skills || []);
+      const data = await getAdminStaticData();
+      setItems(data.items || []);
+      setTitles(data.titles || []);
+      setTaskTypes(data.taskTypes || []);
+      setCraftRecipes(data.craftRecipes || []);
+      setSkills(data.skills || []);
     } catch(e: any) {
       setError(e.message);
     } finally {
       setIsLoading(false);
     }
   }, []);
-
-  const fetchSpecificData = useCallback(async (dataType: 'items' | 'titles' | 'taskTypes' | 'craftRecipes' | 'skills' | 'users') => {
-      const result = await getAdminStaticData(); // This still fetches all, but it's a single server trip
-      if (result.error) {
-          toast({ variant: 'destructive', title: '刷新失敗', description: result.error });
-          return;
-      }
-      switch(dataType) {
-          case 'items': setItems(result.items || []); break;
-          case 'titles': setTitles(result.titles || []); break;
-          case 'taskTypes': setTaskTypes(result.taskTypes || []); break;
-          case 'craftRecipes': setCraftRecipes(result.craftRecipes || []); break;
-          case 'skills': setSkills(result.skills || []); break;
-      }
-  }, [toast]);
-
 
   useEffect(() => {
     fetchAllStaticData();
@@ -238,7 +202,7 @@ export default function AdminPage() {
               <TabsContent value="store">
                  <StoreManagement
                     items={items}
-                    onItemUpdated={handleLocalItemUpdate}
+                    onItemUpdated={() => fetchSpecificData('items')}
                     isLoading={isLoading}
                  />
               </TabsContent>
@@ -262,7 +226,7 @@ export default function AdminPage() {
                <TabsContent value="skills">
                  <SkillManagement
                     skills={skills}
-                    onSkillUpdated={handleLocalSkillUpdate}
+                    onSkillUpdated={() => fetchSpecificData('skills')}
                     isLoading={isLoading}
                  />
               </TabsContent>
@@ -270,7 +234,7 @@ export default function AdminPage() {
                  <TitleManagement
                     titles={titles}
                     items={items}
-                    onTitleUpdated={handleLocalTitleUpdate}
+                    onTitleUpdated={() => fetchSpecificData('titles')}
                     isLoading={isLoading}
                  />
               </TabsContent>

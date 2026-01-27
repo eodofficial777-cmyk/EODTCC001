@@ -351,7 +351,7 @@ export default function StoreManagement({
   isLoading,
 }: {
   items: Item[];
-  onItemUpdated: (item: Partial<Item> & { _delete?: boolean }) => void;
+  onItemUpdated: () => void;
   isLoading: boolean;
 }) {
     const { toast } = useToast();
@@ -366,7 +366,7 @@ export default function StoreManagement({
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '道具已儲存。' });
             setEditingItem(null);
-            onItemUpdated(itemData);
+            onItemUpdated();
         } catch (error: any) {
             toast({ variant: 'destructive', title: '儲存失敗', description: error.message });
         } finally {

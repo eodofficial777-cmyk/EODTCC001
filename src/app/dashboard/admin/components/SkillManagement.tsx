@@ -186,6 +186,7 @@ function SkillEditor({
                                 <div className="space-y-1">
                                     <Input 
                                         placeholder="數值" 
+                                        type="number"
                                         value={isBuffDebuff ? (((effect.value as number) || 0) * 100) : (effect.value || 0)} 
                                         onChange={e => {
                                             const rawValue = parseFloat(e.target.value) || 0;
@@ -218,7 +219,7 @@ export default function SkillManagement({
   isLoading,
 }: {
   skills: Skill[];
-  onSkillUpdated: (skill: Partial<Skill> & { _delete?: boolean }) => void;
+  onSkillUpdated: () => void;
   isLoading: boolean;
 }) {
     const { toast } = useToast();
@@ -245,7 +246,7 @@ export default function SkillManagement({
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: '技能已儲存。' });
             setEditingSkill(null);
-            onSkillUpdated(skillData);
+            onSkillUpdated();
         } catch (e: any) {
             toast({ variant: 'destructive', title: '儲存失败', description: e.message });
         } finally {

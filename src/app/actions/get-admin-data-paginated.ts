@@ -109,53 +109,76 @@ export async function getCombatEncountersPaginated({ limit = 10, lastVisibleId }
 }
 
 
-// Action for static data, now wrapped in Next.js cache
+// --- GRANULAR FETCHERS ---
+const revalidateOptions = { revalidate: 3600, tags: ['game-data'] };
+
+export const getAdminTaskTypes = cache(async (): Promise<TaskType[]> => {
+    console.log('Fetching admin task types...');
+    const db = getAdminDb();
+    const snapshot = await db.collection('taskTypes').get();
+    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as TaskType));
+}, ['admin-task-types'], { tags: ['taskTypes'] });
+
+export const getAdminItems = cache(async (): Promise<Item[]> => {
+    console.log('Fetching admin items...');
+    const db = getAdminDb();
+    const snapshot = await db.collection('items').get();
+    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Item));
+}, ['admin-items'], { tags: ['items'] });
+
+export const getAdminTitles = cache(async (): Promise<Title[]> => {
+    console.log('Fetching admin titles...');
+    const db = getAdminDb();
+    const snapshot = await db.collection('titles').get();
+    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Title));
+}, ['admin-titles'], { tags: ['titles'] });
+
+export const getAdminCraftRecipes = cache(async (): Promise<CraftRecipe[]> => {
+    console.log('Fetching admin craft recipes...');
+    const db = getAdminDb();
+    const snapshot = await db.collection('craftRecipes').get();
+    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CraftRecipe));
+}, ['admin-craft-recipes'], { tags: ['craftRecipes'] });
+
+export const getAdminSkills = cache(async (): Promise<Skill[]> => {
+    console.log('Fetching admin skills...');
+    const db = getAdminDb();
+    const snapshot = await db.collection('skills').get();
+    return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Skill));
+}, ['admin-skills'], { tags: ['skills'] });
+// --- END GRANULAR FETCHERS ---
+
+// Refactored monolithic action for initial load
 export const getAdminStaticData = cache(
     async (): Promise<{
-        taskTypes?: TaskType[];
-        items?: Item[];
-        titles?: Title[];
-        craftRecipes?: CraftRecipe[];
-        skills?: Skill[];
-        error?: string;
+        taskTypes: TaskType[];
+        items: Item[];
+        titles: Title[];
+        craftRecipes: CraftRecipe[];
+        skills: Skill[];
     }> => {
-        console.log('Fetching fresh admin static data from Firestore...');
-        try {
-            const db = getAdminDb();
-            const [
-                taskTypesSnapshot,
-                itemsSnapshot,
-                titlesSnapshot,
-                craftRecipesSnapshot,
-                skillsSnapshot,
-            ] = await Promise.all([
-                db.collection('taskTypes').get(),
-                db.collection('items').get(),
-                db.collection('titles').get(),
-                db.collection('craftRecipes').get(),
-                db.collection('skills').get(),
-            ]);
+        console.log('Fetching ALL fresh admin static data from Firestore...');
+        const [
+            taskTypes,
+            items,
+            titles,
+            craftRecipes,
+            skills,
+        ] = await Promise.all([
+            getAdminTaskTypes(),
+            getAdminItems(),
+            getAdminTitles(),
+            getAdminCraftRecipes(),
+            getAdminSkills(),
+        ]);
 
-            const taskTypes = taskTypesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as TaskType));
-            const items = itemsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Item));
-            const titles = titlesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Title));
-            const craftRecipes = craftRecipesSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CraftRecipe));
-            const skills = skillsSnapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Skill));
-
-            return { taskTypes, items, titles, craftRecipes, skills };
-        } catch (error: any) {
-            console.error('Error fetching admin static data:', error);
-            return { error: '無法獲取遊戲靜態設定資料。' };
-        }
+        return { taskTypes, items, titles, craftRecipes, skills };
     },
-    ['admin-static-data'],
-    {
-        revalidate: 3600, // 1 hour
-        tags: ['game-data'],
-    }
+    ['admin-static-data-all'], // New cache key for the combined fetch
+    revalidateOptions
 );
 
-
+// Action for paginated submissions
 export async function getSubmissionsPaginated({ 
     limit = 20, 
     lastVisibleId, 
