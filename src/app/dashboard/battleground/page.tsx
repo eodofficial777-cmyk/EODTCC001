@@ -92,10 +92,6 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
     const [isExpired, setIsExpired] = useState(false);
 
     useEffect(() => {
-        setIsExpired(false);
-    }, [battle?.id]);
-
-    useEffect(() => {
         if (!battle) return;
 
         let targetTime: Date | null = null;
@@ -573,6 +569,8 @@ export default function BattlegroundPage() {
 
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
   
+  const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
+  
   const { inventoryEquipment, inventoryConsumables } = useMemo(() => {
     if (!userData?.items || !allItems) return { inventoryEquipment: [], inventoryConsumables: new Map() };
     
@@ -785,7 +783,6 @@ export default function BattlegroundPage() {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
   
-  const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
   const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
 
   return (
@@ -1061,7 +1058,7 @@ export default function BattlegroundPage() {
                                                 <div className="flex items-center justify-between p-2 border rounded-md">
                                                     <span>{skill.name}</span>
                                                     <span className="text-xs text-muted-foreground">
-                                                        {isCoolingDown ? `冷卻中 (${cooldownTurns})` : `CD: ${skill.cooldown}`}
+                                                        {isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}
                                                     </span>
                                                 </div>
                                             </TooltipTrigger>
