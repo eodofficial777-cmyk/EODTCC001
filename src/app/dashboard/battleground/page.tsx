@@ -207,10 +207,10 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
         currentFinalHP += equipHP;
         
         (activeBuffs || []).forEach(buff => {
-            if (buff.effectType === 'ATK_BUFF') atkMultiplier += buff.value;
-            if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= buff.value;
-            if (buff.effectType === 'DEF_BUFF') defMultiplier -= buff.value;
-            if (buff.effectType === 'DEF_DEBUFF') defMultiplier += buff.value;
+            if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
+            if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
+            if (buff.effectType === 'DEF_BUFF') defMultiplier -= Number(buff.value);
+            if (buff.effectType === 'DEF_DEBUFF') defMultiplier += Number(buff.value);
         });
 
         const totalAtk = (baseAtk + equipAtk) * Math.max(0, atkMultiplier);
@@ -570,6 +570,7 @@ export default function BattlegroundPage() {
     }
     return null;
   }, [currentBattle]);
+
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
   
   const { inventoryEquipment, inventoryConsumables } = useMemo(() => {
@@ -741,7 +742,6 @@ export default function BattlegroundPage() {
     }
     
     const currentHP = participantData?.hp ?? userData.attributes.hp;
-    const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
     
     await updateDoc(battleDocRef, {
         [`participants.${user.uid}.equippedItems`]: newEquipped,
@@ -754,8 +754,6 @@ export default function BattlegroundPage() {
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
       if (!isWanderer || combatStatus === 'ended' || supportedFaction || !user || !currentBattle || !firestore || !userData) return;
-
-      const battleDocRef = doc(firestore, 'combatEncounters', currentBattle.id);
       
       await updateDoc(battleDocRef, {
           [`participants.${user.uid}.supportedFaction`]: factionId,
