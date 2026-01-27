@@ -121,8 +121,6 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
                 return;
             }
             
-            if(isExpired) setIsExpired(false);
-            
             const hours = Math.floor(difference / (1000 * 60 * 60));
             const minutes = Math.floor((difference / 1000 / 60) % 60);
             const seconds = Math.floor((difference / 1000) % 60);
@@ -133,6 +131,11 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
         return () => clearInterval(interval);
 
     }, [battle, onRefresh, isExpired]);
+    
+    useEffect(() => {
+      if(battle?.id) setIsExpired(false);
+    }, [battle?.id])
+
 
     if (!battle || (battle.status !== 'preparing' && battle.status !== 'active')) {
         return (
@@ -326,35 +329,37 @@ const MonsterCard = ({ monster, isAttackable }: { monster: Monster; isAttackable
   )
 }
 
-const ActionCooldown = ({ initialRemainingTime, onCooldownEnd }: { initialRemainingTime: number, onCooldownEnd: () => void }) => {
-    const [remainingTime, setRemainingTime] = useState(initialRemainingTime);
+const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onCooldownEnd: () => void }) => {
+    const [remainingTime, setRemainingTime] = useState(0);
     const totalDuration = BATTLE_COOLDOWN_SECONDS * 1000;
 
     useEffect(() => {
-        if (initialRemainingTime <= 0) {
+        if (!targetTime || targetTime <= Date.now()) {
             setRemainingTime(0);
-            onCooldownEnd();
             return;
         }
 
-        setRemainingTime(initialRemainingTime);
-        const startTime = Date.now();
-        
-        const interval = setInterval(() => {
-            const elapsed = Date.now() - startTime;
-            const newRemaining = initialRemainingTime - elapsed;
+        let animationFrameId: number;
 
-            if (newRemaining <= 0) {
-                clearInterval(interval);
+        const tick = () => {
+            const now = Date.now();
+            const left = targetTime - now;
+
+            if (left <= 0) {
                 setRemainingTime(0);
                 onCooldownEnd();
             } else {
-                setRemainingTime(newRemaining);
+                setRemainingTime(left);
+                animationFrameId = requestAnimationFrame(tick);
             }
-        }, 100);
+        };
 
-        return () => clearInterval(interval);
-    }, [initialRemainingTime, onCooldownEnd]);
+        tick();
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+        };
+    }, [targetTime, onCooldownEnd]);
 
     if (remainingTime <= 0) {
         return null;
@@ -363,7 +368,7 @@ const ActionCooldown = ({ initialRemainingTime, onCooldownEnd }: { initialRemain
     const progress = 100 - (remainingTime / totalDuration) * 100;
 
     return (
-        <div className="p-2 space-y-1 w-full">
+        <div className="p-2 space-y-1 w-full animate-in fade-in duration-300">
             <div className="flex justify-between text-xs font-mono text-muted-foreground px-1">
                 <span>行動冷卻中...</span>
                 <span>{(remainingTime / 1000).toFixed(1)}s</span>
@@ -372,6 +377,7 @@ const ActionCooldown = ({ initialRemainingTime, onCooldownEnd }: { initialRemain
         </div>
     );
 };
+
 
 function TargetSelectionDialog({
   isOpen,
@@ -518,36 +524,37 @@ export default function BattlegroundPage() {
   const [confirmation, setConfirmation] = useState<{show: boolean, action: (() => void) | null}>({show: false, action: null});
 
   const [serverTimeOffset, setServerTimeOffset] = useState(0);
-  const [actionCooldownRemaining, setActionCooldownRemaining] = useState(0);
-
-  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
-  const [itemMenuOpen, setItemMenuOpen] = useState(false);
-  const [showTargetDialog, setShowTargetDialog] = useState(false);
+  const [isTimeSynced, setIsTimeSynced] = useState(false);
+  
+  const [isOnCooldown, setIsOnCooldown] = useState(false);
 
   useEffect(() => {
     getServerTime().then(serverTime => {
         setServerTimeOffset(serverTime - Date.now());
+        setIsTimeSynced(true);
     });
   }, []);
   
-  useEffect(() => {
-    if (userData?.lastBattleActionTime && serverTimeOffset !== 0) {
-        const lastActionTimestamp = userData.lastBattleActionTime.toDate().getTime();
-        const synchronizedNow = Date.now() + serverTimeOffset;
-        const elapsed = synchronizedNow - lastActionTimestamp;
-        const cooldownPeriod = BATTLE_COOLDOWN_SECONDS * 1000;
+  const cooldownTargetTime = useMemo(() => {
+    if (!isTimeSynced || !userData?.lastBattleActionTime) return 0;
 
-        if (elapsed < cooldownPeriod) {
-            setActionCooldownRemaining(cooldownPeriod - elapsed);
-        } else {
-            setActionCooldownRemaining(0);
-        }
-    }
-  }, [userData?.lastBattleActionTime, serverTimeOffset]);
+    const lastActionTime = userData.lastBattleActionTime.toDate().getTime();
+    const serverEndTime = lastActionTime + (BATTLE_COOLDOWN_SECONDS * 1000);
+    
+    return serverEndTime - serverTimeOffset;
+  }, [isTimeSynced, userData?.lastBattleActionTime, serverTimeOffset]);
 
-  const onCooldownEnd = useCallback(() => {
-    setActionCooldownRemaining(0);
+  const handleCooldownEnd = useCallback(() => {
+    setIsOnCooldown(false);
   }, []);
+
+  useEffect(() => {
+    if (isTimeSynced && cooldownTargetTime > Date.now()) {
+      setIsOnCooldown(true);
+    } else {
+      setIsOnCooldown(false);
+    }
+  }, [cooldownTargetTime, isTimeSynced]);
   
   const participantData = useMemo(() => currentBattle?.participants?.[user?.uid ?? ''], [currentBattle, user]);
   const battleHP = participantData?.hp;
@@ -560,7 +567,6 @@ export default function BattlegroundPage() {
   const playerTargetFaction = isWanderer ? supportedFaction : userData?.factionId;
   const combatStatus = currentBattle?.status;
   const hasFallen = battleHP !== undefined && battleHP <= 0;
-  const isOnCooldown = actionCooldownRemaining > 0;
   
   const battleEndTime = useMemo(() => {
     if (!currentBattle) return null;
@@ -610,7 +616,7 @@ export default function BattlegroundPage() {
         });
         if (error) throw new Error(error);
         mutateUser();
-        setActionCooldownRemaining(BATTLE_COOLDOWN_SECONDS * 1000);
+        setIsOnCooldown(true);
     } catch (error: any) {
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
     } finally {
@@ -633,7 +639,7 @@ export default function BattlegroundPage() {
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
       mutateUser();
-      setActionCooldownRemaining(BATTLE_COOLDOWN_SECONDS * 1000);
+      setIsOnCooldown(true);
     } catch (error: any) {
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
     } finally {
@@ -669,7 +675,7 @@ export default function BattlegroundPage() {
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
       mutateUser();
-      setActionCooldownRemaining(BATTLE_COOLDOWN_SECONDS * 1000);
+      setIsOnCooldown(true);
     } catch (error: any) {
       toast({ variant: 'destructive', title: '道具使用失敗', description: error.message });
     } finally {
@@ -935,7 +941,7 @@ export default function BattlegroundPage() {
                             )) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    <ActionCooldown initialRemainingTime={actionCooldownRemaining} onCooldownEnd={onCooldownEnd} />
+                    <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
               </Card>
 
