@@ -394,6 +394,9 @@ export default function BattlegroundPage() {
   const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
 
+  const [isSkillDialogOpen, setIsSkillDialogOpen] = useState(false);
+  const [isItemDialogOpen, setIsItemDialogOpen] = useState(false);
+
   const [currentBattleId, setCurrentBattleId] = useState<string | null>(null);
   const [isBattleLoading, setIsBattleLoading] = useState(true);
 
@@ -586,6 +589,7 @@ export default function BattlegroundPage() {
   };
   
   const handleSkillClick = (skill: Skill) => {
+    setIsSkillDialogOpen(false);
     const action = () => {
       const requiresTarget = skill.effects.some(e => e.effectType === 'DIRECT_DMG' || e.effectType === 'CHANCE_DMG');
       if (requiresTarget) {
@@ -599,7 +603,7 @@ export default function BattlegroundPage() {
 
   const handleUseBattleItem = async (item: Item, targetMonsterId?: string) => {
     if (!user || !currentBattle || isProcessingAction || isOnCooldown || hasFallen || isBattleTimeOver) return;
-
+    setIsItemDialogOpen(false);
     setIsProcessingAction(true);
     try {
       const result = await useBattleItem({
@@ -624,6 +628,7 @@ export default function BattlegroundPage() {
     const action = () => {
         const requiresTarget = item.effects.some(e => (e as CombatEffect).effectType === 'DIRECT_DMG' || (e as CombatEffect).effectType === 'CHANCE_DMG');
         if (requiresTarget) {
+            setIsItemDialogOpen(false);
             setActionContext({ type: 'item_target', itemId: item.id });
         } else {
             handleUseBattleItem(item);
@@ -698,6 +703,15 @@ export default function BattlegroundPage() {
   if (isLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
+  
+  const battleEndTime = useMemo(() => {
+    if (currentBattle?.status === 'active' && currentBattle.startTime) {
+      const startTime = currentBattle.startTime.toDate();
+      return new Date(startTime.getTime() + 24 * 60 * 60 * 1000);
+    }
+    return null;
+  }, [currentBattle]);
+  const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
   
   const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
   const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
@@ -798,7 +812,7 @@ export default function BattlegroundPage() {
                         <Button size="lg" onClick={() => handleActionAttempt(() => setActionContext({type: 'attack'}))} disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>
                             {isProcessingAction ? '處理中...' : '攻擊'}
                         </Button>
-                        <Dialog>
+                        <Dialog open={isSkillDialogOpen} onOpenChange={setIsSkillDialogOpen}>
                             <DialogTrigger asChild>
                                 <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button>
                             </DialogTrigger>
@@ -841,7 +855,7 @@ export default function BattlegroundPage() {
                                 </div>
                             </DialogContent>
                         </Dialog>
-                         <Dialog>
+                         <Dialog open={isItemDialogOpen} onOpenChange={setIsItemDialogOpen}>
                             <DialogTrigger asChild>
                                 <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button>
                             </DialogTrigger>
@@ -1071,3 +1085,5 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
