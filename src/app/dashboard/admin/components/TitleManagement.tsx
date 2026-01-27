@@ -51,12 +51,15 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: '共鬥倒下次數', value: 'combat_death_count' },
     { label: '完成主線任務數', value: 'task_type_main_count' },
     { label: '完成支線任務數', value: 'task_type_side_count' },
+    { label: "使用特定道具次數", value: 'item_usage_count' },
+    { label: "特定道具造成0傷害次數", value: 'item_zero_damage_count' },
 ];
 
 
 function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Partial<Title>, items: Item[], onSave: (data: Partial<Title>) => void, onCancel: () => void, isSaving: boolean }) {
     const { toast } = useToast();
     const [editedTitle, setEditedTitle] = useState<Partial<Title>>(title);
+    const STAT_KEYS_REQUIRING_ITEM: StatKey[] = ['item_usage_count', 'item_zero_damage_count'];
 
     const handleSave = () => {
         if (!editedTitle.id || !editedTitle.name) {
@@ -65,6 +68,8 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
         }
         onSave(editedTitle);
     };
+    
+    const showItemSelector = STAT_KEYS_REQUIRING_ITEM.includes(editedTitle.unlockCondition?.statKey || '');
 
     return (
         <Card className="mt-4 bg-muted/30">
@@ -146,6 +151,36 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
                                     </SelectContent>
                                 </Select>
                             </div>
+                            
+                            {showItemSelector && (
+                                <div className="space-y-2">
+                                    <Label>指定道具 (Target Item)</Label>
+                                    <Select
+                                        value={editedTitle.unlockCondition?.itemId}
+                                        onValueChange={(value) =>
+                                            setEditedTitle(prev => ({
+                                                ...prev,
+                                                unlockCondition: {
+                                                    ...(prev.unlockCondition!),
+                                                    itemId: value,
+                                                },
+                                            }))
+                                        }
+                                    >
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="請選擇道具..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {items.map(item => (
+                                                <SelectItem key={item.id} value={item.id}>
+                                                    {item.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+
                             <div className="space-y-2">
                                 <Label>達成門檻 (次數/點數)</Label>
                                 <Input
