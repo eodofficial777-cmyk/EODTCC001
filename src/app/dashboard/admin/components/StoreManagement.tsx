@@ -65,14 +65,27 @@ const itemTypeTranslations: { [key: string]: string } = {
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
     if ('attribute' in effect) {
       const attrEffect = effect as AttributeEffect;
-      if (attrEffect.operator === '*') {
-          const percentage = (Number(attrEffect.value) - 1) * 100;
-          const sign = percentage >= 0 ? '+' : '';
-          return `${attrEffect.attribute.toUpperCase()} ${sign}${Math.round(percentage)}%`;
+      const { attribute, operator, value } = attrEffect;
+      const attrUpper = attribute.toUpperCase();
+
+      if (operator === '*') {
+        const valNum = Number(value);
+        if (isNaN(valNum)) return `無效倍率`;
+        
+        const percent = Math.round((valNum - 1) * 100);
+        const sign = percent >= 0 ? '+' : '';
+        return `${attrUpper} ${sign}${percent}%`;
       }
-      const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
-      return `${attrEffect.attribute.toUpperCase()} ${op}`;
+      
+      if (operator === '+') {
+         return `${attrUpper} +${value}`;
+      }
+      
+      if (operator === 'd') {
+         return `${attrUpper} +${value}`;
+      }
     }
+
     const combatEffect = effect as CombatEffect;
     const typeLabel = combatEffectOptions.find(t => t.value === combatEffect.effectType)?.label || combatEffect.effectType;
     if (combatEffect.effectType === 'CHANCE_DMG') {
@@ -103,10 +116,8 @@ function ItemEditor({
   const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
-    if (!editedItem.effects) {
-      setEditedItem(prev => ({ ...prev, effects: [] }));
-    }
-  }, [editedItem.effects]);
+    setEditedItem(prev => ({ ...prev, effects: prev.effects || [] }));
+  }, []);
 
   const handleSave = async () => {
     if (!editedItem.name || !editedItem.id) {
@@ -276,8 +287,6 @@ function ItemEditor({
 
             {(editedItem.effects || []).map((effect, index) => {
                  const isEquipment = editedItem.itemTypeId === 'equipment';
-                 const isMultiplier = isEquipment && (effect as AttributeEffect).operator === '*';
-                 const isDice = isEquipment && (effect as AttributeEffect).operator === 'd';
                  const isBuffDebuff = !isEquipment && ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
                  return (
                     <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
@@ -302,32 +311,32 @@ function ItemEditor({
                                 </Select>
                                 <div className="space-y-1">
                                     <Input
-                                        placeholder="數值"
-                                        type={isDice ? 'text' : 'number'}
-                                        value={
-                                            isMultiplier
-                                                ? Math.round((Number((effect as AttributeEffect).value) - 1) * 100)
-                                                : (effect as AttributeEffect).value as string | number || ''
+                                      placeholder="數值"
+                                      type={(effect as AttributeEffect).operator === 'd' ? 'text' : 'number'}
+                                      value={
+                                        (effect as AttributeEffect).operator === '*'
+                                          ? Math.round((Number((effect as AttributeEffect).value) - 1) * 100)
+                                          : (effect as AttributeEffect).value as string | number || ''
+                                      }
+                                      onChange={e => {
+                                        const rawValue = e.target.value;
+                                        let finalValue: number | string;
+                                
+                                        if ((effect as AttributeEffect).operator === '*') {
+                                          if (rawValue === '') {
+                                            finalValue = 1;
+                                          } else {
+                                            finalValue = 1 + (Number(rawValue) / 100);
+                                          }
+                                        } else if ((effect as AttributeEffect).operator === 'd') {
+                                          finalValue = rawValue;
+                                        } else {
+                                          finalValue = Number(rawValue);
                                         }
-                                        onChange={e => {
-                                            const rawValue = e.target.value;
-                                            let finalValue: number | string;
-                                    
-                                            if (isMultiplier) {
-                                                if (rawValue === '') {
-                                                    finalValue = 1;
-                                                } else {
-                                                    finalValue = 1 + (Number(rawValue) / 100);
-                                                }
-                                            } else if (isDice) {
-                                                finalValue = rawValue;
-                                            } else {
-                                                finalValue = Number(rawValue);
-                                            }
-                                            handleEffectChange(index, 'value', finalValue);
-                                        }}
+                                        handleEffectChange(index, 'value', finalValue);
+                                      }}
                                     />
-                                    {isMultiplier && <p className="text-xs px-1 text-muted-foreground">請輸入百分比，例如 20 代表 +20%。</p>}
+                                    {(effect as AttributeEffect).operator === '*' && <p className="text-xs px-1 text-muted-foreground">請輸入百分比，例如 20 代表 +20%。</p>}
                                 </div>
                             </div>
                         ) : (
@@ -346,6 +355,7 @@ function ItemEditor({
                                 <div className="space-y-1">
                                     <Input
                                         placeholder="數值"
+                                        type="number"
                                         value={isBuffDebuff ? (((effect as CombatEffect).value as number) || 0) * 100 : (effect as CombatEffect).value || 0}
                                         onChange={e => {
                                             const rawValue = parseFloat(e.target.value) || 0;
