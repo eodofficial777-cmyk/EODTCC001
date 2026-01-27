@@ -65,6 +65,11 @@ const itemTypeTranslations: { [key: string]: string } = {
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
     if ('attribute' in effect) {
       const attrEffect = effect as AttributeEffect;
+      if (attrEffect.operator === '*') {
+          const percentage = (Number(attrEffect.value) - 1) * 100;
+          const sign = percentage >= 0 ? '+' : '';
+          return `${attrEffect.attribute.toUpperCase()} ${sign}${percentage.toFixed(0)}%`;
+      }
       const op = attrEffect.operator === 'd' ? `d${attrEffect.value}` : `${attrEffect.operator}${attrEffect.value}`;
       return `${attrEffect.attribute.toUpperCase()} ${op}`;
     }
@@ -265,11 +270,14 @@ function ItemEditor({
             </div>
 
             {(editedItem.effects || []).map((effect, index) => {
-                 const isBuffDebuff = ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
+                 const isEquipment = editedItem.itemTypeId === 'equipment';
+                 const isMultiplier = isEquipment && (effect as AttributeEffect).operator === '*';
+                 const isDice = isEquipment && (effect as AttributeEffect).operator === 'd';
+                 const isBuffDebuff = !isEquipment && ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
                  return (
                     <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
                         <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
-                         {editedItem.itemTypeId === 'equipment' ? (
+                         {isEquipment ? (
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <Select value={(effect as AttributeEffect).attribute} onValueChange={(v) => handleEffectChange(index, 'attribute', v)}>
                                     <SelectTrigger><SelectValue placeholder="屬性"/></SelectTrigger>
@@ -287,7 +295,29 @@ function ItemEditor({
                                         <SelectItem value="d">骰子 (d)</SelectItem>
                                     </SelectContent>
                                 </Select>
-                                <Input placeholder="數值" value={(effect as AttributeEffect).value || ''} onChange={e => handleEffectChange(index, 'value', (effect as AttributeEffect).operator === 'd' ? e.target.value : parseFloat(e.target.value) || 0)} />
+                                <div className="space-y-1">
+                                    <Input
+                                        placeholder="數值"
+                                        type={isDice ? 'text' : 'number'}
+                                        value={
+                                            isMultiplier
+                                                ? (((effect as AttributeEffect).value as number) - 1) * 100
+                                                : (effect as AttributeEffect).value as string | number || ''
+                                        }
+                                        onChange={e => {
+                                            let finalValue: string | number;
+                                            if (isMultiplier) {
+                                                finalValue = (parseFloat(e.target.value) || 0) / 100 + 1;
+                                            } else if (isDice) {
+                                                finalValue = e.target.value;
+                                            } else {
+                                                finalValue = parseFloat(e.target.value) || 0;
+                                            }
+                                            handleEffectChange(index, 'value', finalValue);
+                                        }}
+                                    />
+                                    {isMultiplier && <p className="text-xs px-1 text-muted-foreground">請輸入百分比，例如 20 代表 +20%。</p>}
+                                </div>
                             </div>
                         ) : (
                             <>
