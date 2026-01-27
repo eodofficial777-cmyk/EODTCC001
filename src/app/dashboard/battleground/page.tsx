@@ -32,6 +32,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { getGameData } from '@/app/actions/get-game-data';
 import { getServerTime } from '@/app/actions/system-actions';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -282,19 +283,16 @@ const PlayerStatus = ({ userData, battleHP, equippedItems, activeBuffs, allItems
     );
 };
 
-const MonsterCard = ({ monster, isAttackable, onSelect, actionContext }: { monster: Monster; isAttackable: boolean; onSelect: (monsterId: string) => void; actionContext: {type: string, skillId?: string, itemId?: string} | null }) => {
+const MonsterCard = ({ monster, isAttackable }: { monster: Monster; isAttackable: boolean;}) => {
   const isDefeated = monster.hp <= 0;
   const maxHp = monster.originalHp ?? monster.hp;
-  const isTargeting = actionContext && (actionContext.type === 'attack' || actionContext.type === 'skill_target' || actionContext.type === 'item_target');
   
   return (
     <Card 
         className={cn("overflow-hidden transition-all duration-300 flex flex-col relative md:min-w-0 min-w-[75%] shrink-0", 
             isDefeated && "grayscale opacity-50",
-            isTargeting && isAttackable && !isDefeated && "cursor-pointer ring-2 ring-primary",
             !isAttackable && "cursor-not-allowed"
         )}
-        onClick={isTargeting && isAttackable && !isDefeated ? () => onSelect(monster.monsterId) : undefined}
     >
        <div className="relative aspect-square w-full">
         {monster.imageUrl ? (
@@ -379,6 +377,58 @@ const ActionCooldown = ({ initialRemainingTime, onCooldownEnd }: { initialRemain
     );
 };
 
+function TargetSelectionDialog({
+  isOpen,
+  onOpenChange,
+  monsters,
+  onSelectTarget,
+  actionContext,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  monsters: Monster[];
+  onSelectTarget: (monsterId: string) => void;
+  actionContext: {type: string} | null;
+}) {
+  const getTitle = () => {
+    if (!actionContext) return '選擇目標';
+    switch (actionContext.type) {
+      case 'attack':
+        return '選擇攻擊目標';
+      case 'skill_target':
+        return '選擇技能目標';
+      case 'item_target':
+        return '選擇道具目標';
+      default:
+        return '選擇目標';
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{getTitle()}</DialogTitle>
+        </DialogHeader>
+        <div className="py-4 space-y-2 max-h-[60vh] overflow-y-auto">
+          {monsters.map((monster) => (
+            <Button
+              key={monster.monsterId}
+              variant="outline"
+              className="w-full justify-between h-14"
+              onClick={() => onSelectTarget(monster.monsterId)}
+              disabled={monster.hp <= 0}
+            >
+              <span className="font-semibold">{monster.name}</span>
+              <span className="text-muted-foreground text-sm font-mono">HP: {monster.hp} / {monster.originalHp}</span>
+            </Button>
+          ))}
+          {monsters.length === 0 && <p className="text-muted-foreground text-center">沒有可選擇的目標。</p>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 
 export default function BattlegroundPage() {
@@ -474,6 +524,10 @@ export default function BattlegroundPage() {
   const [serverTimeOffset, setServerTimeOffset] = useState(0);
   const [actionCooldownRemaining, setActionCooldownRemaining] = useState(0);
 
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
+  const [itemMenuOpen, setItemMenuOpen] = useState(false);
+  const [showTargetDialog, setShowTargetDialog] = useState(false);
+
   useEffect(() => {
     getServerTime().then(serverTime => {
         setServerTimeOffset(serverTime - Date.now());
@@ -509,7 +563,8 @@ export default function BattlegroundPage() {
   const isOnCooldown = actionCooldownRemaining > 0;
   
   const battleEndTime = useMemo(() => {
-    if (currentBattle?.status === 'active' && currentBattle.startTime) {
+    if (!currentBattle) return null;
+    if (currentBattle.status === 'active' && currentBattle.startTime) {
       const startTime = currentBattle.startTime.toDate();
       return new Date(startTime.getTime() + 24 * 60 * 60 * 1000);
     }
@@ -538,8 +593,8 @@ export default function BattlegroundPage() {
   }, [userData?.items, allItems]);
 
 
-  const handlePerformAttack = async (targetMonsterId: string) => {
-    if (!user || !currentBattle || isProcessingAction || isOnCooldown || hasFallen || isBattleTimeOver) return;
+  const executeAttack = async (targetMonsterId: string) => {
+    if (!user || !currentBattle || isProcessingAction || hasFallen) return;
 
     setIsProcessingAction(true);
     try {
@@ -562,7 +617,7 @@ export default function BattlegroundPage() {
   }
 
   const handleUseSkill = async (skill: Skill, targetMonsterId?: string) => {
-    if (!user || !currentBattle || isProcessingAction || isOnCooldown || hasFallen || isBattleTimeOver || (skillCooldowns && skill.id in skillCooldowns && skillCooldowns[skill.id] > 0)) return;
+    if (!user || !currentBattle || isProcessingAction || hasFallen || (skillCooldowns && skill.id in skillCooldowns && skillCooldowns[skill.id] > 0)) return;
     
     setIsProcessingAction(true);
     try {
@@ -585,10 +640,12 @@ export default function BattlegroundPage() {
   };
   
   const handleSkillClick = (skill: Skill) => {
+    setSkillMenuOpen(false);
     const action = () => {
       const requiresTarget = skill.effects.some(e => e.effectType === 'DIRECT_DMG' || e.effectType === 'CHANCE_DMG');
       if (requiresTarget) {
         setActionContext({ type: 'skill_target', skillId: skill.id });
+        setShowTargetDialog(true);
       } else {
         handleUseSkill(skill);
       }
@@ -597,7 +654,7 @@ export default function BattlegroundPage() {
   };
 
   const handleUseBattleItem = async (item: Item, targetMonsterId?: string) => {
-    if (!user || !currentBattle || isProcessingAction || isOnCooldown || hasFallen || isBattleTimeOver) return;
+    if (!user || !currentBattle || isProcessingAction || hasFallen) return;
     setIsProcessingAction(true);
     try {
       const result = await useBattleItem({
@@ -619,10 +676,12 @@ export default function BattlegroundPage() {
   }
   
   const handleItemClick = (item: Item) => {
+    setItemMenuOpen(false);
     const action = () => {
         const requiresTarget = item.effects.some(e => (e as CombatEffect).effectType === 'DIRECT_DMG' || (e as CombatEffect).effectType === 'CHANCE_DMG');
         if (requiresTarget) {
             setActionContext({ type: 'item_target', itemId: item.id });
+            setShowTargetDialog(true);
         } else {
             handleUseBattleItem(item);
         }
@@ -631,10 +690,35 @@ export default function BattlegroundPage() {
   };
 
   const handleActionAttempt = (actionFn: () => void) => {
+    if (isOnCooldown || isProcessingAction || hasFallen || isBattleTimeOver) return;
     if (userData?.battleLock || equippedItems.length >= 2) {
       actionFn();
     } else {
       setConfirmation({ show: true, action: actionFn });
+    }
+  };
+
+  const handleTargetSelected = (monsterId: string) => {
+    setShowTargetDialog(false);
+    if (!actionContext) return;
+    const { type, skillId, itemId } = actionContext;
+
+    switch (type) {
+        case 'attack':
+            executeAttack(monsterId);
+            break;
+        case 'skill_target':
+            if (skillId) {
+                const skill = availableSkills?.find(s => s.id === skillId);
+                if (skill) handleUseSkill(skill, monsterId);
+            }
+            break;
+        case 'item_target':
+            if (itemId) {
+                const item = allItems?.find(i => i.id === itemId);
+                if (item) handleUseBattleItem(item, monsterId);
+            }
+            break;
     }
   };
 
@@ -681,30 +765,6 @@ export default function BattlegroundPage() {
       mutateBattle();
   }
   
-  const handleTargetSelected = (monsterId: string) => {
-    if (!actionContext) return;
-
-    const { type, skillId, itemId } = actionContext;
-
-    switch (type) {
-        case 'attack':
-            handlePerformAttack(monsterId);
-            break;
-        case 'skill_target':
-            if (skillId) {
-                const skill = availableSkills?.find(s => s.id === skillId);
-                if (skill) handleUseSkill(skill, monsterId);
-            }
-            break;
-        case 'item_target':
-            if (itemId) {
-                const item = allItems?.find(i => i.id === itemId);
-                if (item) handleUseBattleItem(item, monsterId);
-            }
-            break;
-    }
-  };
-
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
     if (!currentBattle?.monsters) return { yeluMonsters: [], associationMonsters: [], commonMonsters: [] };
     return {
@@ -713,6 +773,12 @@ export default function BattlegroundPage() {
         commonMonsters: currentBattle.monsters.filter(m => m.factionId === 'common'),
     }
   }, [currentBattle]);
+
+   const attackableMonsters = useMemo(() => {
+        if (!currentBattle || !playerTargetFaction) return [];
+        const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
+        return [...factionMonsters, ...commonMonsters].filter(m => m.hp > 0);
+   }, [currentBattle, playerTargetFaction, yeluMonsters, associationMonsters, commonMonsters]);
 
 
   const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading;
@@ -743,6 +809,15 @@ export default function BattlegroundPage() {
             </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <TargetSelectionDialog
+        isOpen={showTargetDialog}
+        onOpenChange={setShowTargetDialog}
+        monsters={attackableMonsters}
+        onSelectTarget={handleTargetSelected}
+        actionContext={actionContext}
+      />
+
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Battle Area */}
         <div className="lg:col-span-2 space-y-4">
@@ -760,8 +835,6 @@ export default function BattlegroundPage() {
                               key={monster.monsterId}
                               monster={monster}
                               isAttackable={playerTargetFaction === 'yelu'}
-                              onSelect={handleTargetSelected}
-                              actionContext={actionContext}
                           />
                       ))}
                     </div>
@@ -773,8 +846,6 @@ export default function BattlegroundPage() {
                               key={monster.monsterId}
                               monster={monster}
                               isAttackable={playerTargetFaction === 'association'}
-                              onSelect={handleTargetSelected}
-                              actionContext={actionContext}
                           />
                       ))}
                     </div>
@@ -798,82 +869,73 @@ export default function BattlegroundPage() {
               <Card>
                 <CardHeader><CardTitle>行動</CardTitle></CardHeader>
                 <CardContent className="flex items-center gap-4">
-                     {!actionContext ? (
-                        <>
-                            <Button size="lg" onClick={() => handleActionAttempt(() => setActionContext({type: 'attack'}))} disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>
-                                {isProcessingAction ? '處理中...' : '攻擊'}
-                            </Button>
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent>
-                                    <DropdownMenuLabel>選擇技能</DropdownMenuLabel>
-                                    <DropdownMenuSeparator />
-                                    {availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => {
-                                        const cooldownTurns = skillCooldowns[skill.id] || 0;
-                                        const isCoolingDown = cooldownTurns > 0;
-                                        return (
-                                            <TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild>
-                                                <DropdownMenuItem 
-                                                    onSelect={() => handleSkillClick(skill)}
-                                                    disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || combatStatus !== 'active' || isBattleTimeOver}
-                                                    className="justify-between"
-                                                >
-                                                    <span>{skill.name}</span>
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {isCoolingDown ? `冷卻中 (${cooldownTurns})` : `CD: ${skill.cooldown}`}
-                                                    </span>
-                                                </DropdownMenuItem>
-                                            </TooltipTrigger><TooltipContent side="right" className="max-w-xs">
-                                                <p className="font-bold">{skill.name}</p>
-                                                <p className="text-xs text-muted-foreground mb-2">{skill.description}</p>
-                                                <div className="border-t pt-2 mt-2">
-                                                    {skill.effects.map((effect, i) => (
-                                                        <p key={i} className="text-xs">{formatEffect(effect)}</p>
-                                                    ))}
-                                                </div>
-                                            </TooltipContent></Tooltip></TooltipProvider>
-                                        )
-                                    }) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                             <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent>
-                                    <DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel>
-                                    <DropdownMenuSeparator />
-                                    {[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (
-                                        <TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild>
-                                            <DropdownMenuItem 
-                                                onSelect={() => handleItemClick(item)}
-                                                disabled={hasFallen || isOnCooldown || isProcessingAction || combatStatus !== 'active' || isBattleTimeOver}
-                                                className="justify-between"
-                                            >
-                                                <span>{item.name}</span>
-                                                <span className="text-xs text-muted-foreground font-mono">x{count}</span>
-                                            </DropdownMenuItem>
-                                        </TooltipTrigger><TooltipContent side="left" className="max-w-xs">
-                                                <p className="font-bold">{item.name}</p>
-                                                <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
-                                                <div className="border-t pt-2 mt-2">
-                                                {item.effects.map((effect, i) => (
-                                                    <p key={i} className="text-xs">{formatEffect(effect)}</p>
-                                                ))}
-                                            </div>
-                                        </TooltipContent></Tooltip></TooltipProvider>
-                                    )) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        </>
-                    ) : (
-                        <div className="flex items-center justify-between w-full p-2 rounded-md bg-primary/10 border border-primary/50">
-                            <p className="text-sm font-medium text-primary animate-pulse">請點擊一個目標災獸...</p>
-                            <Button variant="ghost" size="sm" onClick={() => setActionContext(null)}>取消</Button>
-                        </div>
-                    )}
+                    <Button size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>
+                        {isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}
+                    </Button>
+                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}>
+                        <DropdownMenuTrigger asChild>
+                            <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuLabel>選擇技能</DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            {availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => {
+                                const cooldownTurns = skillCooldowns[skill.id] || 0;
+                                const isCoolingDown = cooldownTurns > 0;
+                                return (
+                                    <TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild>
+                                        <DropdownMenuItem 
+                                            onSelect={() => handleSkillClick(skill)}
+                                            disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || combatStatus !== 'active' || isBattleTimeOver}
+                                            className="justify-between"
+                                        >
+                                            <span>{skill.name}</span>
+                                            <span className="text-xs text-muted-foreground">
+                                                {isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}
+                                            </span>
+                                        </DropdownMenuItem>
+                                    </TooltipTrigger><TooltipContent side="right" className="max-w-xs">
+                                        <p className="font-bold">{skill.name}</p>
+                                        <p className="text-xs text-muted-foreground mb-2">{skill.description}</p>
+                                        <div className="border-t pt-2 mt-2">
+                                            {skill.effects.map((effect, i) => (
+                                                <p key={i} className="text-xs">{formatEffect(effect)}</p>
+                                            ))}
+                                        </div>
+                                    </TooltipContent></Tooltip></TooltipProvider>
+                                )
+                            }) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                     <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}>
+                        <DropdownMenuTrigger asChild>
+                            <Button size="lg" variant="outline" disabled={combatStatus !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                            <DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            {[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (
+                                <TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild>
+                                    <DropdownMenuItem 
+                                        onSelect={() => handleItemClick(item)}
+                                        disabled={hasFallen || isOnCooldown || isProcessingAction || combatStatus !== 'active' || isBattleTimeOver}
+                                        className="justify-between"
+                                    >
+                                        <span>{item.name}</span>
+                                        <span className="text-xs text-muted-foreground font-mono">x{count}</span>
+                                    </DropdownMenuItem>
+                                </TooltipTrigger><TooltipContent side="left" className="max-w-xs">
+                                        <p className="font-bold">{item.name}</p>
+                                        <p className="text-xs text-muted-foreground mb-2">{item.description}</p>
+                                        <div className="border-t pt-2 mt-2">
+                                        {item.effects.map((effect, i) => (
+                                            <p key={i} className="text-xs">{formatEffect(effect)}</p>
+                                        ))}
+                                    </div>
+                                </TooltipContent></Tooltip></TooltipProvider>
+                            )) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                     <ActionCooldown initialRemainingTime={actionCooldownRemaining} onCooldownEnd={() => setActionCooldownRemaining(0)} />
                 </CardContent>
               </Card>
