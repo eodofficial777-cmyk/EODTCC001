@@ -527,6 +527,9 @@ export default function BattlegroundPage() {
   const [isTimeSynced, setIsTimeSynced] = useState(false);
   
   const [isOnCooldown, setIsOnCooldown] = useState(false);
+  const [showTargetDialog, setShowTargetDialog] = useState(false);
+  const [skillMenuOpen, setSkillMenuOpen] = useState(false);
+  const [itemMenuOpen, setItemMenuOpen] = useState(false);
 
   useEffect(() => {
     getServerTime().then(serverTime => {
