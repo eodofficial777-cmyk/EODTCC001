@@ -766,11 +766,33 @@ export default function BattlegroundPage() {
         newEquipped = newEquipped.filter(id => id !== itemId);
     }
     
-    const currentHP = participantData?.hp ?? userData.attributes.hp;
+    // Calculate the new max HP based on the new equipment set
+    let newMaxHP = userData.attributes.hp;
+    (newEquipped || []).forEach(id => {
+        const item = allItems.find(i => i.id === id);
+        if (item) {
+            item.effects?.forEach(effect => {
+                const attrEffect = effect as AttributeEffect;
+                if (attrEffect.attribute === 'hp' && attrEffect.operator === '+') {
+                    newMaxHP += Number(attrEffect.value);
+                }
+            });
+        }
+    });
+
+    let newCurrentHP;
+    if (currentBattle.status === 'preparing') {
+        // During preparation, HP is always set to the new max HP
+        newCurrentHP = newMaxHP;
+    } else {
+        // During active battle, retain current HP, but cap it at the new max HP
+        const currentHP = participantData?.hp ?? userData.attributes.hp;
+        newCurrentHP = Math.min(currentHP, newMaxHP);
+    }
     
     await updateDoc(battleDocRef, {
         [`participants.${user.uid}.equippedItems`]: newEquipped,
-        [`participants.${user.uid}.hp`]: currentHP,
+        [`participants.${user.uid}.hp`]: newCurrentHP,
         [`participants.${user.uid}.roleName`]: userData.roleName,
         [`participants.${user.uid}.factionId`]: userData.factionId,
     });
@@ -1110,5 +1132,7 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
 
     
