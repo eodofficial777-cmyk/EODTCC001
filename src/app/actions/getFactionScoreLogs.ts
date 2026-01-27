@@ -23,15 +23,28 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
 
   try {
     const db = getAdminDb();
+
+    // 1. Get the start date of the current season
+    const seasonDoc = await db.collection('war-seasons').doc('current').get();
+    if (!seasonDoc.exists) {
+        return { logs: [], lastDocId: null, error: '找不到當前賽季資料。' };
+    }
+    const seasonData = seasonDoc.data();
+    const startDate = seasonData?.startDate;
     
     // To show all contributions, we need to query for both direct faction members and wanderers who contributed.
-    // Firestore does not support OR queries on different fields.
-    // The most performant and scalable approach for pagination is to use a single query.
-    // Therefore, this log will primarily show contributions from direct faction members.
+    // This is difficult with pagination. For now, we will focus on direct members and tasks within the current season.
+    // This avoids the complex index and correctly scopes the data.
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
         .where('status', '==', 'approved')
-        .where('userFactionId', '==', factionId)
-        .orderBy('submissionDate', 'desc');
+        .where('userFactionId', '==', factionId);
+
+    // 2. Add the date constraint if it exists
+    if (startDate) {
+        tasksQuery = tasksQuery.where('submissionDate', '>=', startDate);
+    }
+        
+    tasksQuery = tasksQuery.orderBy('submissionDate', 'desc');
 
     if (lastVisibleId) {
         const lastVisibleDoc = await db.collection('tasks').doc(lastVisibleId).get();
@@ -70,7 +83,7 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     });
 
     const lastDoc = tasksSnapshot.docs[tasksSnapshot.docs.length - 1];
-    const newLastDocId = logs.length === limit ? lastDoc.id : null;
+    const newLastDocId = logs.length === limit ? lastDoc?.id || null : null;
 
     return { logs, lastDocId: newLastDocId };
 
