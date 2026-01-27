@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -111,38 +112,85 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');
 
-      // --- 1. Calculate Player Damage ---
+      // --- REVISED DAMAGE CALCULATION ---
+
+      // 1. Get equipped item data
+      const currentEquippedItemIds = playerParticipantData.equippedItems || [];
+      const itemRefs = currentEquippedItemIds.map(id => db.collection('items').doc(id));
+      const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
+      const equippedItems = itemDocs.map(doc => doc.data() as Item).filter(Boolean);
+
+      // 2. Initialize outgoing damage components
       const baseAtk = user.attributes.atk;
+      let flatAtkBonus = 0;
       let atkMultiplier = 1.0;
-      let extraFlatDamage = 0;
+      const diceAtkStrings: string[] = [];
 
-      // --- 2. Calculate Incoming Damage ---
-      const baseDef = user.attributes.def;
-      let defMultiplier = 1.0; 
+      // 3. Process equipment effects for outgoing damage
+      equippedItems.forEach(item => {
+        item.effects?.forEach(effect => {
+          if ('attribute' in effect && effect.attribute === 'atk') {
+            const attrEffect = effect as AttributeEffect;
+            if (attrEffect.operator === '+') {
+              flatAtkBonus += Number(attrEffect.value);
+            } else if (attrEffect.operator === '*') {
+              atkMultiplier *= Number(attrEffect.value);
+            } else if (attrEffect.operator === 'd') {
+              diceAtkStrings.push(String(attrEffect.value));
+            }
+          }
+        });
+      });
 
-      // Apply buffs/debuffs from skills and items
-      const allEffects: ActiveBuff[] = playerParticipantData.activeBuffs || [];
-      
-      allEffects.forEach(effect => {
-        switch(effect.effectType) {
-          case 'ATK_BUFF': atkMultiplier += effect.value; break;
-          case 'ATK_DEBUFF': atkMultiplier -= effect.value; break;
-          case 'DEF_BUFF': defMultiplier -= effect.value; break;
-          case 'DEF_DEBUFF': defMultiplier += effect.value; break;
-          case 'DIRECT_DMG': extraFlatDamage += effect.value; break;
-        }
+      // 4. Process active buffs/debuffs from skills
+      (playerParticipantData.activeBuffs || []).forEach(buff => {
+        if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
+        if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
       });
       
-      const finalPlayerAtk = baseAtk * Math.max(0, atkMultiplier) + extraFlatDamage;
-      const finalPlayerDamage = Math.round(finalPlayerAtk);
+      // 5. Calculate total dice damage
+      const totalDiceDamage = diceAtkStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
 
+      // 6. Calculate final player damage based on new formula: (Base + Flat + Dice) * Multiplier
+      const finalPlayerDamage = Math.round((baseAtk + flatAtkBonus + totalDiceDamage) * Math.max(0, atkMultiplier));
       const newMonsterHP = Math.max(0, targetMonster.hp - finalPlayerDamage);
       targetMonster.hp = newMonsterHP;
+
+      // --- REVISED INCOMING DAMAGE CALCULATION ---
+
+      // 1. Initialize incoming damage components
+      const baseDef = user.attributes.def;
+      let flatDefBonus = 0;
+      const diceDefStrings: string[] = [];
       
+      // 2. Process equipment for defense
+      equippedItems.forEach(item => {
+        item.effects?.forEach(effect => {
+          if ('attribute' in effect && effect.attribute === 'def') {
+            const attrEffect = effect as AttributeEffect;
+            if (attrEffect.operator === '+') flatDefBonus += Number(attrEffect.value);
+            if (attrEffect.operator === 'd') diceDefStrings.push(String(attrEffect.value));
+          }
+        });
+      });
+      
+      // 3. Calculate final player defense
+      const totalDiceDef = diceDefStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+      const finalPlayerDef = baseDef + flatDefBonus + totalDiceDef;
+      
+      // 4. Process buffs/debuffs for incoming damage
+      let incomingDamageMultiplier = 1.0;
+      (playerParticipantData.activeBuffs || []).forEach(buff => {
+        if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
+        if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
+      });
+
+      // 5. Calculate final damage taken
       const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
-      const finalMonsterDamage = Math.round(monsterRawDamage * Math.max(0, defMultiplier));
-      
+      const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - finalPlayerDef) * Math.max(0, incomingDamageMultiplier));
       playerParticipantData.hp = Math.max(0, playerParticipantData.hp - finalMonsterDamage);
+      
+      // --- END REVISED CALCULATIONS ---
 
       const updatedBuffs = (playerParticipantData.activeBuffs || [])
         .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
