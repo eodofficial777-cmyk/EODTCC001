@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { updateTitle } from '@/app/actions/update-title';
-import type { Title, Item, StatKey } from '@/lib/types';
+import type { Title, Item, StatKey, Skill } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -53,10 +53,11 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: '完成支線任務數', value: 'task_type_side_count' },
     { label: "使用特定道具次數", value: 'item_usage_count' },
     { label: "特定道具造成0傷害次數", value: 'item_zero_damage_count' },
+    { label: "使用特定技能次數", value: 'skill_usage_count' },
 ];
 
 
-function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Partial<Title>, items: Item[], onSave: (data: Partial<Title>) => void, onCancel: () => void, isSaving: boolean }) {
+function TitleEditor({ title, items, skills, onSave, onCancel, isSaving }: { title: Partial<Title>, items: Item[], skills: Skill[], onSave: (data: Partial<Title>) => void, onCancel: () => void, isSaving: boolean }) {
     const { toast } = useToast();
     const [editedTitle, setEditedTitle] = useState<Partial<Title>>(title);
     const STAT_KEYS_REQUIRING_ITEM: StatKey[] = ['item_usage_count', 'item_zero_damage_count'];
@@ -70,6 +71,7 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
     };
     
     const showItemSelector = STAT_KEYS_REQUIRING_ITEM.includes(editedTitle.unlockCondition?.statKey || '');
+    const showSkillSelector = editedTitle.unlockCondition?.statKey === 'skill_usage_count';
 
     return (
         <Card className="mt-4 bg-muted/30">
@@ -181,6 +183,35 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
                                 </div>
                             )}
 
+                            {showSkillSelector && (
+                                <div className="space-y-2">
+                                    <Label>指定技能 (Target Skill)</Label>
+                                    <Select
+                                        value={editedTitle.unlockCondition?.skillId}
+                                        onValueChange={(value) =>
+                                            setEditedTitle(prev => ({
+                                                ...prev,
+                                                unlockCondition: {
+                                                    ...(prev.unlockCondition!),
+                                                    skillId: value,
+                                                },
+                                            }))
+                                        }
+                                    >
+                                        <SelectTrigger>
+                                            <SelectValue placeholder="請選擇技能..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {skills.map(skill => (
+                                                <SelectItem key={skill.id} value={skill.id}>
+                                                    {skill.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+
                             <div className="space-y-2">
                                 <Label>達成門檻 (次數/點數)</Label>
                                 <Input
@@ -212,11 +243,13 @@ function TitleEditor({ title, items, onSave, onCancel, isSaving }: { title: Part
 export default function TitleManagement({
   titles,
   items,
+  skills,
   onTitleUpdated,
   isLoading,
 }: {
   titles: Title[];
   items: Item[];
+  skills: Skill[];
   onTitleUpdated: () => void;
   isLoading: boolean;
 }) {
@@ -254,6 +287,7 @@ export default function TitleManagement({
                 <TitleEditor
                     title={editingTitle}
                     items={items}
+                    skills={skills}
                     onSave={handleSave}
                     onCancel={() => setEditingTitle(null)}
                     isSaving={isSaving}

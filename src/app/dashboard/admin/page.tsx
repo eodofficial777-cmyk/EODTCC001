@@ -234,6 +234,7 @@ export default function AdminPage() {
                  <TitleManagement
                     titles={titles}
                     items={items}
+                    skills={skills}
                     onTitleUpdated={() => fetchSpecificData('titles')}
                     isLoading={isLoading}
                  />
