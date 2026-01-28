@@ -1,3 +1,4 @@
+
 'use client';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
@@ -57,7 +58,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { createBattle, startBattle, endBattle, addMonstersToBattle } from '@/app/actions/create-battle';
+import { createBattle, startBattle, endBattle, addMonstersToBattle } from '@/app/actions/manage-battle';
 import { getBattleLogs } from '@/app/actions/get-battle-logs';
 import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewards';
 import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';

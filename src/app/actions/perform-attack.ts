@@ -193,6 +193,10 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         'lastBattleActionTime': FieldValue.serverTimestamp()
       };
 
+      if (!user.battleLock) {
+        userUpdateData.battleLock = battleId;
+      }
+
       if (user.lastParticipatedBattleId !== battleId) {
         userUpdateData['stats.combat_participation_count'] = FieldValue.increment(1);
         userUpdateData.lastParticipatedBattleId = battleId;
