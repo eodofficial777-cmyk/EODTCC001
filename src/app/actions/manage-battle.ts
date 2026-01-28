@@ -117,7 +117,7 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
                 battleLock: FieldValue.delete(),
             };
             if (participantData && participantData.hp <= 0) {
-                updates.hpZeroCount = FieldValue.increment(1);
+                updates['stats.combat_death_count'] = FieldValue.increment(1);
             }
             batch.update(userRef, updates);
         });

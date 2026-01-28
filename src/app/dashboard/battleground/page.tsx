@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird, Users, EyeOff, Sparkles, AlertCircle } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase } from '@/firebase';
-import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc } from 'firebase/firestore';
+import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField } from 'firebase/firestore';
 import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FACTIONS, RACES } from '@/lib/game-data';
@@ -828,6 +828,24 @@ export default function BattlegroundPage() {
 
   const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading;
   
+  useEffect(() => {
+    if (isLoading || !user || !userData || !firestore) return;
+
+    const isBattleEffectivelyOver = !currentBattle || ['ended', 'closed'].includes(currentBattle.status) || isBattleTimeOver;
+
+    if (isBattleEffectivelyOver && userData.battleLock) {
+      console.log('Battle is over, but a lock exists. Clearing lock from client-side.');
+      const userRef = doc(firestore, 'users', user.uid);
+      updateDoc(userRef, {
+        battleLock: deleteField()
+      }).then(() => {
+        mutateUser();
+      }).catch(error => {
+        console.error("Failed to clear stale battle lock:", error);
+      });
+    }
+  }, [isLoading, user, userData, firestore, currentBattle, isBattleTimeOver, mutateUser]);
+
   if (isLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
@@ -1132,7 +1150,3 @@ export default function BattlegroundPage() {
     </>
   );
 }
-
-    
-
-    
