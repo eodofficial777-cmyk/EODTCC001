@@ -4,7 +4,7 @@
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Monster, ActiveBuff, Participant, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
-import { checkAndAwardAchievements } from '../actions/utils/achievement-checker';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 interface PerformAttackPayload {
   userId: string;

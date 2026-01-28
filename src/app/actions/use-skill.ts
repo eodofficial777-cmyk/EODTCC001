@@ -4,7 +4,7 @@
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
-import { checkAndUnlockTitles } from '@/lib/title-checks';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -54,6 +54,7 @@ export interface UseSkillResult {
     success: boolean;
     error?: string;
     logMessage?: string;
+    unlockedTitles?: string[];
 }
 
 export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult> {
@@ -67,6 +68,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const skillRef = db.collection('skills').doc(skillId);
+  
+  let updatedUserDataForCheck: User | null = null;
 
   try {
      // Pre-fetch data to calculate max HP
@@ -96,8 +99,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
             }
         });
     }
-
-    let titleChecksToRun: { statKey: string, currentValue: number, specificId: string }[] = [];
 
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
@@ -214,7 +215,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       }
       transaction.update(userRef, userUpdateData);
 
-      titleChecksToRun.push({ statKey: 'skill_usage_count', currentValue: currentSkillUsage, specificId: skillId });
+      updatedUserDataForCheck = { ...user };
+      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
+      if (!updatedUserDataForCheck.stats.skill_usage_count) updatedUserDataForCheck.stats.skill_usage_count = {};
+      updatedUserDataForCheck.stats.skill_usage_count[skillId] = currentSkillUsage;
+
 
       transaction.update(battleRef, {
         monsters,
@@ -256,9 +261,12 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         await battleLogRtdbRef.push(rtdbLogEntry);
     }
 
-    checkAndUnlockTitles(userId, titleChecksToRun);
-
-    return { success: true, logMessage };
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck) {
+        unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+    
+    return { success: true, logMessage, unlockedTitles };
   } catch (error: any) {
     console.error('Skill usage failed:', error);
     return { success: false, error: error.message || '使用技能失敗，請稍後再試。' };
