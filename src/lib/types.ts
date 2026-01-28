@@ -45,9 +45,13 @@ export interface User {
   };
   participatedBattleIds?: string[];
   hpZeroCount?: number;
-  itemUseCount?: { [itemId: string]: number };
   isAdmin?: boolean;
   statistics?: Record<string, number>;
+  stats?: {
+      item_usage_count?: { [itemId: string]: number };
+      item_zero_damage_count?: { [itemId: string]: number };
+      skill_usage_count?: { [skillId: string]: number };
+  };
   hiddenCounters?: Record<string, number>;
   lastParticipatedBattleId?: string;
   lastBattleActionTime?: any; // Firestore Timestamp

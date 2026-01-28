@@ -49,7 +49,7 @@ function applyInMemoryFilters(user: User, filters: FilterCriteria): boolean {
     if (typeof filters.hpZeroCount_val === 'number' && (user.hpZeroCount || 0) < filters.hpZeroCount_val) return false;
 
     if (filters.itemUse_id && typeof filters.itemUse_val === 'number') {
-        const userItemUseCount = user.itemUseCount?.[filters.itemUse_id] || 0;
+        const userItemUseCount = user.stats?.item_usage_count?.[filters.itemUse_id] || 0;
         if (userItemUseCount < filters.itemUse_val) return false;
     }
     

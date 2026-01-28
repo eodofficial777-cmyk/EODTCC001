@@ -2,8 +2,9 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, CombatEncounter, Skill, ActiveBuff, CombatLog, Monster, Item, AttributeEffect, CombatEffect } from '@/lib/types';
+import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { checkAndUnlockTitles } from '@/lib/title-checks';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -85,9 +86,9 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
         itemDocs.forEach(itemDoc => {
             if (itemDoc.exists) {
-                const itemData = itemDoc.data() as Item;
-                itemData.effects?.forEach(eff => {
-                    const effect = eff as AttributeEffect;
+                const itemData = itemDoc.data() as any;
+                itemData.effects?.forEach((eff: any) => {
+                    const effect = eff;
                     if(effect.attribute === 'hp' && effect.operator === '+') {
                         maxHP += Number(effect.value);
                     }
@@ -95,6 +96,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
             }
         });
     }
+
+    let titleChecksToRun: { statKey: string, currentValue: number, specificId: string }[] = [];
 
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
       const userDoc = await transaction.get(userRef);
@@ -198,6 +201,20 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       if (skill.cooldown > 0) {
           skillCooldowns[skillId] = skill.cooldown;
       }
+      
+      const currentSkillUsage = (user.stats?.skill_usage_count?.[skillId] || 0) + 1;
+
+      const userUpdateData: { [key: string]: any } = { 
+          [`stats.skill_usage_count.${skillId}`]: currentSkillUsage,
+          lastBattleActionTime: FieldValue.serverTimestamp() 
+      };
+      
+      if (!user.battleLock) {
+        userUpdateData.battleLock = battleId;
+      }
+      transaction.update(userRef, userUpdateData);
+
+      titleChecksToRun.push({ statKey: 'skill_usage_count', currentValue: currentSkillUsage, specificId: skillId });
 
       transaction.update(battleRef, {
         monsters,
@@ -207,12 +224,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
           skillCooldowns: skillCooldowns,
         },
       });
-      
-      const userUpdateData: { [key: string]: any } = { lastBattleActionTime: FieldValue.serverTimestamp() };
-      if (!user.battleLock) {
-        userUpdateData.battleLock = battleId;
-      }
-      transaction.update(userRef, userUpdateData);
 
       const finalLogMessage = logMessages.join(' ');
       
@@ -244,6 +255,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await battleLogRtdbRef.push(rtdbLogEntry);
     }
+
+    checkAndUnlockTitles(userId, titleChecksToRun);
 
     return { success: true, logMessage };
   } catch (error: any) {

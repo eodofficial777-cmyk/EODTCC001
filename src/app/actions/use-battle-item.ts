@@ -4,6 +4,7 @@
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Participant, ActiveBuff, Monster, CombatEffect, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { checkAndUnlockTitles } from '@/lib/title-checks';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -97,9 +98,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         });
     }
 
+    let titleChecksToRun: { statKey: string, currentValue: number, specificId: string }[] = [];
 
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
-        // Re-fetch inside transaction for consistency, though we use pre-fetched maxHP
         const userDoc = await transaction.get(userRef);
         const itemDoc = await transaction.get(itemRef);
         const battleDoc = await transaction.get(battleRef);
@@ -136,6 +137,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         const activeBuffs = [...(participant.activeBuffs || [])];
         let totalDamageDealtThisAction = 0;
         const rtdbHpUpdates: { [monsterId: string]: number } = {};
+        let zeroDamageOccurred = false;
 
         for (const effect of item.effects as CombatEffect[]) {
             const roll = Math.random() * 100;
@@ -161,6 +163,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     if (monsters[targetIndex].hp <= 0) throw new Error('目標已經被擊敗了。');
                     
                     const damage = effect.value;
+                    if (damage === 0) {
+                        zeroDamageOccurred = true;
+                    }
                     totalDamageDealtThisAction += damage;
                     const newHp = Math.max(0, monsters[targetIndex].hp - damage);
                     monsters[targetIndex].hp = newHp;
@@ -181,11 +186,27 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         }
         
         userItems.splice(itemIndex, 1);
+        
+        const currentUsageCount = (user.stats?.item_usage_count?.[itemId] || 0) + 1;
+        let currentZeroDmgCount = (user.stats?.item_zero_damage_count?.[itemId] || 0);
+        if (zeroDamageOccurred) {
+            currentZeroDmgCount += 1;
+        }
+
         const userUpdateData: {[key: string]: any} = {
             items: userItems,
-            [`itemUseCount.${itemId}`]: FieldValue.increment(1),
+            [`stats.item_usage_count.${itemId}`]: currentUsageCount,
             lastBattleActionTime: FieldValue.serverTimestamp()
         };
+
+        if (zeroDamageOccurred) {
+            userUpdateData[`stats.item_zero_damage_count.${itemId}`] = currentZeroDmgCount;
+        }
+        
+        titleChecksToRun.push({ statKey: 'item_usage_count', currentValue: currentUsageCount, specificId: itemId });
+        if (zeroDamageOccurred) {
+            titleChecksToRun.push({ statKey: 'item_zero_damage_count', currentValue: currentZeroDmgCount, specificId: itemId });
+        }
 
         if (!user.battleLock) {
             userUpdateData.battleLock = battleId;
@@ -241,6 +262,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
         await battleLogRtdbRef.push(rtdbLogEntry);
     }
+
+    checkAndUnlockTitles(userId, titleChecksToRun);
 
     return { success: true, logMessage };
 

@@ -114,10 +114,26 @@
             "type": "number",
             "description": "Number of times the user's HP dropped to zero in battles."
         },
-        "itemUseCount": {
+        "stats": {
             "type": "object",
-            "description": "A map of item IDs to the number of times the user has used them.",
-            "additionalProperties": { "type": "number" }
+            "description": "Holds various gameplay statistics for triggering achievements.",
+            "properties": {
+                "item_usage_count": {
+                    "type": "object",
+                    "description": "A map of item IDs to the number of times the user has used them.",
+                    "additionalProperties": { "type": "number" }
+                },
+                "item_zero_damage_count": {
+                    "type": "object",
+                    "description": "A map of item IDs to the number of times an item dealt zero damage.",
+                    "additionalProperties": { "type": "number" }
+                },
+                "skill_usage_count": {
+                    "type": "object",
+                    "description": "A map of skill IDs to the number of times the user has used them.",
+                    "additionalProperties": { "type": "number" }
+                }
+            }
         },
         "lastBattleActionTime": {
             "type": "string",
