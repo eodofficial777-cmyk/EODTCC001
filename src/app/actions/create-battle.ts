@@ -109,7 +109,8 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
             const userRef = db.collection('users').doc(userId);
             const participantData = battleData.participants?.[userId];
             const updates: { [key: string]: any } = {
-                participatedBattleIds: FieldValue.arrayUnion(battleId)
+                participatedBattleIds: FieldValue.arrayUnion(battleId),
+                battleLock: FieldValue.delete(),
             };
             if (participantData && participantData.hp <= 0) {
                 updates.hpZeroCount = FieldValue.increment(1);

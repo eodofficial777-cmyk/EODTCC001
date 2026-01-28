@@ -109,7 +109,8 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
             const userRef = db.collection('users').doc(userId);
             // This just adds the battle ID to a list for historical tracking, not for counting achievements.
             batch.update(userRef, {
-                participatedBattleIds: FieldValue.arrayUnion(battleId)
+                participatedBattleIds: FieldValue.arrayUnion(battleId),
+                battleLock: FieldValue.delete(),
             });
         });
         await batch.commit();
