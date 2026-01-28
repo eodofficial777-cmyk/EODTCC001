@@ -543,6 +543,17 @@ export default function BattlegroundPage() {
   const [showTargetDialog, setShowTargetDialog] = useState(false);
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [itemMenuOpen, setItemMenuOpen] = useState(false);
+  
+  const [previewEquippedItems, setPreviewEquippedItems] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (userData?.equipment) {
+      setPreviewEquippedItems(userData.equipment);
+    } else {
+      setPreviewEquippedItems([]);
+    }
+  }, [userData?.equipment]);
+
 
   useEffect(() => {
     getServerTime().then(serverTime => {
@@ -573,16 +584,6 @@ export default function BattlegroundPage() {
   }, [cooldownTargetTime, isTimeSynced]);
   
   const participantData = useMemo(() => currentBattle?.participants?.[user?.uid ?? ''], [currentBattle, user]);
-  const battleHP = participantData?.hp;
-  const supportedFaction = participantData?.supportedFaction;
-  const equippedItems = participantData?.equippedItems || [];
-  const activeBuffs = participantData?.activeBuffs || [];
-  const skillCooldowns = participantData?.skillCooldowns || {};
-  
-  const isWanderer = userData?.factionId === 'wanderer';
-  const playerTargetFaction = isWanderer ? supportedFaction : userData?.factionId;
-  const combatStatus = currentBattle?.status;
-  const hasFallen = battleHP !== undefined && battleHP <= 0;
   
   const battleEndTime = useMemo(() => {
     if (!currentBattle) return null;
@@ -597,6 +598,81 @@ export default function BattlegroundPage() {
   
   const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
   
+  const battleHP = isBattleActive ? participantData?.hp : undefined;
+  const supportedFaction = isBattleActive ? participantData?.supportedFaction : undefined;
+  const equippedItems = isBattleActive ? participantData?.equippedItems || [] : previewEquippedItems;
+  const activeBuffs = isBattleActive ? participantData?.activeBuffs || [] : [];
+  const skillCooldowns = isBattleActive ? participantData?.skillCooldowns || {} : {};
+  
+  const isWanderer = userData?.factionId === 'wanderer';
+  const playerTargetFaction = isWanderer ? supportedFaction : userData?.factionId;
+  const combatStatus = currentBattle?.status;
+  const hasFallen = battleHP !== undefined && battleHP <= 0;
+  
+
+  const isUserInBattle = isBattleActive && participantData !== undefined;
+  
+  const handleToggleEquip = async (itemId: string) => {
+    if (!isBattleActive) {
+      setPreviewEquippedItems(prev => {
+        if (prev.includes(itemId)) {
+          return prev.filter(id => id !== itemId);
+        }
+        if (prev.length >= 2) {
+          toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
+          return prev;
+        }
+        return [...prev, itemId];
+      });
+      return;
+    }
+
+    if (!user || !currentBattle || !firestore || !allItems || !userData || (isUserInBattle && userData.battleLock === currentBattle.id)) return;
+
+    const itemBeingToggled = allItems.find(i => i.id === itemId);
+    if (!itemBeingToggled) return;
+    
+    let newEquipped = [...equippedItems];
+    if (!equippedItems.includes(itemId)) {
+        if (newEquipped.length >= 2) {
+            toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
+            return;
+        }
+        newEquipped.push(itemId);
+    } else {
+        newEquipped = newEquipped.filter(id => id !== itemId);
+    }
+    
+    let newMaxHP = userData.attributes.hp;
+    (newEquipped || []).forEach(id => {
+        const item = allItems.find(i => i.id === id);
+        if (item) {
+            item.effects?.forEach(effect => {
+                const attrEffect = effect as AttributeEffect;
+                if(attrEffect.attribute === 'hp' && attrEffect.operator === '+') {
+                    newMaxHP += Number(attrEffect.value);
+                }
+            });
+        }
+    });
+
+    let newCurrentHP;
+    if (currentBattle.status === 'preparing') {
+        newCurrentHP = newMaxHP;
+    } else {
+        const currentHP = participantData?.hp ?? userData.attributes.hp;
+        newCurrentHP = Math.min(currentHP, newMaxHP);
+    }
+    
+    await updateDoc(battleDocRef, {
+        [`participants.${user.uid}.equippedItems`]: newEquipped,
+        [`participants.${user.uid}.hp`]: newCurrentHP,
+        [`participants.${user.uid}.roleName`]: userData.roleName,
+        [`participants.${user.uid}.factionId`]: userData.factionId,
+    });
+    mutateBattle();
+  }
+
   const { inventoryEquipment, inventoryConsumables } = useMemo(() => {
     if (!userData?.items || !allItems) return { inventoryEquipment: [], inventoryConsumables: new Map() };
     
@@ -746,57 +822,6 @@ export default function BattlegroundPage() {
             break;
     }
   };
-
-
-  const handleToggleEquip = async (itemId: string) => {
-    if (!user || !currentBattle || !firestore || !allItems || !userData || userData.battleLock === currentBattle.id) return;
-
-    const itemBeingToggled = allItems.find(i => i.id === itemId);
-    if (!itemBeingToggled) return;
-    
-    let newEquipped = [...equippedItems];
-    if (!equippedItems.includes(itemId)) {
-        if (newEquipped.length >= 2) {
-            toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
-            return;
-        }
-        newEquipped.push(itemId);
-    } else {
-        newEquipped = newEquipped.filter(id => id !== itemId);
-    }
-    
-    // Calculate the new max HP based on the new equipment set
-    let newMaxHP = userData.attributes.hp;
-    (newEquipped || []).forEach(id => {
-        const item = allItems.find(i => i.id === id);
-        if (item) {
-            item.effects?.forEach(effect => {
-                const attrEffect = effect as AttributeEffect;
-                if (attrEffect.attribute === 'hp' && attrEffect.operator === '+') {
-                    newMaxHP += Number(attrEffect.value);
-                }
-            });
-        }
-    });
-
-    let newCurrentHP;
-    if (currentBattle.status === 'preparing') {
-        // During preparation, HP is always set to the new max HP
-        newCurrentHP = newMaxHP;
-    } else {
-        // During active battle, retain current HP, but cap it at the new max HP
-        const currentHP = participantData?.hp ?? userData.attributes.hp;
-        newCurrentHP = Math.min(currentHP, newMaxHP);
-    }
-    
-    await updateDoc(battleDocRef, {
-        [`participants.${user.uid}.equippedItems`]: newEquipped,
-        [`participants.${user.uid}.hp`]: newCurrentHP,
-        [`participants.${user.uid}.roleName`]: userData.roleName,
-        [`participants.${user.uid}.factionId`]: userData.factionId,
-    });
-    mutateBattle();
-  }
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
       if (!isWanderer || combatStatus === 'ended' || supportedFaction || !user || !currentBattle || !firestore || !userData) return;
@@ -1045,7 +1070,13 @@ export default function BattlegroundPage() {
         <div className="lg:col-span-1 space-y-6">
             <BattleTimer battle={currentBattle} onRefresh={refreshBattleData} />
             
-            <PlayerStatus userData={userData} battleHP={isBattleActive ? battleHP : userData?.attributes.hp} equippedItems={isBattleActive ? equippedItems : []} activeBuffs={isBattleActive ? activeBuffs : []} allItems={allItems} />
+            <PlayerStatus 
+                userData={userData} 
+                battleHP={isBattleActive ? battleHP : undefined}
+                equippedItems={equippedItems}
+                activeBuffs={activeBuffs} 
+                allItems={allItems} 
+            />
             
             <Tabs defaultValue="equipment" className="w-full">
                 <TabsList className="grid w-full grid-cols-3">
@@ -1065,7 +1096,7 @@ export default function BattlegroundPage() {
                                     <Tooltip key={item.id} delayDuration={100}>
                                         <TooltipTrigger asChild>
                                             <div 
-                                                className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', equippedItems.includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (userData?.battleLock === currentBattle?.id) && 'cursor-not-allowed opacity-60')}
+                                                className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', equippedItems.includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isBattleActive && userData?.battleLock === currentBattle?.id) && 'cursor-not-allowed opacity-60')}
                                                 onClick={() => handleToggleEquip(item.id)}
                                             >
                                                 <div className="flex items-center gap-2">
