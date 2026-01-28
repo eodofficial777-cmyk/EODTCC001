@@ -614,13 +614,14 @@ export default function BattlegroundPage() {
   
   const handleToggleEquip = async (itemId: string) => {
     if (!isBattleActive) {
+      if (!previewEquippedItems.includes(itemId) && previewEquippedItems.length >= 2) {
+          toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
+          return;
+      }
+
       setPreviewEquippedItems(prev => {
         if (prev.includes(itemId)) {
           return prev.filter(id => id !== itemId);
-        }
-        if (prev.length >= 2) {
-          toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
-          return prev;
         }
         return [...prev, itemId];
       });
