@@ -7,13 +7,14 @@ import { FieldValue } from 'firebase-admin/firestore';
 import type { Task, TaskType, User, Item } from '@/lib/types';
 import { getGameData } from './get-game-data';
 import { revalidatePath } from 'next/cache';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 interface UpdateTaskStatusPayload {
   taskId: string;
   status: 'approved' | 'rejected';
 }
 
-export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promise<{ success: boolean; error?: string }> {
+export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promise<{ success: boolean; error?: string; unlockedTitles?: string[] }> {
   const { taskId, status } = payload;
   
   if (!taskId) {
@@ -22,6 +23,8 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
   
   const adminDb = getAdminDb();
   const taskRef = adminDb.collection('tasks').doc(taskId);
+  let updatedUserDataForCheck: User | null = null;
+  let userId = '';
 
   try {
     const { data: gameData, error: gameDataError } = await getGameData();
@@ -34,6 +37,7 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (!taskSnap.exists) throw new Error('找不到指定的任務。');
 
       const task = taskSnap.data() as Task;
+      userId = task.userId; // Assign userId for later use
       if (task.status !== 'pending') throw new Error(`此任務的狀態已經是「${task.status}」，無法重複審核。`);
       
       const userRef = adminDb.collection('users').doc(task.userId);
@@ -59,18 +63,20 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
 
       // Prepare user data update
       const userUpdateData: { [key: string]: any } = {};
-
+      
       if (taskType.category === 'main') {
-        userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
+        userUpdateData['stats.task_type_main_count'] = FieldValue.increment(1);
       } else if (taskType.category === 'side') {
-        userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+        userUpdateData['stats.task_type_side_count'] = FieldValue.increment(1);
       }
 
       if(task.currencyAwarded > 0) {
         userUpdateData.currency = FieldValue.increment(task.currencyAwarded);
         userUpdateData.totalCurrencyEarned = FieldValue.increment(task.currencyAwarded);
+        userUpdateData['stats.currency_accumulated'] = FieldValue.increment(task.currencyAwarded);
       }
       if(task.honorPointsAwarded > 0) userUpdateData.honorPoints = FieldValue.increment(task.honorPointsAwarded);
+      
       if (taskType.titleAwarded) {
         userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
@@ -82,10 +88,8 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
         const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
 
         if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
-          // Allow stacking for specified item types
           userUpdateData.items = [...userItems, taskType.itemAwarded];
         } else {
-          // Default to unique logic for equipment or other types
           if (!userItems.includes(taskType.itemAwarded)) {
               userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
           }
@@ -94,22 +98,28 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
 
       transaction.update(userRef, userUpdateData);
 
+      // Prepare data for achievement check
+      updatedUserDataForCheck = { ...userData };
+      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
+      updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + task.honorPointsAwarded;
+      if (taskType.category === 'main') updatedUserDataForCheck.stats.task_type_main_count = (userData.stats?.task_type_main_count || 0) + 1;
+      if (taskType.category === 'side') updatedUserDataForCheck.stats.task_type_side_count = (userData.stats?.task_type_side_count || 0) + 1;
+      if (task.currencyAwarded > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + task.currencyAwarded;
+      if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
+
+
       // Update war season score
       if (task.honorPointsAwarded > 0) {
         let factionToContributeTo = 'none';
         
-        // Determine which faction gets the points
         if (task.userFactionId === 'wanderer') {
-            // Wanderers contribute to a chosen faction or none
             if (task.factionContribution && task.factionContribution !== 'none') {
                 factionToContributeTo = task.factionContribution;
             }
         } else if (task.userFactionId === 'yelu' || task.userFactionId === 'association') {
-            // Yelu and Association members contribute to their own faction
             factionToContributeTo = task.userFactionId;
         }
 
-        // If a valid faction is to be contributed to, update its score
         if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
             const seasonRef = adminDb.collection('war-seasons').doc('current');
             const seasonUpdate: { [key: string]: any } = { 
@@ -132,9 +142,14 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       });
     });
 
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck && userId) {
+      unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+    
     revalidatePath('/dashboard/admin');
 
-    return { success: true };
+    return { success: true, unlockedTitles };
   } catch (error: any) {
     console.error('Task status update failed with Admin SDK:', error);
     return { success: false, error: error.message || '更新任務狀態失敗。' };

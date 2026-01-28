@@ -134,25 +134,24 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
 
       const userUpdateData: { [key: string]: any } = {
         tasks: FieldValue.arrayUnion(newTaskDataForUser),
-        'statistics.task_submitted_count': FieldValue.increment(1),
+        'stats.task_submitted_count': FieldValue.increment(1),
       };
 
       if (!taskType.requiresApproval) {
         if (taskType.category === 'main') {
-          userUpdateData['statistics.task_type_main_count'] = FieldValue.increment(1);
+          userUpdateData['stats.task_type_main_count'] = FieldValue.increment(1);
         } else if (taskType.category === 'side') {
-          userUpdateData['statistics.task_type_side_count'] = FieldValue.increment(1);
+          userUpdateData['stats.task_type_side_count'] = FieldValue.increment(1);
         }
       }
 
       if (currencyToAward > 0) {
         userUpdateData.currency = FieldValue.increment(currencyToAward);
         userUpdateData.totalCurrencyEarned = FieldValue.increment(currencyToAward);
-        userUpdateData['statistics.currency_accumulated'] = FieldValue.increment(currencyToAward);
+        userUpdateData['stats.currency_accumulated'] = FieldValue.increment(currencyToAward);
       }
       if (honorToAward > 0) {
         userUpdateData.honorPoints = FieldValue.increment(honorToAward);
-        userUpdateData['statistics.honor_points'] = FieldValue.increment(honorToAward);
       }
       if (!taskType.requiresApproval && taskType.titleAwarded) {
           userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
@@ -179,18 +178,20 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
 
       transaction.update(userRef, userUpdateData);
       
+      // Prepare data for achievement check after transaction
       updatedUserDataForCheck = { ...userData };
-      if (!updatedUserDataForCheck.statistics) updatedUserDataForCheck.statistics = {};
-      updatedUserDataForCheck.statistics.task_submitted_count = (updatedUserDataForCheck.statistics.task_submitted_count || 0) + 1;
-
+      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
+      updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + honorToAward;
+      updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
+      
       if (!taskType.requiresApproval) {
-        if (taskType.category === 'main') updatedUserDataForCheck.statistics.task_type_main_count = (updatedUserDataForCheck.statistics.task_type_main_count || 0) + 1;
-        else if (taskType.category === 'side') updatedUserDataForCheck.statistics.task_type_side_count = (updatedUserDataForCheck.statistics.task_type_side_count || 0) + 1;
+        if (taskType.category === 'main') updatedUserDataForCheck.stats.task_type_main_count = (userData.stats?.task_type_main_count || 0) + 1;
+        else if (taskType.category === 'side') updatedUserDataForCheck.stats.task_type_side_count = (userData.stats?.task_type_side_count || 0) + 1;
       }
       
-      if (currencyToAward > 0) updatedUserDataForCheck.statistics.currency_accumulated = (updatedUserDataForCheck.statistics.currency_accumulated || 0) + currencyToAward;
-      if (honorToAward > 0) updatedUserDataForCheck.statistics.honor_points = (updatedUserDataForCheck.statistics.honor_points || 0) + honorToAward;
+      if (currencyToAward > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + currencyToAward;
       if (!taskType.requiresApproval && taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
+
 
       if (honorToAward > 0 && scoreContributionTarget) {
         const seasonUpdate: { [key: string]: any } = { 

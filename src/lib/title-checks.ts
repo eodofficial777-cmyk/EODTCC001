@@ -1,63 +1,90 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
+import type { User, Title, StatKey } from '@/lib/types';
+import { getCachedAutoTitles } from './get-cached-titles';
 
-interface TitleCheckRequest {
-  statKey: string;
-  currentValue: number;
-  specificId?: string; // itemId 或 skillId
-}
 
-export async function checkAndUnlockTitles(userId: string, checks: TitleCheckRequest[]) {
-  if (checks.length === 0) return;
-
-  const db = getAdminDb();
-  const newTitles: string[] = [];
-  const newTitleNames: string[] = [];
-
+export async function checkAndAwardAchievements(
+  userId: string,
+  updatedUserData: User // Pass the entire in-memory updated user object
+): Promise<string[]> {
   try {
-    // 為了效能，我們平行處理所有的檢查請求
-    await Promise.all(checks.map(async (check) => {
-      // 1. 搜尋符合該 statKey 的自動發放稱號
-      const titlesQuery = db.collection('titles')
-        .where('isManual', '==', false)
-        .where('unlockCondition.enabled', '==', true)
-        .where('unlockCondition.statKey', '==', check.statKey);
-
-      const snapshot = await titlesQuery.get();
-
-      if (snapshot.empty) return;
-
-      snapshot.forEach(doc => {
-        const title = doc.data();
-        const condition = title.unlockCondition;
-
-        // 2. 嚴格比對特定 ID (如果稱號有指定特定道具/技能)
-        if (condition.itemId && condition.itemId !== check.specificId) return;
-        if (condition.skillId && condition.skillId !== check.specificId) return;
-
-        // 3. 檢查數值是否達標
-        if (check.currentValue >= condition.threshold) {
-          // 這裡可以做一個優化：檢查 user 是否已經有這個稱號，
-          // 但因為我們要用 arrayUnion，所以重複加也沒關係，交給 Firestore 處理即可。
-          newTitles.push(doc.id);
-          newTitleNames.push(title.name);
-        }
-      });
-    }));
-
-    // 4. 如果有解鎖新稱號，寫入 User
-    if (newTitles.length > 0) {
-      await db.collection('users').doc(userId).update({
-        titles: FieldValue.arrayUnion(...newTitles)
-      });
-      console.log(`User ${userId} unlocked titles: ${newTitleNames.join(', ')}`);
-      // 如果您有通知系統，可以在這裡發送通知
+    const autoUnlockRules: Title[] = await getCachedAutoTitles();
+    if (!autoUnlockRules || autoUnlockRules.length === 0) {
+      return [];
     }
 
+    const unlockedTitlesToAward: Title[] = [];
+
+    for (const rule of autoUnlockRules) {
+      // If user already has the title, skip
+      if (updatedUserData.titles?.includes(rule.id)) continue;
+      
+      const condition = rule.unlockCondition;
+      if (!condition || !condition.enabled) continue;
+
+      const { statKey, threshold, itemId, skillId } = condition;
+      
+      let currentValue = 0;
+      if (statKey === 'honor_points') {
+        currentValue = updatedUserData.honorPoints || 0;
+      } else if (statKey === 'currency_accumulated') {
+        currentValue = updatedUserData.stats?.currency_accumulated || 0;
+      } else if (statKey === 'item_usage_count' && itemId) {
+        currentValue = updatedUserData.stats?.item_usage_count?.[itemId] || 0;
+      } else if (statKey === 'item_zero_damage_count' && itemId) {
+        currentValue = updatedUserData.stats?.item_zero_damage_count?.[itemId] || 0;
+      } else if (statKey === 'skill_usage_count' && skillId) {
+        currentValue = updatedUserData.stats?.skill_usage_count?.[skillId] || 0;
+      } else if (updatedUserData.stats) {
+        currentValue = updatedUserData.stats[statKey] || 0;
+      }
+
+
+      // Check if threshold is met
+      if (currentValue >= threshold) {
+        unlockedTitlesToAward.push(rule);
+        // Update in-memory data to prevent re-triggering within the same check
+        if (!updatedUserData.titles) updatedUserData.titles = [];
+        updatedUserData.titles.push(rule.id);
+      }
+    }
+
+    // Only write to DB if there are new titles
+    if (unlockedTitlesToAward.length > 0) {
+      const db = getAdminDb();
+      const userRef = db.collection('users').doc(userId);
+      const newTitleIds = unlockedTitlesToAward.map(t => t.id);
+
+      await userRef.update({
+        titles: FieldValue.arrayUnion(...newTitleIds),
+      });
+
+      // Create activity logs
+      const batch = db.batch();
+      unlockedTitlesToAward.forEach(title => {
+        const activityLogRef = userRef.collection('activityLogs').doc();
+        batch.set(activityLogRef, {
+            id: activityLogRef.id,
+            userId: userId,
+            timestamp: FieldValue.serverTimestamp(),
+            description: `達成條件，解鎖了稱號「${title.name}」`,
+            change: `獲得稱號`
+        });
+      });
+      await batch.commit();
+
+      console.log(`Awarded ${unlockedTitlesToAward.length} titles to user ${userId}`);
+      return unlockedTitlesToAward.map(t => t.name); // Return names for the toast
+    }
+
+    return [];
   } catch (error) {
-    console.error('Error checking titles:', error);
-    // 稱號檢查失敗不應該中斷戰鬥流程，所以這裡只 Log 不 throw
+    console.error('Error in checkAndAwardAchievements:', error);
+    // Do not throw error to not interrupt the main action
+    return [];
   }
 }

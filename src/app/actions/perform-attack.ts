@@ -4,6 +4,7 @@
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, CombatEncounter, Monster, ActiveBuff, Participant, AttributeEffect } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { checkAndAwardAchievements } from '../actions/utils/achievement-checker';
 
 interface PerformAttackPayload {
   userId: string;
@@ -19,6 +20,7 @@ export interface PerformAttackResult {
     logMessage?: string;
     monsterDamage?: number;
     playerDamage?: number;
+    unlockedTitles?: string[];
 }
 
 const BATTLE_COOLDOWN_SECONDS = 20;
@@ -63,6 +65,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   const userRef = db.collection('users').doc(userId);
   const battleRef = db.collection('combatEncounters').doc(battleId);
   const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+  
+  let updatedUserDataForCheck: User | null = null;
 
   try {
     const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
@@ -115,56 +119,42 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       // --- REVISED DAMAGE CALCULATION ---
 
-      // 1. Get equipped item data
       const currentEquippedItemIds = playerParticipantData.equippedItems || [];
       const itemRefs = currentEquippedItemIds.map(id => db.collection('items').doc(id));
       const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
       const equippedItems = itemDocs.map(doc => doc.data() as Item).filter(Boolean);
 
-      // 2. Initialize outgoing damage components
       const baseAtk = user.attributes.atk;
       let flatAtkBonus = 0;
       let atkMultiplier = 1.0;
       const diceAtkStrings: string[] = [];
 
-      // 3. Process equipment effects for outgoing damage
       equippedItems.forEach(item => {
         item.effects?.forEach(effect => {
           if ('attribute' in effect && effect.attribute === 'atk') {
             const attrEffect = effect as AttributeEffect;
-            if (attrEffect.operator === '+') {
-              flatAtkBonus += Number(attrEffect.value);
-            } else if (attrEffect.operator === '*') {
-              atkMultiplier *= Number(attrEffect.value);
-            } else if (attrEffect.operator === 'd') {
-              diceAtkStrings.push(String(attrEffect.value));
-            }
+            if (attrEffect.operator === '+') flatAtkBonus += Number(attrEffect.value);
+            else if (attrEffect.operator === '*') atkMultiplier *= Number(attrEffect.value);
+            else if (attrEffect.operator === 'd') diceAtkStrings.push(String(attrEffect.value));
           }
         });
       });
 
-      // 4. Process active buffs/debuffs from skills
       (playerParticipantData.activeBuffs || []).forEach(buff => {
         if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
         if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
       });
       
-      // 5. Calculate total dice damage
       const totalDiceDamage = diceAtkStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
 
-      // 6. Calculate final player damage based on new formula: (Base + Flat + Dice) * Multiplier
       const finalPlayerDamage = Math.round((baseAtk + flatAtkBonus + totalDiceDamage) * Math.max(0, atkMultiplier));
       const newMonsterHP = Math.max(0, targetMonster.hp - finalPlayerDamage);
       targetMonster.hp = newMonsterHP;
 
-      // --- REVISED INCOMING DAMAGE CALCULATION ---
-
-      // 1. Initialize incoming damage components
       const baseDef = user.attributes.def;
       let flatDefBonus = 0;
       const diceDefStrings: string[] = [];
       
-      // 2. Process equipment for defense
       equippedItems.forEach(item => {
         item.effects?.forEach(effect => {
           if ('attribute' in effect && effect.attribute === 'def') {
@@ -175,24 +165,19 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         });
       });
       
-      // 3. Calculate final player defense
       const totalDiceDef = diceDefStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
       const finalPlayerDef = baseDef + flatDefBonus + totalDiceDef;
       
-      // 4. Process buffs/debuffs for incoming damage
       let incomingDamageMultiplier = 1.0;
       (playerParticipantData.activeBuffs || []).forEach(buff => {
         if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
         if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
       });
 
-      // 5. Calculate final damage taken
       const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
       const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - finalPlayerDef) * Math.max(0, incomingDamageMultiplier));
       playerParticipantData.hp = Math.max(0, playerParticipantData.hp - finalMonsterDamage);
       
-      // --- END REVISED CALCULATIONS ---
-
       const updatedBuffs = (playerParticipantData.activeBuffs || [])
         .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
         .filter(buff => buff.turnsLeft > 0);
@@ -203,25 +188,34 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       }
 
       const userUpdateData: { [key: string]: any } = {
-        'statistics.combat_total_damage': FieldValue.increment(finalPlayerDamage),
-        'statistics.combat_action_count': FieldValue.increment(1),
+        'stats.combat_total_damage': FieldValue.increment(finalPlayerDamage),
+        'stats.combat_action_count': FieldValue.increment(1),
         'lastBattleActionTime': FieldValue.serverTimestamp()
       };
 
-      if (!user.battleLock) {
-        userUpdateData.battleLock = battleId;
-      }
-      
       if (user.lastParticipatedBattleId !== battleId) {
-        userUpdateData['statistics.combat_participation_count'] = FieldValue.increment(1);
+        userUpdateData['stats.combat_participation_count'] = FieldValue.increment(1);
         userUpdateData.lastParticipatedBattleId = battleId;
       }
       
       if (hpBeforeAttack > 0 && playerParticipantData.hp <= 0) { 
-        userUpdateData['statistics.combat_death_count'] = FieldValue.increment(1);
+        userUpdateData['stats.combat_death_count'] = FieldValue.increment(1);
       }
 
       transaction.update(userRef, userUpdateData);
+      
+      // Prepare data for achievement check
+      updatedUserDataForCheck = { ...user };
+      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
+      updatedUserDataForCheck.stats.combat_total_damage = (user.stats?.combat_total_damage || 0) + finalPlayerDamage;
+      updatedUserDataForCheck.stats.combat_action_count = (user.stats?.combat_action_count || 0) + 1;
+      if (user.lastParticipatedBattleId !== battleId) {
+        updatedUserDataForCheck.stats.combat_participation_count = (user.stats?.combat_participation_count || 0) + 1;
+      }
+       if (hpBeforeAttack > 0 && playerParticipantData.hp <= 0) {
+        updatedUserDataForCheck.stats.combat_death_count = (user.stats?.combat_death_count || 0) + 1;
+      }
+
 
       const updatedMonsters = [...battle.monsters];
       updatedMonsters[targetMonsterIndex] = targetMonster;
@@ -267,7 +261,12 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         await battleLogRtdbRef.push(rtdbLogEntry);
     }
     
-    return { success: true, logMessage, playerDamage, monsterDamage };
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck) {
+      unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+    
+    return { success: true, logMessage, playerDamage, monsterDamage, unlockedTitles };
   } catch (error: any)
 {
     console.error('Attack failed:', error);

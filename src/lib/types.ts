@@ -44,13 +44,19 @@ export interface User {
     def: number;
   };
   participatedBattleIds?: string[];
-  hpZeroCount?: number;
   isAdmin?: boolean;
-  statistics?: Record<string, number>;
   stats?: {
       item_usage_count?: { [itemId: string]: number };
       item_zero_damage_count?: { [itemId: string]: number };
       skill_usage_count?: { [skillId: string]: number };
+      combat_participation_count?: number;
+      combat_death_count?: number;
+      task_submitted_count?: number;
+      task_type_main_count?: number;
+      task_type_side_count?: number;
+      combat_total_damage?: number;
+      currency_accumulated?: number;
+      [key: string]: any;
   };
   hiddenCounters?: Record<string, number>;
   lastParticipatedBattleId?: string;

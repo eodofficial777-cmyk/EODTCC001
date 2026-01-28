@@ -43,10 +43,10 @@ function applyInMemoryFilters(user: User, filters: FilterCriteria): boolean {
 
     // These filters were likely NOT part of the main query, so we check them here.
     if (typeof filters.honorPoints_val === 'number' && (user.honorPoints || 0) < filters.honorPoints_val) return false;
-    if (typeof filters.currency_val === 'number' && (user.totalCurrencyEarned || 0) < filters.currency_val) return false;
-    if (typeof filters.taskCount_val === 'number' && (user.tasks || []).length < filters.taskCount_val) return false;
-    if (typeof filters.participatedBattleCount_val === 'number' && (user.participatedBattleIds || []).length < filters.participatedBattleCount_val) return false;
-    if (typeof filters.hpZeroCount_val === 'number' && (user.hpZeroCount || 0) < filters.hpZeroCount_val) return false;
+    if (typeof filters.currency_val === 'number' && (user.stats?.currency_accumulated || 0) < filters.currency_val) return false;
+    if (typeof filters.taskCount_val === 'number' && (user.stats?.task_submitted_count || 0) < filters.taskCount_val) return false;
+    if (typeof filters.participatedBattleCount_val === 'number' && (user.stats?.combat_participation_count || 0) < filters.participatedBattleCount_val) return false;
+    if (typeof filters.hpZeroCount_val === 'number' && (user.stats?.combat_death_count || 0) < filters.hpZeroCount_val) return false;
 
     if (filters.itemUse_id && typeof filters.itemUse_val === 'number') {
         const userItemUseCount = user.stats?.item_usage_count?.[filters.itemUse_id] || 0;

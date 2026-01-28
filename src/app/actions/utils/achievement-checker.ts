@@ -3,7 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { getCachedAutoTitles } from '@/lib/get-cached-titles';
-import type { User, Title } from '@/lib/types';
+import type { User, Title, StatKey } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 
 export async function checkAndAwardAchievements(
@@ -25,16 +25,23 @@ export async function checkAndAwardAchievements(
       const condition = rule.unlockCondition;
       if (!condition || !condition.enabled) continue;
 
-      const { statKey, threshold } = condition;
+      const { statKey, threshold, itemId, skillId } = condition;
       
       // Determine the value from the in-memory user data
       let currentValue = 0;
       if (statKey === 'honor_points') {
         currentValue = updatedUserData.honorPoints || 0;
       } else if (statKey === 'currency_accumulated') {
-        currentValue = updatedUserData.statistics?.currency_accumulated || 0;
-      } else {
-        currentValue = updatedUserData.statistics?.[statKey] || 0;
+        currentValue = updatedUserData.stats?.currency_accumulated || 0;
+      } else if (statKey === 'item_usage_count' && itemId) {
+        currentValue = updatedUserData.stats?.item_usage_count?.[itemId] || 0;
+      } else if (statKey === 'item_zero_damage_count' && itemId) {
+        currentValue = updatedUserData.stats?.item_zero_damage_count?.[itemId] || 0;
+      } else if (statKey === 'skill_usage_count' && skillId) {
+        currentValue = updatedUserData.stats?.skill_usage_count?.[skillId] || 0;
+      } else if (updatedUserData.stats) {
+        // Handle generic stat keys
+        currentValue = updatedUserData.stats[statKey] || 0;
       }
 
       // Check if threshold is met

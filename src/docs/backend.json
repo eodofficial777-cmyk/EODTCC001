@@ -7,157 +7,49 @@
       "type": "object",
       "description": "Represents a user account in the EOD 終端機 application.",
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "Unique identifier for the user account."
-        },
-        "characterId": {
-          "type": "number",
-          "description": "Sequential unique identifier for the character, for display and easy reference."
-        },
-        "roleName": {
-          "type": "string",
-          "description": "The unique role name chosen by the user."
-        },
-        "plurkInfo": {
-          "type": "string",
-          "description": "User's Plurk information (e.g., username, profile URL)."
-        },
-        "characterSheetUrl": {
-          "type": "string",
-          "description": "URL to the character sheet image."
-        },
-        "avatarUrl": {
-          "type": "string",
-          "description": "URL to the user's avatar image."
-        },
-        "factionId": {
-          "type": "string",
-          "description": "The ID of the faction the user belongs to."
-        },
-        "raceId": {
-          "type": "string",
-          "description": "The ID of the race of the user's character."
-        },
-        "registrationDate": {
-          "type": "string",
-          "description": "Date and time the user registered.",
-          "format": "date-time"
-        },
-        "approved": {
-          "type": "boolean",
-          "description": "Indicates whether the user's account has been approved by an administrator."
-        },
-        "isAdmin": {
-          "type": "boolean",
-          "description": "Indicates whether the user has administrator privileges."
-        },
-        "honorPoints": {
-          "type": "number",
-          "description": "The character's honor points."
-        },
-        "currency": {
-          "type": "number",
-          "description": "The character's currency."
-        },
-        "totalCurrencyEarned": {
-            "type": "number",
-            "description": "The total cumulative currency earned by the character, not affected by spending."
-        },
-        "titles": {
-          "type": "array",
-          "description": "An array of titles the character has earned.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "equipment": {
-          "type": "array",
-          "description": "An array of equipment IDs the character has equipped.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "items": {
-          "type": "array",
-          "description": "An array containing all item IDs the character possesses. This array allows for duplicate entries to represent stackable items.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "tasks": {
-          "type": "array",
-          "description": "An array of task IDs the character has submitted.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "submittedMainQuest": {
-          "type": "boolean",
-          "description": "Flag indicating if the user has submitted the main quest task."
-        },
-        "attributes": {
-          "type": "object",
-          "description": "The character's attributes.",
-          "properties": {
-            "hp": { "type": "number" },
-            "atk": { "type": "number" },
-            "def": { "type": "number" }
-          }
-        },
-        "participatedBattleIds": {
-            "type": "array",
-            "description": "An array of combat encounter IDs the user has participated in.",
-            "items": { "type": "string" }
-        },
-        "hpZeroCount": {
-            "type": "number",
-            "description": "Number of times the user's HP dropped to zero in battles."
-        },
+        "id": { "type": "string", "description": "Unique identifier for the user account." },
+        "characterId": { "type": "number", "description": "Sequential unique identifier for the character, for display and easy reference." },
+        "roleName": { "type": "string", "description": "The unique role name chosen by the user." },
+        "plurkInfo": { "type": "string", "description": "User's Plurk information (e.g., username, profile URL)." },
+        "characterSheetUrl": { "type": "string", "description": "URL to the character sheet image." },
+        "avatarUrl": { "type": "string", "description": "URL to the user's avatar image." },
+        "factionId": { "type": "string", "description": "The ID of the faction the user belongs to." },
+        "raceId": { "type": "string", "description": "The ID of the race of the user's character." },
+        "registrationDate": { "type": "string", "description": "Date and time the user registered.", "format": "date-time" },
+        "approved": { "type": "boolean", "description": "Indicates whether the user's account has been approved by an administrator." },
+        "isAdmin": { "type": "boolean", "description": "Indicates whether the user has administrator privileges." },
+        "honorPoints": { "type": "number", "description": "The character's honor points." },
+        "currency": { "type": "number", "description": "The character's currency." },
+        "totalCurrencyEarned": { "type": "number", "description": "The total cumulative currency earned by the character, not affected by spending." },
+        "titles": { "type": "array", "description": "An array of titles the character has earned.", "items": { "type": "string" } },
+        "equipment": { "type": "array", "description": "An array of equipment IDs the character has equipped.", "items": { "type": "string" } },
+        "items": { "type": "array", "description": "An array containing all item IDs the character possesses. This array allows for duplicate entries to represent stackable items.", "items": { "type": "string" } },
+        "tasks": { "type": "array", "description": "An array of task IDs the character has submitted.", "items": { "type": "string" } },
+        "submittedMainQuest": { "type": "boolean", "description": "Flag indicating if the user has submitted the main quest task." },
+        "attributes": { "type": "object", "description": "The character's attributes.", "properties": { "hp": { "type": "number" }, "atk": { "type": "number" }, "def": { "type": "number" } } },
+        "participatedBattleIds": { "type": "array", "description": "An array of combat encounter IDs the user has participated in.", "items": { "type": "string" } },
         "stats": {
             "type": "object",
             "description": "Holds various gameplay statistics for triggering achievements.",
             "properties": {
-                "item_usage_count": {
-                    "type": "object",
-                    "description": "A map of item IDs to the number of times the user has used them.",
-                    "additionalProperties": { "type": "number" }
-                },
-                "item_zero_damage_count": {
-                    "type": "object",
-                    "description": "A map of item IDs to the number of times an item dealt zero damage.",
-                    "additionalProperties": { "type": "number" }
-                },
-                "skill_usage_count": {
-                    "type": "object",
-                    "description": "A map of skill IDs to the number of times the user has used them.",
-                    "additionalProperties": { "type": "number" }
-                }
+                "item_usage_count": { "type": "object", "description": "A map of item IDs to the number of times the user has used them.", "additionalProperties": { "type": "number" } },
+                "item_zero_damage_count": { "type": "object", "description": "A map of item IDs to the number of times an item dealt zero damage.", "additionalProperties": { "type": "number" } },
+                "skill_usage_count": { "type": "object", "description": "A map of skill IDs to the number of times the user has used them.", "additionalProperties": { "type": "number" } },
+                "combat_participation_count": { "type": "number" },
+                "combat_death_count": { "type": "number" },
+                "task_submitted_count": { "type": "number" },
+                "task_type_main_count": { "type": "number" },
+                "task_type_side_count": { "type": "number" },
+                "combat_total_damage": { "type": "number" },
+                "currency_accumulated": { "type": "number" }
             }
         },
-        "lastBattleActionTime": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Timestamp of the user's last action in a battle to enforce cooldowns."
-        },
-        "battleLock": {
-            "type": "string",
-            "description": "The ID of the combat encounter the user is currently locked into."
-        }
+        "hiddenCounters": { "type": "object", "description": "Hidden counters for secret achievements.", "additionalProperties": { "type": "number" } },
+        "lastParticipatedBattleId": { "type": "string" },
+        "lastBattleActionTime": { "type": "string", "format": "date-time", "description": "Timestamp of the user's last action in a battle to enforce cooldowns." },
+        "battleLock": { "type": "string", "description": "The ID of the combat encounter the user is currently locked into." }
       },
-      "required": [
-        "id",
-        "characterId",
-        "roleName",
-        "plurkInfo",
-        "registrationDate",
-        "approved",
-        "honorPoints",
-        "currency",
-        "factionId",
-        "raceId",
-        "attributes"
-      ]
+      "required": [ "id", "characterId", "roleName", "plurkInfo", "registrationDate", "approved", "honorPoints", "currency", "factionId", "raceId", "attributes" ]
     },
     "Character": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -173,11 +65,7 @@
         "honorPoints": { "type": "number", "description": "The character's honor points." },
         "attributes": { "type": "string", "description": "The character's attributes." },
         "resources": { "type": "string", "description": "The character's resources." },
-        "equipmentIds": {
-          "type": "array",
-          "description": "References to the Equipment the character has.",
-          "items": { "type": "string" }
-        }
+        "equipmentIds": { "type": "array", "description": "References to the Equipment the character has.", "items": { "type": "string" } }
       },
       "required": [ "id", "userId", "name", "factionId", "raceId", "honorPoints" ]
     },
