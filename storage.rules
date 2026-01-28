@@ -2,26 +2,38 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     
-    // 定義安全檢查：必須是圖片，且小於 5MB
+    // Helper function to check if the user is an admin via custom claims.
+    function isAdmin() {
+      return request.auth.token.isAdmin == true;
+    }
+
+    // Helper function to validate image uploads.
     function isValidImage() {
       return request.resource.size < 5 * 1024 * 1024
           && request.resource.contentType.matches('image/.*');
     }
 
-    // 針對 user-uploads 資料夾 (註冊時圖片上傳到這裡)
-    // 注意：請確認您的前端程式碼是上傳到 'user-uploads/...' 開頭的路徑
-    match /user-uploads/{allPaths=**} {
-      // 1. 讀取：開放給所有人
+    // Path for user-specific files (avatars, character sheets)
+    match /users/{userId}/{allPaths=**} {
       allow read: if true;
-      
-      // 2. 寫入：開放給未登入者 (註冊用)，但必須符合圖片檢查
-      allow write: if (request.auth != null || request.auth == null)
-                   && isValidImage();
+      allow write: if request.auth != null && request.auth.uid == userId && isValidImage();
+    }
+    
+    // Path for temporary uploads during registration
+    match /user-uploads/{allPaths=**} {
+      allow read: if true;
+      allow write: if isValidImage();
     }
 
-    // 其他路徑維持嚴格限制
-    match /{allPaths=**} {
-      allow read, write: if request.auth != null;
+    // Paths for admin-only uploads (game assets)
+    match /items/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null && isAdmin() && isValidImage();
+    }
+
+    match /monsters/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null && isAdmin() && isValidImage();
     }
   }
 }

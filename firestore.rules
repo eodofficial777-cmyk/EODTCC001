@@ -8,11 +8,9 @@ service cloud.firestore {
     // Helper Functions
     // =============================================================
 
-    // isAdmin() - Checks if the requesting user is an administrator.
-    // This is determined by the existence of their UID in the /roles_admin collection.
-    // This is secure for get/write but should not be used alone in list queries for large collections.
+    // isAdmin() - Checks if the user has an admin custom claim.
     function isAdmin() {
-      return exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid));
+      return request.auth.token.isAdmin == true;
     }
 
     // isOwner(userId) - Checks if the requesting user is the owner of the document.
@@ -30,28 +28,17 @@ service cloud.firestore {
     // =============================================================
 
     // --- User Data (/users/{userId}) ---
-    // This is the most complex one. We need separate rules for different operations.
     match /users/{userId} {
-      // GET (Read single document): A user can get their own profile, or an admin can get any profile.
-      allow get: if isOwner(userId) || isAdmin();
+      // Read: Allow admin OR the owner of the document.
+      allow read: if isAdmin() || isOwner(userId);
       
-      // LIST (Read collection): Only admins can list all users. This is crucial.
-      allow list: if isAdmin();
-
-      // CREATE (Register): A new user can create their own profile document.
-      allow create: if isOwner(userId);
-
-      // UPDATE: A user can update their own profile, or an admin can update any.
-      allow update: if isOwner(userId) || isAdmin();
-
-      // DELETE: Nobody can delete user profiles for data integrity, except admins.
-      allow delete: if isAdmin();
+      // Write: Allow admin OR the owner of the document.
+      allow write: if isAdmin() || isOwner(userId);
       
       // --- Nested Activity Logs ---
       match /activityLogs/{logId} {
-        // Only the owner or an admin can read/create logs. Logs are immutable.
-        allow read, create: if isOwner(userId) || isAdmin();
-        allow update, delete: if false;
+        allow read, create: if isAdmin() || isOwner(userId);
+        allow update, delete: if false; // Logs are immutable
       }
     }
     
@@ -68,33 +55,27 @@ service cloud.firestore {
 
     // --- Shared Collections ---
     match /tasks/{taskId} {
-      // Anyone can read tasks.
       allow read: if isSignedIn();
-      // Any signed-in user can create a task (submit).
       allow create: if isSignedIn();
-      // Only admins can update/delete tasks (e.g., to approve/reject).
+      // Only admins can approve/reject
       allow update, delete: if isAdmin();
     }
 
     // --- Global Settings ---
     match /globals/{docId} {
-      // Anyone can read global settings (like maintenance mode).
       allow read: if true;
-      // Only admins can change them.
       allow write: if isAdmin();
     }
     
     // --- Combat System ---
     match /combatEncounters/{encounterId} {
-        // All players can read combat state.
         allow read: if isSignedIn();
-        // Writes are complex. Players can join/attack, Admins can create/end.
-        // Allowing broad write for authenticated users here, since server actions handle logic.
+        // Players can join/attack (update), Admins can create/end (write).
         allow write: if isSignedIn() || isAdmin();
 
         match /combatLogs/{logId} {
             allow read: if isSignedIn();
-            // Writes to logs should only be from the backend (admin context).
+            // Logs should only be written by a trusted backend/server action context.
             allow write: if isAdmin();
         }
     }
@@ -111,9 +92,6 @@ service cloud.firestore {
     }
     
     // --- Admin-only Collections ---
-    match /roles_admin/{userId} {
-        allow read, write: if isAdmin();
-    }
     match /admin-notifications/{notificationId} {
         allow read, write: if isAdmin();
     }
