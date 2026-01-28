@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -16,7 +15,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird, Users, EyeOff, Sparkles, AlertCircle } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase } from '@/firebase';
+import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField } from 'firebase/firestore';
 import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -840,8 +839,13 @@ export default function BattlegroundPage() {
         battleLock: deleteField()
       }).then(() => {
         mutateUser();
-      }).catch(error => {
-        console.error("Failed to clear stale battle lock:", error);
+      }).catch(serverError => {
+         const permissionError = new FirestorePermissionError({
+            path: userRef.path,
+            operation: 'update',
+            requestResourceData: { battleLock: null }, 
+        });
+        errorEmitter.emit('permission-error', permissionError);
       });
     }
   }, [isLoading, user, userData, firestore, currentBattle, isBattleTimeOver, mutateUser]);
