@@ -202,6 +202,7 @@ export default function AdminPage() {
               <TabsContent value="store">
                  <StoreManagement
                     items={items}
+                    allTitles={titles}
                     onItemUpdated={() => fetchSpecificData('items')}
                     isLoading={isLoading}
                  />

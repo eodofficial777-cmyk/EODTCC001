@@ -6,7 +6,7 @@ import { updateItem } from '@/app/actions/update-item';
 import { useStorage } from '@/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
-import type { Item, CombatEffect, CombatEffectType, AttributeEffect } from '@/lib/types';
+import type { Item, CombatEffect, CombatEffectType, AttributeEffect, Title } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
@@ -42,6 +42,7 @@ import {
   DialogClose,
 } from '@/components/ui/dialog';
 import { Plus, X, Edit, Trash2 } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
 
 
 const combatEffectOptions: { value: CombatEffectType; label: string }[] = [
@@ -99,11 +100,13 @@ function formatEffect(effect: AttributeEffect | CombatEffect): string {
 
 function ItemEditor({
   item,
+  allTitles,
   onSave,
   onCancel,
   isSaving,
 }: {
   item: Partial<Item>;
+  allTitles: Title[];
   onSave: (item: Partial<Item>) => void;
   onCancel: () => void;
   isSaving: boolean;
@@ -379,6 +382,94 @@ function ItemEditor({
             <Checkbox id="item-usable" checked={editedItem.isUsable} onCheckedChange={checked => setEditedItem(prev => ({...prev, isUsable: !!checked}))}/>
             <Label htmlFor="item-usable" className="text-sm font-medium">可於背包中使用 (特殊道具專用)</Label>
         </div>
+        
+        {editedItem.itemTypeId === 'special' && (
+          <div className="md:col-span-2 space-y-4 p-4 border rounded-md bg-background/50">
+            <Label className="font-semibold">特殊觸發效果 (選填)</Label>
+            <div className="space-y-2">
+                <Label>觸發類型</Label>
+                <Select
+                    value={editedItem.secretTrigger?.type || 'none'}
+                    onValueChange={(value) => {
+                        if (value === 'none') {
+                            const { secretTrigger, ...rest } = editedItem;
+                            setEditedItem(rest);
+                        } else {
+                            setEditedItem(prev => ({
+                                ...prev,
+                                secretTrigger: {
+                                    type: value as 'usage_count' | 'reveal_message',
+                                },
+                            }));
+                        }
+                    }}
+                >
+                    <SelectTrigger>
+                        <SelectValue placeholder="無" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="none">無</SelectItem>
+                        <SelectItem value="reveal_message">顯示秘密訊息</SelectItem>
+                        <SelectItem value="usage_count">計次觸發</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+
+            {editedItem.secretTrigger?.type === 'reveal_message' && (
+                <div className="space-y-2">
+                    <Label>秘密訊息內容</Label>
+                    <Textarea
+                        placeholder="在這裡輸入您想顯示的多行文章..."
+                        value={editedItem.secretTrigger.successMessage || ''}
+                        onChange={(e) => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger, successMessage: e.target.value } as any }))}
+                        rows={5}
+                    />
+                    <div className="flex items-center space-x-2 pt-2">
+                        <Checkbox
+                            id="consume-on-trigger"
+                            checked={editedItem.secretTrigger.consumeOnTrigger || false}
+                            onCheckedChange={(checked) => setEditedItem(prev => ({ ...prev, secretTrigger: { ...prev.secretTrigger, consumeOnTrigger: !!checked } as any }))}
+                        />
+                        <Label htmlFor="consume-on-trigger">觸發後消耗此道具</Label>
+                    </div>
+                </div>
+            )}
+            
+            {editedItem.secretTrigger?.type === 'usage_count' && (
+                <div className="space-y-3">
+                    <div className="space-y-2">
+                        <Label>觸發門檻 (次數)</Label>
+                        <Input
+                            type="number"
+                            value={editedItem.secretTrigger.threshold || 1}
+                            onChange={e => setEditedItem(prev => ({...prev, secretTrigger: {...prev.secretTrigger, threshold: parseInt(e.target.value) || 1} as any}))}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label>獎勵稱號</Label>
+                        <Select
+                            value={editedItem.secretTrigger.awardTitleId || 'none'}
+                            onValueChange={v => setEditedItem(prev => ({...prev, secretTrigger: {...prev.secretTrigger, awardTitleId: v === 'none' ? undefined : v} as any}))}
+                        >
+                            <SelectTrigger><SelectValue placeholder="無"/></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="none">無</SelectItem>
+                                {allTitles.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-2">
+                        <Label>計數器鍵值 (選填)</Label>
+                        <Input
+                            placeholder="預設為道具ID"
+                            value={editedItem.secretTrigger.counterKey || ''}
+                            onChange={e => setEditedItem(prev => ({...prev, secretTrigger: {...prev.secretTrigger, counterKey: e.target.value} as any}))}
+                        />
+                    </div>
+                </div>
+            )}
+          </div>
+        )}
 
         <div className="md:col-span-2 flex items-center space-x-2">
             <Checkbox id="item-published" checked={editedItem.isPublished} onCheckedChange={checked => setEditedItem(prev => ({...prev, isPublished: !!checked}))}/>
@@ -398,10 +489,12 @@ function ItemEditor({
 
 export default function StoreManagement({
   items,
+  allTitles,
   onItemUpdated,
   isLoading,
 }: {
   items: Item[];
+  allTitles: Title[];
   onItemUpdated: () => void;
   isLoading: boolean;
 }) {
@@ -470,6 +563,7 @@ export default function StoreManagement({
             {editingItem && (
                 <ItemEditor 
                     item={editingItem}
+                    allTitles={allTitles}
                     onSave={handleSave}
                     onCancel={() => setEditingItem(null)}
                     isSaving={isSaving}
