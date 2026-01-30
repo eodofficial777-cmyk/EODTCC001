@@ -37,22 +37,39 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 
 
 export default function RewardDistribution({ items, titles, isLoading, onRefreshUsers }: { items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void }) {
     const { toast } = useToast();
-    const [mode, setMode] = useState<'filter' | 'single'>('filter');
+    const [mode, setMode] = useState<'filter' | 'list'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
     const [rewards, setRewards] = useState({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
-    const [selectedUser, setSelectedUser] = useState<string | null>(null);
+    const [selectedUsers, setSelectedUsers] = useState<{ id: string; roleName: string }[]>([]);
     const [preview, setPreview] = useState<{ count: number; users: { id: string; roleName: string }[] } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
+
+    const handleAddUser = (userId: string, roleName: string) => {
+        setSelectedUsers((prev) => {
+            if (prev.some((u) => u.id === userId)) {
+                toast({
+                    title: '提示',
+                    description: `玩家 ${roleName} 已在發放列表中。`,
+                });
+                return prev;
+            }
+            return [...prev, { id: userId, roleName: roleName }];
+        });
+    };
+
+    const handleRemoveUser = (userId: string) => {
+        setSelectedUsers((prev) => prev.filter((u) => u.id !== userId));
+    };
 
     const handleReset = () => {
         setFilters({});
         setRewards({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
-        setSelectedUser(null);
+        setSelectedUsers([]);
         setPreview(null);
         toast({ title: '已重設', description: '所有篩選和獎勵條件都已清空。' });
     };
@@ -62,13 +79,13 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
         setPreview(null);
         try {
             const payload = {
-                targetUserIds: mode === 'single' ? (selectedUser ? [selectedUser] : []) : undefined,
+                targetUserIds: mode === 'list' ? selectedUsers.map(u => u.id) : undefined,
                 filters: mode === 'filter' ? filters : undefined,
                 rewards: { logMessage: "Preview" },
             };
             
-            if (mode === 'single' && !selectedUser) {
-                toast({ variant: 'destructive', title: '錯誤', description: '請選擇一位玩家。'});
+            if (mode === 'list' && selectedUsers.length === 0) {
+                toast({ variant: 'destructive', title: '錯誤', description: '請至少選擇一位玩家。'});
                 setIsProcessing(false);
                 return;
             }
@@ -98,8 +115,8 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
             return;
         }
 
-        const userIdsToDistribute = mode === 'single' 
-            ? (selectedUser ? [selectedUser] : []) 
+        const userIdsToDistribute = mode === 'list' 
+            ? selectedUsers.map(u => u.id)
             : (preview?.users.map(u => u.id) || []);
 
         if (userIdsToDistribute.length === 0) {
@@ -136,7 +153,7 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
         <div>
             <h3 className="text-lg font-semibold">特殊獎勵發放</h3>
             <p className="text-muted-foreground mt-1 text-sm">
-                使用複合篩選條件或指定單一玩家來發放獎勵。
+                使用複合篩選條件或指定玩家列表來發放獎勵。
             </p>
             
             <Card className="mt-4">
@@ -144,9 +161,9 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                     <CardTitle>1. 選擇目標</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUser(null); }} className="mb-4">
+                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUsers([]); }} className="mb-4">
                         <div className="flex items-center space-x-2"><RadioGroupItem value="filter" id="filter" /><Label htmlFor="filter">複合篩選</Label></div>
-                        <div className="flex items-center space-x-2"><RadioGroupItem value="single" id="single" /><Label htmlFor="single">指定單一玩家</Label></div>
+                        <div className="flex items-center space-x-2"><RadioGroupItem value="list" id="list" /><Label htmlFor="list">指定玩家列表</Label></div>
                     </RadioGroup>
                     
                     {mode === 'filter' && (
@@ -233,8 +250,36 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                             </div>
                         </div>
                     )}
-                    {mode === 'single' && (
-                        <UserSearchComboBox onSelect={setSelectedUser} />
+                    {mode === 'list' && (
+                        <div className="p-4 border rounded-md bg-muted/30 space-y-4">
+                            <div className="space-y-2">
+                                <Label>新增玩家</Label>
+                                <UserSearchComboBox onSelect={handleAddUser} selectedUserId={''} />
+                            </div>
+                            
+                            {selectedUsers.length > 0 && (
+                                <div className="space-y-2">
+                                    <Label>發放對象 ({selectedUsers.length})</Label>
+                                    <ScrollArea className="h-32 border rounded-md bg-background p-2">
+                                        <div className="space-y-1">
+                                        {selectedUsers.map((user) => (
+                                            <div key={user.id} className="flex items-center justify-between rounded-md bg-secondary p-1.5 px-2 text-sm">
+                                                <span>{user.roleName}</span>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-6 w-6"
+                                                    onClick={() => handleRemoveUser(user.id)}
+                                                >
+                                                    <X className="h-4 w-4" />
+                                                </Button>
+                                            </div>
+                                        ))}
+                                        </div>
+                                    </ScrollArea>
+                                </div>
+                            )}
+                        </div>
                     )}
                 </CardContent>
             </Card>

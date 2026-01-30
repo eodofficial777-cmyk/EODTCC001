@@ -23,8 +23,8 @@ import { getUsersPaginated } from '@/app/actions/get-admin-data-paginated';
 import type { User } from '@/lib/types';
 
 interface UserSearchComboBoxProps {
-  selectedUserId: string;
   onSelect: (userId: string, userName: string) => void;
+  selectedUserId?: string | null;
 }
 
 export function UserSearchComboBox({ selectedUserId, onSelect }: UserSearchComboBoxProps) {
@@ -32,27 +32,25 @@ export function UserSearchComboBox({ selectedUserId, onSelect }: UserSearchCombo
   const [searchTerm, setSearchTerm] = React.useState('');
   const [isLoading, setIsLoading] = React.useState(false);
   const [options, setOptions] = React.useState<User[]>([]);
-  const [selectedUser, setSelectedUser] = React.useState<User | null>(null);
-
+  const [selectedUserDisplay, setSelectedUserDisplay] = React.useState<string>('');
+  
   React.useEffect(() => {
+    // This effect is to show a name if an initial ID is provided
+    // but in the multi-select case, we don't need this.
     if (!selectedUserId) {
-        setSelectedUser(null);
-        return;
+        setSelectedUserDisplay('');
     }
-    // If a user is already selected, we don't need to re-fetch their details
-    // unless the combobox is opened to search for a new one.
   }, [selectedUserId]);
 
 
   const fetchUsers = React.useCallback(async (search: string) => {
-    if (search.length < 2) {
+    if (search.length < 1) {
         setOptions([]);
         return;
     }
     setIsLoading(true);
     const { users, error } = await getUsersPaginated({ searchTerm: search, limit: 10 });
     if (error) {
-      // Handle error appropriately, maybe a toast
       console.error(error);
       setOptions([]);
     } else {
@@ -73,8 +71,8 @@ export function UserSearchComboBox({ selectedUserId, onSelect }: UserSearchCombo
 
   const handleSelect = (user: User) => {
     onSelect(user.id, user.roleName);
-    setSelectedUser(user);
     setOpen(false);
+    // We don't set internal display state to keep the input ready for the next search
   };
 
   return (
@@ -86,9 +84,7 @@ export function UserSearchComboBox({ selectedUserId, onSelect }: UserSearchCombo
           aria-expanded={open}
           className="w-full justify-between"
         >
-          {selectedUser
-            ? selectedUser.roleName
-            : '選擇一位玩家...'}
+          {selectedUserDisplay || '搜尋並新增玩家...'}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -105,7 +101,7 @@ export function UserSearchComboBox({ selectedUserId, onSelect }: UserSearchCombo
                     <Loader2 className="h-4 w-4 animate-spin mx-auto" />
                  </div>
              )}
-            <CommandEmpty>{!isLoading && searchTerm.length > 1 && '找不到玩家'}</CommandEmpty>
+            <CommandEmpty>{!isLoading && searchTerm.length > 0 && '找不到玩家'}</CommandEmpty>
             <CommandGroup>
               {options.map((user) => (
                 <CommandItem
