@@ -8,9 +8,10 @@ service cloud.firestore {
     // Helper Functions
     // =============================================================
 
-    // isAdmin() - Checks if the user has an admin custom claim.
+    // isAdmin() - Checks if the user is the hardcoded admin UID.
     function isAdmin() {
-      return request.auth.token.isAdmin == true;
+      // UID for user: admin009@eodtcc.com
+      return request.auth.uid == "h6XdVz9PYYOC3bTtCkukQgVNaeB3";
     }
 
     // isOwner(userId) - Checks if the requesting user is the owner of the document.
