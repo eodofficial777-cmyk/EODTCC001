@@ -93,7 +93,7 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
           }
         });
         if (logChanges.length > 0) {
-            finalMessage = `成功使用「${item.name}」，${logChanges.join(', ')}。`
+            finalMessage = `成功使用「${item.name}」，能力值提升了：${logChanges.join(', ')}。`
         }
       }
 

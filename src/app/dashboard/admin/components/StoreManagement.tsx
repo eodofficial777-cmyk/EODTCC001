@@ -160,6 +160,9 @@ function ItemEditor({
                         (updatedEffect as Partial<CombatEffect>).probability = 100;
                     }
                 }
+                if (field === 'attribute' && prev.itemTypeId === 'stat_boost') {
+                  (updatedEffect as AttributeEffect).operator = '+';
+                }
                 return updatedEffect;
             }
             return eff;
@@ -170,7 +173,8 @@ function ItemEditor({
 
   const addEffect = () => {
     setEditedItem(prev => {
-        const newEffect: CombatEffect | AttributeEffect = prev.itemTypeId === 'equipment'
+        const isAttributeBased = prev.itemTypeId === 'equipment' || prev.itemTypeId === 'stat_boost';
+        const newEffect: CombatEffect | AttributeEffect = isAttributeBased
         ? { attribute: 'atk', operator: '+', value: 0 }
         : { effectType: 'HEAL', value: 0 };
         return ({ ...prev, effects: [...(prev.effects || []), newEffect] })
@@ -289,12 +293,13 @@ function ItemEditor({
             </div>
 
             {(editedItem.effects || []).map((effect, index) => {
-                 const isEquipment = editedItem.itemTypeId === 'equipment';
-                 const isBuffDebuff = !isEquipment && ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
+                 const isAttributeBased = editedItem.itemTypeId === 'equipment' || editedItem.itemTypeId === 'stat_boost';
+                 const isStatBoostOnly = editedItem.itemTypeId === 'stat_boost';
+                 const isBuffDebuff = !isAttributeBased && ['ATK_BUFF', 'DEF_BUFF', 'ATK_DEBUFF', 'DEF_DEBUFF'].includes((effect as CombatEffect).effectType);
                  return (
                     <div key={index} className="p-3 border rounded-md bg-background/50 space-y-4 relative">
                         <Button variant="ghost" size="icon" className="absolute top-1 right-1 h-6 w-6" onClick={() => removeEffect(index)}><X className="h-4 w-4"/></Button>
-                         {isEquipment ? (
+                         {isAttributeBased ? (
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <Select value={(effect as AttributeEffect).attribute} onValueChange={(v) => handleEffectChange(index, 'attribute', v)}>
                                     <SelectTrigger><SelectValue placeholder="屬性"/></SelectTrigger>
@@ -304,12 +309,12 @@ function ItemEditor({
                                         <SelectItem value="hp">HP</SelectItem>
                                     </SelectContent>
                                 </Select>
-                                 <Select value={(effect as AttributeEffect).operator} onValueChange={(v) => handleEffectChange(index, 'operator', v)}>
+                                 <Select value={(effect as AttributeEffect).operator} onValueChange={(v) => handleEffectChange(index, 'operator', v)} disabled={isStatBoostOnly}>
                                     <SelectTrigger><SelectValue placeholder="運算子"/></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="+">加值 (+)</SelectItem>
-                                        <SelectItem value="*">倍率 (*)</SelectItem>
-                                        <SelectItem value="d">骰子 (d)</SelectItem>
+                                        {!isStatBoostOnly && <SelectItem value="*">倍率 (*)</SelectItem>}
+                                        {!isStatBoostOnly && <SelectItem value="d">骰子 (d)</SelectItem>}
                                     </SelectContent>
                                 </Select>
                                 <div className="space-y-1">
