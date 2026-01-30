@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -41,6 +40,7 @@ import { getGameMetadata } from '../actions/get-game-metadata';
 import { ChangeTitleDialog } from '@/components/game/change-title-dialog';
 import { EditProfileDialog } from '@/components/game/edit-profile-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
@@ -100,11 +100,11 @@ function formatEffect(effect: AttributeEffect | CombatEffect): string {
     return description.trim();
 }
 
-const itemTypeTranslations: { [key in Item['itemTypeId']]: { name: string; color: string } } = {
-  equipment: { name: '裝備', color: 'bg-blue-600' },
-  consumable: { name: '戰鬥道具', color: 'bg-green-600' },
-  special: { name: '特殊道具', color: 'bg-purple-600' },
-  stat_boost: { name: '能力提升', color: 'bg-yellow-500' },
+const itemTypeTranslations: { [key in Item['itemTypeId']]: string } = {
+  equipment: '裝備',
+  consumable: '戰鬥道具',
+  special: '特殊道具',
+  stat_boost: '能力提升',
 };
 
 
@@ -229,6 +229,24 @@ export default function DashboardPage() {
         }
     }).filter(item => item.data); // Filter out items that might not exist in allItems yet
   }, [userData?.items, gameMetadata?.items]);
+
+  const { equipmentItems, consumableItems, specialItems, statBoostItems } = useMemo(() => {
+    if (!processedInventory) return { equipmentItems: [], consumableItems: [], specialItems: [], statBoostItems: [] };
+    
+    const equipmentItems = processedInventory.filter(item => item.data?.itemTypeId === 'equipment');
+    const consumableItems = processedInventory.filter(item => item.data?.itemTypeId === 'consumable');
+    const specialItems = processedInventory.filter(item => item.data?.itemTypeId === 'special');
+    const statBoostItems = processedInventory.filter(item => item.data?.itemTypeId === 'stat_boost');
+
+    return { equipmentItems, consumableItems, specialItems, statBoostItems };
+  }, [processedInventory]);
+
+  const itemTabs = [
+    { type: 'equipment', label: itemTypeTranslations.equipment, items: equipmentItems },
+    { type: 'consumable', label: itemTypeTranslations.consumable, items: consumableItems },
+    { type: 'special', label: itemTypeTranslations.special, items: specialItems },
+    { type: 'stat_boost', label: itemTypeTranslations.stat_boost, items: statBoostItems },
+  ];
   
   const handleUseItem = async (itemId: string) => {
     if (!user) return;
@@ -262,8 +280,82 @@ export default function DashboardPage() {
     }
   };
 
-
   const isLoading = isUserLoading || isUserDataLoading || isMetadataLoading;
+  
+  const renderItemGrid = (items: typeof processedInventory) => {
+    if (isLoading) {
+      return (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 mt-4">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="aspect-square w-full" />
+          ))}
+        </div>
+      );
+    }
+
+    if (items.length === 0) {
+      return (
+        <div className="text-center text-muted-foreground py-10 mt-4">
+          <Package className="mx-auto h-8 w-8 mb-2" />
+          <p>此分類沒有物品</p>
+        </div>
+      );
+    }
+    
+    return (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 mt-4">
+            {items.map(({ id, count, data }) => {
+                if (!data) return null;
+                const isUsable = data.itemTypeId === 'stat_boost' || (data.itemTypeId === 'special' && data.isUsable === true);
+                
+                return (
+                    <TooltipProvider key={id}>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <div className="overflow-hidden rounded-lg border group relative cursor-pointer">
+                                    <div className="aspect-square w-full bg-muted">
+                                        {data.imageUrl ? (
+                                            <Image src={data.imageUrl} alt={data.name} fill className="object-cover" />
+                                        ) : <Package className="w-full h-full text-muted-foreground/30 p-4"/> }
+                                    </div>
+                                    <div className="absolute bottom-0 left-0 right-0 bg-black/60 p-2 text-white backdrop-blur-sm">
+                                        <p className="font-semibold truncate text-xs">{data.name}</p>
+                                    </div>
+                                    {count > 1 && (
+                                        <Badge variant="secondary" className="absolute top-1 right-1">{count}</Badge>
+                                    )}
+                                    {isUsable && (
+                                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                            <Button size="sm" onClick={() => handleUseItem(id)} disabled={isUsingItem === id}>
+                                                {isUsingItem === id ? '...' : '使用'}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-xs">
+                                <p className="font-bold">{data.name}</p>
+                                <p className="text-xs text-muted-foreground mb-2">{data.description}</p>
+                                <Separator/>
+                                <div className="mt-2 text-primary-foreground/80 bg-primary/20 p-2 rounded-md space-y-1">
+                                <span className="font-semibold text-foreground">效果：</span>
+                                {data.effects && data.effects.length > 0 ? (
+                                    <ul className="list-disc pl-4 text-foreground/90">
+                                        {data.effects.map((effect: any, index: number) => (
+                                            <li key={index}>{formatEffect(effect)}</li>
+                                        ))}
+                                    </ul>
+                                ) : <p className="text-foreground/90">無</p>}
+                                </div>
+                            </TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                );
+            })}
+        </div>
+      );
+  };
+
 
   return (
     <>
@@ -399,61 +491,18 @@ export default function DashboardPage() {
                <CardDescription>您目前持有的物品</CardDescription>
             </CardHeader>
             <CardContent>
-               <TooltipProvider>
-                  {isLoading ? (
-                    <div className="space-y-2">
-                      <Skeleton className="h-12 w-full" />
-                      <Skeleton className="h-12 w-full" />
-                      <Skeleton className="h-12 w-full" />
-                    </div>
-                  ) : processedInventory.length > 0 ? (
-                    <ul className="space-y-2 text-sm">
-                      {processedInventory.map(({ id, count, data }) => {
-                         if (!data) return null;
-                         const itemTypeInfo = data.itemTypeId ? itemTypeTranslations[data.itemTypeId] : { name: '道具', color: 'bg-gray-500' };
-                         const isUsable = data.itemTypeId === 'stat_boost' || (data.itemTypeId === 'special' && data.isUsable === true);
-                         return (
-                            <Tooltip key={id}>
-                              <TooltipTrigger asChild>
-                                <li className="flex items-center justify-between bg-card-foreground/5 p-2 rounded-md cursor-default">
-                                  <div className="flex items-center gap-3">
-                                    <Badge className={`${itemTypeInfo.color} text-white`}>{itemTypeInfo.name}</Badge>
-                                    <span>{data.name}</span>
-                                    <span className="font-mono text-muted-foreground">x{count}</span>
-                                  </div>
-                                  {isUsable && (
-                                     <Button type="button" size="sm" onClick={() => handleUseItem(id)} disabled={isUsingItem === id}>
-                                       {isUsingItem === id ? '使用中...' : '使用'}
-                                     </Button>
-                                  )}
-                                </li>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-xs">
-                                <p className="font-bold">{data.name}</p>
-                                <p className="text-xs text-muted-foreground mb-2">{data.description}</p>
-                                <Separator/>
-                                 <div className="mt-2 text-primary-foreground/80 bg-primary/20 p-2 rounded-md space-y-1">
-                                  <span className="font-semibold text-foreground">效果：</span>
-                                  {data.effects && data.effects.length > 0 ? (
-                                      <ul className="list-disc pl-4 text-foreground/90">
-                                          {data.effects.map((effect, index) => (
-                                              <li key={index}>{formatEffect(effect)}</li>
-                                          ))}
-                                      </ul>
-                                  ) : <p className="text-foreground/90">無</p>}
-                                 </div>
-                              </TooltipContent>
-                            </Tooltip>
-                         )
-                      })}
-                    </ul>
-                  ) : (
-                    <div className="text-center text-muted-foreground py-4">
-                      <Package className="mx-auto h-8 w-8 mb-2" />
-                      <p>背包是空的</p>
-                    </div>
-                  )}
-               </TooltipProvider>
+                <Tabs defaultValue="equipment" className="w-full">
+                    <TabsList className="grid w-full grid-cols-4">
+                       {itemTabs.map(tab => (
+                         <TabsTrigger key={tab.type} value={tab.type}>{tab.label}</TabsTrigger>
+                       ))}
+                    </TabsList>
+                     {itemTabs.map(tab => (
+                        <TabsContent key={tab.type} value={tab.type}>
+                            {renderItemGrid(tab.items)}
+                        </TabsContent>
+                    ))}
+                </Tabs>
             </CardContent>
           </Card>
           
@@ -511,5 +560,3 @@ export default function DashboardPage() {
     </>
   );
 }
-
-    
