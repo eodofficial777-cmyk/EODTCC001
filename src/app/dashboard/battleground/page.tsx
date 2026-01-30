@@ -659,14 +659,30 @@ export default function BattlegroundPage() {
     });
 
     const newCurrentHP = newMaxHP;
-    
-    await updateDoc(battleDocRef, {
+
+    const updateData = {
         [`participants.${user.uid}.equippedItems`]: newEquipped,
         [`participants.${user.uid}.hp`]: newCurrentHP,
         [`participants.${user.uid}.roleName`]: userData.roleName,
         [`participants.${user.uid}.factionId`]: userData.factionId,
-    });
-    mutateBattle();
+    };
+
+    try {
+        await updateDoc(battleDocRef!, updateData);
+        mutateBattle();
+    } catch (serverError: any) {
+        const permissionError = new FirestorePermissionError({
+            path: battleDocRef!.path,
+            operation: 'update',
+            requestResourceData: updateData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+        toast({
+            variant: 'destructive',
+            title: '裝備切換失敗',
+            description: '權限不足或發生網路錯誤。'
+        });
+    }
   }
 
   const { inventoryEquipment, inventoryConsumables } = useMemo(() => {
@@ -822,12 +838,28 @@ export default function BattlegroundPage() {
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
       if (!isWanderer || combatStatus === 'ended' || supportedFaction || !user || !currentBattle || !firestore || !userData) return;
       
-      await updateDoc(battleDocRef, {
+      const updateData = {
           [`participants.${user.uid}.supportedFaction`]: factionId,
           [`participants.${user.uid}.roleName`]: userData.roleName,
           [`participants.${user.uid}.factionId`]: userData.factionId,
-      });
-      mutateBattle();
+      };
+
+      try {
+        await updateDoc(battleDocRef!, updateData);
+        mutateBattle();
+      } catch (serverError: any) {
+        const permissionError = new FirestorePermissionError({
+            path: battleDocRef!.path,
+            operation: 'update',
+            requestResourceData: updateData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+        toast({
+            variant: 'destructive',
+            title: '支援陣營失敗',
+            description: '權限不足或發生網路錯誤。'
+        });
+      }
   }
   
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
