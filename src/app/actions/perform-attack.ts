@@ -69,6 +69,31 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   let updatedUserDataForCheck: User | null = null;
 
   try {
+    const battleSnapForHp = await battleRef.get();
+    if (!battleSnapForHp.exists) throw new Error('找不到指定的戰場資料。');
+    const battleForHp = battleSnapForHp.data() as CombatEncounter;
+    const participantForHp = battleForHp.participants?.[userId];
+    const userSnapForHp = await userRef.get();
+    if (!userSnapForHp.exists) throw new Error('找不到您的角色資料。');
+    const userForHp = userSnapForHp.data() as User;
+
+    let maxHP = userForHp.attributes.hp;
+    const itemsForHpCalc = participantForHp?.equippedItems || equippedItemIds;
+    if (itemsForHpCalc.length > 0) {
+        const itemDocs = await Promise.all(itemsForHpCalc.map(id => db.collection('items').doc(id).get()));
+        itemDocs.forEach(itemDoc => {
+            if (itemDoc.exists) {
+                const itemData = itemDoc.data() as Item;
+                itemData.effects?.forEach(eff => {
+                     const effect = eff as AttributeEffect;
+                     if(effect.attribute === 'hp' && effect.operator === '+') {
+                        maxHP += Number(effect.value);
+                    }
+                });
+            }
+        });
+    }
+
     const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
       const [userDoc, battleDoc] = await Promise.all([
         transaction.get(userRef),
@@ -112,6 +137,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       } else {
         playerParticipantData.activeBuffs = playerParticipantData.activeBuffs || [];
         playerParticipantData.skillCooldowns = playerParticipantData.skillCooldowns || {};
+      }
+
+      const isFirstAction = !user.battleLock;
+      if (isFirstAction) {
+        playerParticipantData.hp = maxHP;
       }
 
       if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');

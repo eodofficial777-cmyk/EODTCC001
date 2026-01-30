@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -657,13 +658,7 @@ export default function BattlegroundPage() {
         }
     });
 
-    let newCurrentHP;
-    if (currentBattle.status === 'preparing') {
-        newCurrentHP = newMaxHP;
-    } else {
-        const currentHP = participantData?.hp ?? userData.attributes.hp;
-        newCurrentHP = Math.min(currentHP, newMaxHP);
-    }
+    const newCurrentHP = newMaxHP;
     
     await updateDoc(battleDocRef, {
         [`participants.${user.uid}.equippedItems`]: newEquipped,

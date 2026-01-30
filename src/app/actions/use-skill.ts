@@ -133,6 +133,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         };
       }
 
+      const isFirstAction = !user.battleLock;
+      if (isFirstAction) {
+        participantData.hp = maxHP;
+      }
+
       if (participantData.hp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
       if (participantData.skillCooldowns?.[skillId] > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
 
