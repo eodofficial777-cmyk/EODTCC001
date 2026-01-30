@@ -36,7 +36,7 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
 
       // --- 1. Handle "Reveal Message" Secret Trigger ---
       if (trigger && trigger.type === 'reveal_message') {
-        let shouldConsume = trigger.consumeOnTrigger !== false; // Default: consume, unless explicitly set to false
+        let shouldConsume = trigger.consumeOnTrigger === true; // Default: don't consume, unless explicitly set to true
 
         if (shouldConsume) {
           const itemIndex = userItems.indexOf(itemId);

@@ -494,7 +494,7 @@ export default function DashboardPage() {
                 <Tabs defaultValue="equipment" className="w-full">
                     <TabsList className="grid w-full grid-cols-4">
                        {itemTabs.map(tab => (
-                         <TabsTrigger key={tab.type} value={tab.type}>{tab.label}</TabsTrigger>
+                         <TabsTrigger key={tab.type} value={tab.type} disabled={tab.items.length === 0}>{tab.label}</TabsTrigger>
                        ))}
                     </TabsList>
                      {itemTabs.map(tab => (
