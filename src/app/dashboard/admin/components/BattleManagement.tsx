@@ -433,20 +433,18 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 <div 
                                     key={idx} 
                                     className={cn(
-                                        "relative aspect-square cursor-pointer rounded-md overflow-hidden border-2 hover:opacity-80 transition-all",
-                                        imageUrlState === url ? "border-primary ring-2 ring-primary/30" : "border-transparent"
+                                        "relative aspect-square cursor-pointer rounded-md overflow-hidden border-4 hover:opacity-80 transition-all",
+                                        imageUrlState === url ? "border-primary" : "border-transparent"
                                     )}
                                     onClick={() => setImageUrlState(url)}
                                 >
                                     <Image src={url} alt="gallery" fill className="object-cover" sizes="100px"/>
-                                    {imageUrlState === url && <div className="absolute inset-0 bg-primary/20 flex items-center justify-center"><CheckCircle2 className="text-white h-6 w-6 shadow-sm"/></div>}
                                 </div>
                             ))}
                             {galleryImages.length === 0 && <p className="col-span-full text-center text-xs text-muted-foreground py-8">圖庫是空的<br/>上傳一張新圖片就會出現在這裡</p>}
                         </div>
                     )}
                 </ScrollArea>
-                {imageUrlState && sourceState === 'gallery' && <p className="text-xs text-muted-foreground mt-1 truncate">已選擇: {imageUrlState}</p>}
             </TabsContent>
 
             <TabsContent value="upload" className="mt-2 space-y-2">
