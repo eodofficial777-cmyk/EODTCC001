@@ -56,6 +56,32 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: "使用特定技能次數", value: 'skill_usage_count' },
 ];
 
+function formatUnlockCondition(title: Title, items: Item[], skills: Skill[]): string {
+    if (title.isManual) {
+      return '手動發放';
+    }
+
+    const condition = title.unlockCondition;
+    if (!condition || !condition.enabled) {
+      return '未啟用';
+    }
+
+    const { statKey, threshold, itemId, skillId } = condition;
+    const statOption = statKeyOptions.find((o) => o.value === statKey);
+    
+    let baseText = statOption ? `${statOption.label} >= ${threshold}` : `${statKey} >= ${threshold}`;
+
+    if (itemId && (statKey === 'item_usage_count' || statKey === 'item_zero_damage_count')) {
+        const itemName = items.find(i => i.id === itemId)?.name || itemId;
+        baseText = `${statKey === 'item_usage_count' ? '使用' : '造成0傷'}「${itemName}」 >= ${threshold} 次`;
+    } else if (skillId && statKey === 'skill_usage_count') {
+        const skillName = skills.find(s => s.id === skillId)?.name || skillId;
+        baseText = `使用「${skillName}」 >= ${threshold} 次`;
+    }
+
+    return baseText;
+}
+
 
 function TitleEditor({ title, items, skills, onSave, onCancel, isSaving }: { title: Partial<Title>, items: Item[], skills: Skill[], onSave: (data: Partial<Title>) => void, onCancel: () => void, isSaving: boolean }) {
     const { toast } = useToast();
@@ -305,7 +331,7 @@ export default function TitleManagement({
                                 <TableRow key={title.id}>
                                     <TableCell>{title.name}</TableCell>
                                     <TableCell className="text-xs text-muted-foreground max-w-xs truncate">{title.description}</TableCell>
-                                    <TableCell className="text-xs">TODO</TableCell>
+                                    <TableCell className="text-xs">{formatUnlockCondition(title, items, skills)}</TableCell>
                                     <TableCell>{title.isHidden ? '隱藏' : '公開'}</TableCell>
                                     <TableCell>
                                         <Button variant="ghost" size="icon" onClick={() => setEditingTitle(title)}><Edit className="h-4 w-4"/></Button>
