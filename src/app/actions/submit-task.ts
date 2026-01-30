@@ -138,11 +138,8 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       };
 
       if (!taskType.requiresApproval) {
-        if (taskType.category === 'main') {
-          userUpdateData['stats.task_type_main_count'] = FieldValue.increment(1);
-        } else if (taskType.category === 'side') {
-          userUpdateData['stats.task_type_side_count'] = FieldValue.increment(1);
-        }
+          const categoryKey = `stats.task_type_${taskType.category}_count`;
+          userUpdateData[categoryKey] = FieldValue.increment(1);
       }
 
       if (currencyToAward > 0) {
@@ -185,8 +182,10 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
       
       if (!taskType.requiresApproval) {
-        if (taskType.category === 'main') updatedUserDataForCheck.stats.task_type_main_count = (userData.stats?.task_type_main_count || 0) + 1;
-        else if (taskType.category === 'side') updatedUserDataForCheck.stats.task_type_side_count = (userData.stats?.task_type_side_count || 0) + 1;
+          const categoryKey = `task_type_${taskType.category}_count`;
+          if (updatedUserDataForCheck.stats) {
+            updatedUserDataForCheck.stats[categoryKey] = (updatedUserDataForCheck.stats[categoryKey] || 0) + 1;
+          }
       }
       
       if (currencyToAward > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + currencyToAward;

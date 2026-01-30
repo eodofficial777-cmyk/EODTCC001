@@ -64,11 +64,8 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       // Prepare user data update
       const userUpdateData: { [key: string]: any } = {};
       
-      if (taskType.category === 'main') {
-        userUpdateData['stats.task_type_main_count'] = FieldValue.increment(1);
-      } else if (taskType.category === 'side') {
-        userUpdateData['stats.task_type_side_count'] = FieldValue.increment(1);
-      }
+      const categoryKey = `stats.task_type_${taskType.category}_count`;
+      userUpdateData[categoryKey] = FieldValue.increment(1);
 
       if(task.currencyAwarded > 0) {
         userUpdateData.currency = FieldValue.increment(task.currencyAwarded);
@@ -102,8 +99,12 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       updatedUserDataForCheck = { ...userData };
       if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
       updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + task.honorPointsAwarded;
-      if (taskType.category === 'main') updatedUserDataForCheck.stats.task_type_main_count = (userData.stats?.task_type_main_count || 0) + 1;
-      if (taskType.category === 'side') updatedUserDataForCheck.stats.task_type_side_count = (userData.stats?.task_type_side_count || 0) + 1;
+      
+      const userCategoryKey = `task_type_${taskType.category}_count`;
+      if (updatedUserDataForCheck.stats) {
+          updatedUserDataForCheck.stats[userCategoryKey] = (updatedUserDataForCheck.stats[userCategoryKey] || 0) + 1;
+      }
+      
       if (task.currencyAwarded > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + task.currencyAwarded;
       if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
 

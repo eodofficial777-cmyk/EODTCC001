@@ -1,3 +1,4 @@
+
 'use client';
 import { useState, useCallback, useEffect } from 'react';
 import Link from 'next/link';
@@ -49,6 +50,13 @@ import {
 import { RefreshCw, ThumbsUp, ThumbsDown, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 
+const categories = [
+    { value: 'main', label: '主線' },
+    { value: 'side', label: '支線' },
+    { value: 'special', label: '特殊' },
+    { value: 'general', label: '一般' },
+];
+
 function TaskTypeEditor({
   taskType,
   onSave,
@@ -64,7 +72,7 @@ function TaskTypeEditor({
   items: any[];
   titles: any[];
 }) {
-  const [editedTask, setEditedTask] = useState(taskType);
+  const [editedTask, setEditedTask] = useState<Partial<TaskType>>(taskType.id ? taskType : {...taskType, category: 'general'});
 
   const handleSave = () => {
     if (!editedTask.name || !editedTask.id) {
@@ -89,8 +97,17 @@ function TaskTypeEditor({
             <Input id="task-name" value={editedTask.name || ''} onChange={e => setEditedTask({...editedTask, name: e.target.value })} placeholder="例如：主線任務、夜鷺主線一"/>
         </div>
         <div className="space-y-2">
-             <Label htmlFor="task-category">類型 (自定義分類)</Label>
-             <Input id="task-category" value={editedTask.category || ''} onChange={e => setEditedTask({...editedTask, category: e.target.value })} placeholder="例如: 主線, 支線, 活動"/>
+             <Label htmlFor="task-category">類型</Label>
+             <Select onValueChange={(value) => setEditedTask({ ...editedTask, category: value as TaskType['category'] })} value={editedTask.category || 'general'}>
+                <SelectTrigger id="task-category">
+                    <SelectValue placeholder="選擇分類"/>
+                </SelectTrigger>
+                <SelectContent>
+                    {categories.map(cat => (
+                        <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
+                    ))}
+                </SelectContent>
+             </Select>
         </div>
         <div className="space-y-2">
             <Label htmlFor="task-exclusive-group">互斥群組 ID (選填)</Label>
@@ -336,7 +353,7 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
                       <TableRow key={task.id}>
                           <TableCell className="font-mono">{task.id}</TableCell>
                           <TableCell className="font-medium">{task.name}</TableCell>
-                          <TableCell>{task.category}</TableCell>
+                          <TableCell>{categories.find(c => c.value === task.category)?.label || task.category}</TableCell>
                           <TableCell>{task.honorPoints}</TableCell>
                           <TableCell>{task.currency}</TableCell>
                           <TableCell className="space-x-2">

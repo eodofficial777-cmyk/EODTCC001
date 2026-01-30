@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState } from 'react';
@@ -51,6 +52,8 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: '共鬥倒下次數', value: 'combat_death_count' },
     { label: '完成主線任務數', value: 'task_type_main_count' },
     { label: '完成支線任務數', value: 'task_type_side_count' },
+    { label: '完成特殊任務數', value: 'task_type_special_count' },
+    { label: '完成一般任務數', value: 'task_type_general_count' },
     { label: "使用特定道具次數", value: 'item_usage_count' },
     { label: "特定道具造成0傷害次數", value: 'item_zero_damage_count' },
     { label: "使用特定技能次數", value: 'skill_usage_count' },

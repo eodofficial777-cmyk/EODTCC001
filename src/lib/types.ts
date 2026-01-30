@@ -1,4 +1,5 @@
 
+
 // New Unified Combat Effect System
 export type CombatEffectType = 'HEAL' | 'COST' | 'ATK_BUFF' | 'ATK_DEBUFF' | 'DEF_BUFF' | 'DEF_DEBUFF' | 'DIRECT_DMG' | 'CHANCE_DMG';
 
@@ -16,7 +17,7 @@ export interface AttributeEffect {
 };
 
 // New Type for Global Achievement Stats
-export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'combat_total_damage' | 'item_usage_count' | 'item_zero_damage_count' | 'skill_usage_count';
+export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'task_type_special_count' | 'task_type_general_count' | 'combat_total_damage' | 'item_usage_count' | 'item_zero_damage_count' | 'skill_usage_count';
 
 export interface User {
   id: string;
@@ -53,6 +54,8 @@ export interface User {
       task_submitted_count?: number;
       task_type_main_count?: number;
       task_type_side_count?: number;
+      task_type_special_count?: number;
+      task_type_general_count?: number;
       combat_total_damage?: number;
       currency_accumulated?: number;
       [key: string]: any;
@@ -83,7 +86,7 @@ export interface Task {
 export interface TaskType {
   id: string;
   name: string;
-  category: string;
+  category: 'main' | 'side' | 'special' | 'general';
   description: string;
   honorPoints: number;
   currency: number;
