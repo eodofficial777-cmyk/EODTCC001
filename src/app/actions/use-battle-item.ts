@@ -124,14 +124,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         
         let participant = battle.participants?.[userId];
         if (!participant) {
-            participant = { hp: user.attributes.hp, roleName: user.roleName, factionId: user.factionId, equippedItems: [], activeBuffs: [], skillCooldowns: {} };
+            participant = { hp: maxHP, roleName: user.roleName, factionId: user.factionId, equippedItems: [], activeBuffs: [], skillCooldowns: {} };
         }
         
-        const isFirstAction = !user.battleLock;
-        if (isFirstAction) {
-            participant.hp = maxHP;
-        }
-
         if (participant.hp <= 0) throw new Error('您的HP已歸零，無法使用道具。');
         
         const userItems = [...(user.items || [])];

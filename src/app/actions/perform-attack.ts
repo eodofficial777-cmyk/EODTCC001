@@ -127,7 +127,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       let playerParticipantData = battle.participants?.[userId];
       if (!playerParticipantData) {
         playerParticipantData = {
-          hp: user.attributes.hp,
+          hp: maxHP,
           roleName: user.roleName,
           factionId: user.factionId,
           equippedItems: equippedItemIds,
@@ -137,11 +137,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       } else {
         playerParticipantData.activeBuffs = playerParticipantData.activeBuffs || [];
         playerParticipantData.skillCooldowns = playerParticipantData.skillCooldowns || {};
-      }
-
-      const isFirstAction = !user.battleLock;
-      if (isFirstAction) {
-        playerParticipantData.hp = maxHP;
       }
 
       if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');

@@ -124,18 +124,13 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       let participantData = battle.participants?.[userId];
       if (!participantData) {
         participantData = {
-          hp: user.attributes.hp,
+          hp: maxHP,
           roleName: user.roleName,
           factionId: user.factionId,
           equippedItems: [],
           activeBuffs: [],
           skillCooldowns: {},
         };
-      }
-
-      const isFirstAction = !user.battleLock;
-      if (isFirstAction) {
-        participantData.hp = maxHP;
       }
 
       if (participantData.hp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
