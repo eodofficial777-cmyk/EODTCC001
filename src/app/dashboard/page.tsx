@@ -212,6 +212,23 @@ export default function DashboardPage() {
   
   const processedInventory = useMemo(() => {
     if (!userData?.items || !gameMetadata?.items) return [];
+
+    // --- 🕵️‍♂️ Debugging Log ---
+    console.log("=== Inventory Debug Start ===");
+    console.log("1. User's raw item IDs:", userData.items);
+    console.log("2. All item types in game metadata:", [...new Set(gameMetadata.items.map(i => i.itemTypeId))]);
+    const allMetaItemIds = new Set(gameMetadata.items.map(i => i.id));
+    const missingInMeta = userData.items.filter(id => !allMetaItemIds.has(id));
+    if (missingInMeta.length > 0) {
+        console.warn("--> WARNING: Items in user inventory but NOT found in game metadata (CACHE ISSUE?):", missingInMeta);
+    }
+    const statBoostItemsInUserInv = userData.items.filter(id => {
+        const item = gameMetadata.items.find(i => i.id === id);
+        return item?.itemTypeId === 'stat_boost';
+    });
+    console.log("3. 'stat_boost' items found in user inventory (after matching):", statBoostItemsInUserInv);
+    console.log("=== Inventory Debug End ===");
+    // -------------------------
     
     const itemCounts: { [id: string]: number } = userData.items.reduce((acc, id) => {
         acc[id] = (acc[id] || 0) + 1;
@@ -227,7 +244,7 @@ export default function DashboardPage() {
             count: itemCounts[id],
             data: itemData
         }
-    }).filter(item => item.data); // Filter out items that might not exist in allItems yet
+    }).filter(item => item.data);
   }, [userData?.items, gameMetadata?.items]);
 
   const { equipmentItems, consumableItems, specialItems, statBoostItems } = useMemo(() => {
