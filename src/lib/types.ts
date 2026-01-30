@@ -1,5 +1,4 @@
 
-
 // New Unified Combat Effect System
 export type CombatEffectType = 'HEAL' | 'COST' | 'ATK_BUFF' | 'ATK_DEBUFF' | 'DEF_BUFF' | 'DEF_DEBUFF' | 'DIRECT_DMG' | 'CHANCE_DMG';
 
@@ -93,6 +92,8 @@ export interface TaskType {
   requiresApproval?: boolean;
   singleSubmission?: boolean;
   exclusiveGroupId?: string;
+  hideTitleAward?: boolean;
+  hideItemAward?: boolean;
 }
 
 export type TriggeredEffect = {

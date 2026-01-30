@@ -272,8 +272,8 @@ function MissionSubmitForm({
                 <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   <div className="flex items-center gap-2"><Shield className="h-4 w-4 text-primary" /> 榮譽點: {selectedTaskType.honorPoints}</div>
                   <div className="flex items-center gap-2"><Gem className="h-4 w-4 text-primary" /> 貨幣: {selectedTaskType.currency}</div>
-                  {titleAwardedName && <div className="flex items-center gap-2"><Award className="h-4 w-4 text-primary" /> 稱號: {titleAwardedName}</div>}
-                  {itemAwardedName && <div className="flex items-center gap-2"><Gift className="h-4 w-4 text-primary" /> 物品: {itemAwardedName}</div>}
+                  {titleAwardedName && <div className="flex items-center gap-2"><Award className="h-4 w-4 text-primary" /> 稱號: {selectedTaskType.hideTitleAward ? '???' : titleAwardedName}</div>}
+                  {itemAwardedName && <div className="flex items-center gap-2"><Gift className="h-4 w-4 text-primary" /> 物品: {selectedTaskType.hideItemAward ? '???' : itemAwardedName}</div>}
                 </div>
               </Card>
             )}

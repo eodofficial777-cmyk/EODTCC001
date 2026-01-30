@@ -122,6 +122,18 @@ function TaskTypeEditor({
                     ))}
                 </SelectContent>
             </Select>
+            {editedTask.titleAwarded && (
+                <div className="flex items-center space-x-2 pt-2">
+                    <Checkbox
+                        id="hide-title-award"
+                        checked={editedTask.hideTitleAward}
+                        onCheckedChange={checked => setEditedTask({...editedTask, hideTitleAward: !!checked})}
+                    />
+                    <Label htmlFor="hide-title-award" className="text-sm font-normal">
+                        隱藏獎勵 (顯示 ???)
+                    </Label>
+                </div>
+            )}
         </div>
         <div className="space-y-2">
             <Label htmlFor="task-item">物品獎勵 (選填)</Label>
@@ -136,6 +148,18 @@ function TaskTypeEditor({
                     ))}
                 </SelectContent>
             </Select>
+            {editedTask.itemAwarded && (
+                <div className="flex items-center space-x-2 pt-2">
+                    <Checkbox
+                        id="hide-item-award"
+                        checked={editedTask.hideItemAward}
+                        onCheckedChange={checked => setEditedTask({...editedTask, hideItemAward: !!checked})}
+                    />
+                    <Label htmlFor="hide-item-award" className="text-sm font-normal">
+                        隱藏獎勵 (顯示 ???)
+                    </Label>
+                </div>
+            )}
         </div>
         <div className="flex items-center space-x-2">
             <Checkbox 
