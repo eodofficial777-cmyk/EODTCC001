@@ -215,7 +215,8 @@ export default function StorePage() {
   
   const publishedItems = useMemo(() => {
     if (!userFactionId) return [];
-    return items.filter(item => item.isPublished && (item.factionId === userFactionId));
+    // A user should see items for their faction, and also common items.
+    return items.filter(item => item.isPublished && (item.factionId === userFactionId || item.factionId === 'common'));
   }, [items, userFactionId]);
 
 
@@ -311,5 +312,3 @@ export default function StorePage() {
     </Tabs>
   );
 }
-
-    
