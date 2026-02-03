@@ -72,7 +72,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
     // 1. Initialize & get RTDB state
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
     
     // 2. Read other necessary docs
     const [userSnap, battleSnap, skillSnap] = await Promise.all([
@@ -103,20 +103,26 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     if (rtdbParticipant.currentHp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
     if (rtdbParticipant.cooldowns?.[skillId] > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
 
-    // 4. Handle First Action: calculate snapshot if needed, but don't modify the participant object locally yet.
-    const isFirstAction = !rtdbParticipant.isLocked;
-    let finalSnapshotStats = rtdbParticipant.snapshotStats;
-
-    if (isFirstAction) {
+    // 4. First Action Logic & Stat Snapshot
+    if (!rtdbParticipant.isLocked) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
-        finalSnapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+        const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
         
-        // Also lock it in Firestore for good measure
+        // This is the first action, so we create the snapshot.
+        // We DO NOT reset the HP here, because the player might have already taken damage.
+        rtdbParticipant.snapshotStats = snapshotStats;
+        rtdbParticipant.isLocked = true;
+        
+        // We only set currentHP to maxHP if it's the absolute first entry.
+        // The initializeParticipantInRtdb helper already does this.
+        // If the player has taken damage, currentHp will be lower than maxHp here, and we must respect that.
+        
         const fsParticipantUpdate = { [`participants.${userId}.isEquipmentLocked`]: true };
         await db.collection('combatEncounters').doc(battleId).update(fsParticipantUpdate);
     }
     
-    if (!finalSnapshotStats) {
+    const snapshotStats = rtdbParticipant.snapshotStats;
+    if (!snapshotStats) {
         throw new Error("找不到玩家屬性快照，首次行動邏輯可能出錯。");
     }
     
@@ -133,8 +139,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
       switch (effectType) {
         case 'HEAL':
-          // ✅ CORRECTED LOGIC: Use Math.min with the true maxHp from the snapshot.
-          newHp = Math.min(newHp + value, finalSnapshotStats.maxHp);
+          newHp = Math.min(newHp + value, snapshotStats.maxHp);
           logMessages.push(formatEffectLog(effect));
           break;
         case 'COST':
@@ -184,26 +189,20 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       }
     }
     
-    // 6. Update Cooldowns and Buffs
+    // 6. Update Cooldowns
     if (skill.cooldown > 0) {
         newCooldowns[skillId] = skill.cooldown;
     }
       
-    // 7. Prepare & Execute Updates
-    const rtdbUpdates: Partial<RtdbParticipant> = {
+    // 7. Prepare & Execute Updates. We use .set() here to ensure the full object from the start of the function is written.
+    const rtdbUpdates: RtdbParticipant = {
+      ...rtdbParticipant,
       currentHp: newHp,
       buffs: newBuffs,
       cooldowns: newCooldowns,
     };
     
-    // If it was the first action, also write the lock and the calculated snapshot
-    if (isFirstAction) {
-        rtdbUpdates.isLocked = true;
-        rtdbUpdates.snapshotStats = finalSnapshotStats;
-    }
-    
-    // Using `update` is safer to only modify specified fields.
-    await participantRtdbRef.update(rtdbUpdates);
+    await participantRtdbRef.set(rtdbUpdates);
 
     for (const monsterId in rtdbMonsterHpUpdates) {
         await rtdb.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbMonsterHpUpdates[monsterId]);
