@@ -1,7 +1,7 @@
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
-import type { User, Task, TaskType, CraftRecipe, Skill, Title, Item, CombatEncounter } from '@/lib/types';
+import type { User, Task, TaskType, CraftRecipe, Skill, Title, CombatEncounter } from '@/lib/types';
 import { DocumentSnapshot } from 'firebase-admin/firestore';
 import { unstable_cache as cache } from 'next/cache';
 
@@ -178,59 +178,72 @@ export const getAdminStaticData = cache(
     revalidateOptions
 );
 
-// Action for paginated submissions
-export async function getSubmissionsPaginated({ 
-    limit = 20, 
-    lastVisibleId, 
-    userName, 
-    status 
-}: { 
-    limit?: number; 
-    lastVisibleId?: string | null; 
-    userName?: string; 
-    status?: 'all' | 'approved' | 'pending' | 'rejected';
-}) {
+interface GetSubmissionsParams {
+  limit: number;
+  lastVisibleId: string | null;
+  userName?: string;
+  status?: 'all' | 'approved' | 'pending' | 'rejected';
+}
+
+export async function getSubmissionsPaginated(params: GetSubmissionsParams) {
+  try {
     const db = getAdminDb();
     let query: FirebaseFirestore.Query = db.collection('tasks');
 
-    if (userName) {
-        // First, find the user ID for the given roleName. This is more index-friendly.
-        const userQuery = db.collection('users').where('roleName', '==', userName).limit(1);
-        const userSnapshot = await userQuery.get();
-
-        if (userSnapshot.empty) {
-            // If no user found, there can be no tasks from them.
-            return { tasks: [], lastDocId: null };
-        }
-        
-        const userId = userSnapshot.docs[0].id;
-        query = query.where('userId', '==', userId);
+    // 1. 狀態篩選 (如果不是選 'all'，就加上 where 條件)
+    if (params.status && params.status !== 'all') {
+      query = query.where('status', '==', params.status) as any;
     }
 
-    if (status && status !== 'all') {
-        // This might require a composite index if combined with userName
-        query = query.where('status', '==', status);
+    // 2. 玩家名稱搜尋 (關鍵修改！) 🔥
+    if (params.userName) {
+      // Firestore 的前綴搜尋技巧：
+      // 搜尋所有 >= "Name" 且 <= "Name" + 最後一個 Unicode 字元
+      query = query
+        .where('userName', '>=', params.userName)
+        .where('userName', '<=', params.userName + '\uf8ff') as any;
+      
+      // 注意：當使用範圍查詢 (>=, <=) 時，Firestore 要求必須先依照該欄位排序
+      query = query.orderBy('userName');
+    } else {
+      // 如果沒有搜尋名字，預設依照提交時間排序
+      query = query.orderBy('submissionDate', 'desc');
+    }
+
+    // 3. 分頁處理
+    if (params.lastVisibleId) {
+      const lastDocSnap = await db.collection('tasks').doc(params.lastVisibleId).get();
+      if (lastDocSnap.exists) {
+        query = query.startAfter(lastDocSnap);
+      }
+    }
+
+    // 4. 限制筆數
+    query = query.limit(params.limit);
+
+    const snapshot = await query.get();
+    
+    // 轉換資料
+    const tasks = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data(),
+      // 確保時間戳記轉為字串或數字，避免 Client Component 報錯
+      submissionDate: doc.data().submissionDate?.toDate?.().toISOString() || new Date().toISOString()
+    }));
+
+    return {
+      tasks,
+      lastDocId: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1].id : null
+    };
+
+  } catch (error: any) {
+    console.error('Error fetching submissions:', error);
+    
+    // 捕捉索引缺失錯誤 (非常重要！)
+    if (error.code === 9 || error.message.includes('index')) {
+        return { error: '系統錯誤：資料庫缺少複合索引，請通知管理員建立索引。' };
     }
     
-    query = query.orderBy('submissionDate', 'desc');
-
-    if (lastVisibleId) {
-        const lastVisibleDoc = await getDocById('tasks', lastVisibleId);
-        if (lastVisibleDoc.exists) {
-            query = query.startAfter(lastVisibleDoc);
-        }
-    }
-
-    query = query.limit(limit);
-    const snapshot = await query.get();
-
-    const tasks = snapshot.docs.map(doc => ({
-        ...doc.data(),
-        id: doc.id,
-        submissionDate: doc.data().submissionDate?.toDate ? doc.data().submissionDate.toDate().toISOString() : new Date().toISOString(),
-    } as Task));
-
-    const lastDocId = snapshot.docs.length === limit ? snapshot.docs[snapshot.docs.length - 1]?.id || null : null;
-
-    return { tasks, lastDocId };
+    return { error: '讀取資料失敗: ' + error.message };
+  }
 }
