@@ -8,12 +8,7 @@
     },
     "battle_state": {
       "$battleId": {
-        "monsters": {
-          ".read": true
-        },
-        "participants": {
-          ".read": true
-        },
+        ".read": true,
         ".write": "auth != null"
       }
     }
