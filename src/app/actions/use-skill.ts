@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -8,7 +9,6 @@ import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './util
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
-// 1. 加入擲骰子輔助函式
 function rollDice(diceExpression: string): number {
     if (!diceExpression || typeof diceExpression !== 'string' || !diceExpression.toUpperCase().includes('D')) return 0;
     const parts = diceExpression.toUpperCase().split('D');
