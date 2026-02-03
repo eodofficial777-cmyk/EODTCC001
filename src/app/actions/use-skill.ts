@@ -101,28 +101,23 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     }
     if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
     if (rtdbParticipant.currentHp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
-    if (rtdbParticipant.cooldowns?.[skillId] > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
+    if ((rtdbParticipant.cooldowns?.[skillId] ?? 0) > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
 
+    const isFirstAction = !rtdbParticipant.isLocked;
+    let finalSnapshotStats = rtdbParticipant.snapshotStats;
+    
     // 4. First Action Logic & Stat Snapshot
-    if (!rtdbParticipant.isLocked) {
+    if (isFirstAction) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
         const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
         
-        // This is the first action, so we create the snapshot.
-        // We DO NOT reset the HP here, because the player might have already taken damage.
-        rtdbParticipant.snapshotStats = snapshotStats;
-        rtdbParticipant.isLocked = true;
-        
-        // We only set currentHP to maxHP if it's the absolute first entry.
-        // The initializeParticipantInRtdb helper already does this.
-        // If the player has taken damage, currentHp will be lower than maxHp here, and we must respect that.
-        
-        const fsParticipantUpdate = { [`participants.${userId}.isEquipmentLocked`]: true };
-        await db.collection('combatEncounters').doc(battleId).update(fsParticipantUpdate);
+        finalSnapshotStats = snapshotStats;
+        if (rtdbParticipant.currentHp === undefined) {
+          rtdbParticipant.currentHp = snapshotStats.maxHp;
+        }
     }
     
-    const snapshotStats = rtdbParticipant.snapshotStats;
-    if (!snapshotStats) {
+    if (!finalSnapshotStats) {
         throw new Error("找不到玩家屬性快照，首次行動邏輯可能出錯。");
     }
     
@@ -139,11 +134,14 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
       switch (effectType) {
         case 'HEAL':
-          newHp = Math.min(newHp + value, snapshotStats.maxHp);
+          const currentVal = Number(newHp);
+          const healVal = Number(value);
+          const maxVal = Number(finalSnapshotStats.maxHp);
+          newHp = Math.min(currentVal + healVal, maxVal);
           logMessages.push(formatEffectLog(effect));
           break;
         case 'COST':
-          newHp = Math.max(0, newHp - value);
+          newHp = Math.max(0, Number(newHp) - Number(value));
           logMessages.push(formatEffectLog(effect));
           break;
         case 'ATK_BUFF':
@@ -169,11 +167,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
           let damageDealt = 0;
           if (effectType === 'DIRECT_DMG') {
-            damageDealt = value;
+            damageDealt = Number(value);
           } else if (effectType === 'CHANCE_DMG') {
             const roll = Math.random() * 100;
             if (roll <= (probability || 100)) {
-              damageDealt = value;
+              damageDealt = Number(value);
             }
           }
 
@@ -194,15 +192,19 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         newCooldowns[skillId] = skill.cooldown;
     }
       
-    // 7. Prepare & Execute Updates. We use .set() here to ensure the full object from the start of the function is written.
-    const rtdbUpdates: RtdbParticipant = {
-      ...rtdbParticipant,
-      currentHp: newHp,
-      buffs: newBuffs,
-      cooldowns: newCooldowns,
+    // 7. Prepare & Execute Updates
+    const updates: Record<string, any> = {
+      'currentHp': newHp,
+      'buffs': newBuffs,
+      'cooldowns': newCooldowns,
     };
     
-    await participantRtdbRef.set(rtdbUpdates);
+    if (isFirstAction) {
+      updates['isLocked'] = true;
+      updates['snapshotStats'] = finalSnapshotStats;
+    }
+
+    await participantRtdbRef.update(updates);
 
     for (const monsterId in rtdbMonsterHpUpdates) {
         await rtdb.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbMonsterHpUpdates[monsterId]);
