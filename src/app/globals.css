@@ -3,6 +3,9 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    overflow-y: scroll;
+  }
   :root {
     --background: 0 0% 3.9%;
     --foreground: 0 0% 98%;
