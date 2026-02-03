@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -6,7 +5,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -14,13 +12,12 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Heart, Shield, Sword, Timer, CheckCircle2, Package, WandSparkles, Bird, Users, EyeOff, Sparkles, AlertCircle } from 'lucide-react';
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
-import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField } from 'firebase/firestore';
+import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore'; // 👈 新增 getDoc
 import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FACTIONS, RACES } from '@/lib/game-data';
 import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, CombatEffect, RtdbParticipant, ActiveBuff } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -38,8 +35,7 @@ import { equipItem } from '@/app/actions/equip-item';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
-// --- Sub-components for better organization ---
-
+// --- Helper Functions (保持不變) ---
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
     if ('attribute' in effect) {
         const attrEffect = effect as AttributeEffect;
@@ -56,42 +52,22 @@ function formatEffect(effect: AttributeEffect | CombatEffect): string {
     let desc = '';
 
     switch(combatEffect.effectType) {
-        case 'HEAL':
-            desc += `恢復 ${combatEffect.value} HP`;
-            break;
-        case 'COST':
-            desc += `消耗 ${combatEffect.value} HP`;
-            break;
-        case 'DIRECT_DMG':
-            desc += `造成 ${combatEffect.value} 點直接傷害`;
-            break;
-        case 'CHANCE_DMG':
-             desc = `${combatEffect.probability || 100}%機率造成 ${combatEffect.value} 點傷害`;
-            break;
-        case 'ATK_BUFF':
-            desc += `提升攻擊力 ${Number(combatEffect.value) * 100}%`;
-            break;
-        case 'DEF_BUFF':
-            desc += `減少受到傷害 ${Number(combatEffect.value) * 100}%`;
-            break;
-        case 'ATK_DEBUFF':
-            desc += `降低攻擊力 ${Number(combatEffect.value) * 100}%`;
-            break;
-        case 'DEF_DEBUFF':
-            desc += `增加受到傷害 ${Number(combatEffect.value) * 100}%`;
-            break;
-        default:
-             return '未知效果';
+        case 'HEAL': desc += `恢復 ${combatEffect.value} HP`; break;
+        case 'COST': desc += `消耗 ${combatEffect.value} HP`; break;
+        case 'DIRECT_DMG': desc += `造成 ${combatEffect.value} 點直接傷害`; break;
+        case 'CHANCE_DMG': desc = `${combatEffect.probability || 100}%機率造成 ${combatEffect.value} 點傷害`; break;
+        case 'ATK_BUFF': desc += `提升攻擊力 ${Number(combatEffect.value) * 100}%`; break;
+        case 'DEF_BUFF': desc += `減少受到傷害 ${Number(combatEffect.value) * 100}%`; break;
+        case 'ATK_DEBUFF': desc += `降低攻擊力 ${Number(combatEffect.value) * 100}%`; break;
+        case 'DEF_DEBUFF': desc += `增加受到傷害 ${Number(combatEffect.value) * 100}%`; break;
+        default: return '未知效果';
     }
-    if (combatEffect.duration) {
-        desc += `，持續 ${combatEffect.duration} 回合`;
-    }
-     if ('turnsLeft' in effect && (effect as any).turnsLeft > 0) {
-        desc += ` (剩餘 ${(effect as any).turnsLeft} 回合)`;
-    }
+    if (combatEffect.duration) desc += `，持續 ${combatEffect.duration} 回合`;
+    if ('turnsLeft' in effect && (effect as any).turnsLeft > 0) desc += ` (剩餘 ${(effect as any).turnsLeft} 回合)`;
     return desc;
 }
 
+// --- Components (微調) ---
 
 const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, onRefresh: () => void }) => {
     const [timeLeft, setTimeLeft] = useState('00:00:00');
@@ -99,13 +75,19 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
     useEffect(() => {
         if (!battle) return;
+        // 如果狀態不是 preparing 或 active，通常代表結束或未開始，不倒數
+        if (battle.status !== 'preparing' && battle.status !== 'active') return;
 
         let targetTime: Date | null = null;
         if (battle.status === 'preparing' && battle.preparationEndTime) {
-            targetTime = battle.preparationEndTime.toDate();
+            targetTime = typeof battle.preparationEndTime.toDate === 'function' 
+                ? battle.preparationEndTime.toDate() 
+                : new Date(battle.preparationEndTime as any);
         } else if (battle.status === 'active' && battle.startTime) {
-            const startTime = battle.startTime.toDate();
-            targetTime = new Date(startTime.getTime() + 24 * 60 * 60 * 1000); // 24 hours from start
+            const startTime = typeof battle.startTime.toDate === 'function' 
+                ? battle.startTime.toDate() 
+                : new Date(battle.startTime as any);
+            targetTime = new Date(startTime.getTime() + 24 * 60 * 60 * 1000);
         }
 
         if (!targetTime) {
@@ -135,14 +117,9 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
         }, 1000);
 
         return () => clearInterval(interval);
-
     }, [battle, onRefresh, isExpired]);
     
-    useEffect(() => {
-      if(battle?.id) setIsExpired(false);
-    }, [battle?.id])
-
-
+    // 放寬判斷：只要不是已結束或已關閉，都顯示相關狀態
     if (!battle || ['ended', 'closed'].includes(battle.status)) {
         return (
              <Card>
@@ -166,57 +143,51 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
     );
 };
 
-
-const PlayerStatus = ({ 
-  userData, 
-  rtdbParticipant, 
-  fsEquippedItems,
-  allItems 
-}: { 
-  userData: User; 
-  rtdbParticipant: RtdbParticipant | null; 
-  fsEquippedItems: string[] | undefined;
-  allItems: Item[] | null 
-}) => {
+const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: { userData: User; rtdbParticipant: RtdbParticipant | null; fsEquippedItems: string[] | undefined; allItems: Item[] | null }) => {
     
-    const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent, finalHP, isSnapshot } = useMemo(() => {
+    const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent, finalHP, isSnapshot, breakdownAtk, breakdownDef, diceAtkStr, diceDefStr } = useMemo(() => {
         if (!userData || !allItems) {
-            return { finalAtk: 0, baseAtk: 0, equipAtk: 0, diceAtkString: '', atkBuffPercent: 0, finalDef: 0, baseDef: 0, equipDef: 0, diceDefString: '', incomingDamagePercent: 0, finalHP: 0, isSnapshot: false };
+            return { 
+                finalAtk: 0, baseAtk: 0, equipAtk: 0, diceAtkString: '', atkBuffPercent: 0, 
+                finalDef: 0, baseDef: 0, equipDef: 0, diceDefString: '', incomingDamagePercent: 0, 
+                finalHP: 0, isSnapshot: false, breakdownAtk: '', breakdownDef: '', diceAtkStr: '', diceDefStr: '' 
+            };
         }
 
-        const snapshot = rtdbParticipant?.snapshotStats;
-
-        if (snapshot) {
-            // After first action, use snapshot stats
+        // A. 鎖定狀態 (Snapshot Mode) - 讀取 RTDB
+        if (rtdbParticipant?.snapshotStats) {
+            const snap = rtdbParticipant.snapshotStats;
+            
             let atkMultiplier = 1.0;
             let incomingDamageMultiplier = 1.0;
-            (rtdbParticipant?.buffs || []).forEach(buff => {
+            (rtdbParticipant.buffs || []).forEach(buff => {
                 if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
                 if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
                 if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
                 if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
             });
-            const atkBuffPercent = (atkMultiplier - 1) * 100;
-            const incomingDamagePercent = (incomingDamageMultiplier - 1) * 100;
-            const diceAtkString = (snapshot.diceAtk || []).join('+');
-            const diceDefString = (snapshot.diceDef || []).join('+');
+
+            const finalAtk = Math.round(snap.atk * atkMultiplier);
+            const finalDef = snap.def;
 
             return {
-                finalAtk: snapshot.atk, 
-                baseAtk: snapshot.baseAtk, 
-                equipAtk: snapshot.equipAtk, 
-                diceAtkString, 
-                atkBuffPercent,
-                finalDef: snapshot.def, 
-                baseDef: snapshot.baseDef, 
-                equipDef: snapshot.equipDef, 
-                diceDefString, 
-                incomingDamagePercent,
-                finalHP: snapshot.maxHp, 
-                isSnapshot: true
+                finalAtk,
+                finalDef,
+                finalHP: snap.maxHp,
+                baseAtk: 0, equipAtk: 0, diceAtkString: '', diceDefString: '', // unused in snapshot mode display
+                isSnapshot: true,
+                
+                diceAtkStr: snap.diceAtk.length > 0 ? `+${snap.diceAtk.join('+')}` : '',
+                diceDefStr: snap.diceDef.length > 0 ? `+${snap.diceDef.join('+')}` : '',
+                breakdownAtk: `(${snap.baseAtk} + ${snap.equipAtk})`,
+                breakdownDef: `(${snap.baseDef} + ${snap.equipDef})`,
+                
+                atkBuffPercent: (atkMultiplier - 1) * 100,
+                incomingDamagePercent: (incomingDamageMultiplier - 1) * 100
             };
-        } else {
-             // Before first action, calculate from live equipment for preview
+        } 
+        // B. 預覽狀態 (Preview Mode) - 讀取 Firestore / User Data
+        else {
             let baseAtk = userData.attributes.atk;
             let baseDef = userData.attributes.def;
             let baseHP = userData.attributes.hp;
@@ -224,38 +195,47 @@ const PlayerStatus = ({
             let diceAtkParts: string[] = [];
             let diceDefParts: string[] = [];
             
-            const equippedItems = fsEquippedItems || [];
+            // 讀取當前選擇的裝備 (優先看 Firestore 戰場紀錄的裝備，如果沒有戰鬥則看 User 倉庫)
+            const equippedItems = fsEquippedItems || userData.equipment || [];
             
             equippedItems.forEach(itemId => {
                 const item = allItems.find(i => i.id === itemId);
                 if (item) {
                     item.effects?.forEach(effect => {
                         if ('attribute' in effect) {
-                            const attrEffect = effect as AttributeEffect;
-                            if (attrEffect.attribute === 'atk' && attrEffect.operator === '+') equipAtk += Number(attrEffect.value);
-                            if (attrEffect.attribute === 'def' && attrEffect.operator === '+') equipDef += Number(attrEffect.value);
-                            if (attrEffect.attribute === 'hp' && attrEffect.operator === '+') equipHp += Number(attrEffect.value);
-                            if (attrEffect.attribute === 'atk' && attrEffect.operator === 'd') diceAtkParts.push(String(attrEffect.value));
-                            if (attrEffect.attribute === 'def' && attrEffect.operator === 'd') diceDefParts.push(String(attrEffect.value));
+                            const ae = effect as AttributeEffect;
+                            if (ae.attribute === 'atk' && ae.operator === '+') equipAtk += Number(ae.value);
+                            if (ae.attribute === 'def' && ae.operator === '+') equipDef += Number(ae.value);
+                            if (ae.attribute === 'hp' && ae.operator === '+') equipHp += Number(ae.value);
+                            if (ae.attribute === 'atk' && ae.operator === 'd') diceAtkParts.push(String(ae.value));
+                            if (ae.attribute === 'def' && ae.operator === 'd') diceDefParts.push(String(ae.value));
                         }
                     });
                 }
             });
-            
+
             return {
-                finalAtk: baseAtk + equipAtk, baseAtk, equipAtk, diceAtkString: diceAtkParts.join('+'), atkBuffPercent: 0,
-                finalDef: baseDef + equipDef, baseDef, equipDef, diceDefString: diceDefParts.join('+'), incomingDamagePercent: 0,
-                finalHP: baseHP + equipHp, isSnapshot: false
+                finalAtk: baseAtk + equipAtk,
+                finalDef: baseDef + equipDef,
+                finalHP: baseHP + equipHp,
+                baseAtk, equipAtk, diceAtkString: '', diceDefString: '',
+                isSnapshot: false,
+
+                diceAtkStr: diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '',
+                diceDefStr: diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '',
+                breakdownAtk: `(${baseAtk} + ${equipAtk})`,
+                breakdownDef: `(${baseDef} + ${equipDef})`,
+                
+                atkBuffPercent: 0,
+                incomingDamagePercent: 0
             };
         }
-
     }, [userData, rtdbParticipant, allItems, fsEquippedItems]);
     
-    if (!userData) {
-        return <Skeleton className="h-48 w-full" />;
-    }
+    if (!userData) return <Skeleton className="h-48 w-full" />;
 
     const maxHP = finalHP;
+    // 如果 RTDB 有血量就用 RTDB 的，不然就用算出來的最大血量 (準備階段)
     const currentHP = rtdbParticipant?.currentHp ?? maxHP;
 
     return (
@@ -285,28 +265,28 @@ const PlayerStatus = ({
                     <Progress value={(currentHP / (maxHP || 1)) * 100} className="h-3 bg-green-500/20 [&>div]:bg-green-500" />
                 </div>
                 <div className="grid grid-cols-1 gap-4">
-                   <div className="flex flex-col gap-1 border p-2 rounded-md">
+                    {/* 攻擊力區塊 */}
+                    <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Sword className="h-4 w-4" /> 攻擊力</div>
-                        <div className="font-mono text-lg font-bold">
-                            {finalAtk}
-                            {diceAtkString && `+${diceAtkString}`}
-                            <span className="text-sm font-normal text-muted-foreground"> ({baseAtk} + {equipAtk})</span>
+                        <div className="font-mono text-lg font-bold flex flex-wrap items-baseline gap-2">
+                            <span>{finalAtk}{diceAtkStr}</span>
+                            <span className="text-sm font-normal text-muted-foreground">{breakdownAtk}</span>
                             {atkBuffPercent !== 0 && (
-                                <span className={cn("text-sm font-normal", atkBuffPercent > 0 ? "text-green-400" : "text-red-400")}>
-                                    {atkBuffPercent > 0 ? ` +${atkBuffPercent.toFixed(0)}%` : ` ${atkBuffPercent.toFixed(0)}%`}
+                                <span className={cn("text-xs font-normal", atkBuffPercent > 0 ? "text-green-400" : "text-red-400")}>
+                                    {atkBuffPercent > 0 ? `+${atkBuffPercent.toFixed(0)}%` : `${atkBuffPercent.toFixed(0)}%`}
                                 </span>
                             )}
                         </div>
                     </div>
+                    {/* 防禦力區塊 */}
                     <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Shield className="h-4 w-4" /> 防禦力</div>
-                         <div className="font-mono text-lg font-bold">
-                            {finalDef}
-                            {diceDefString && `+${diceDefString}`}
-                            <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef})</span>
-                             {incomingDamagePercent !== 0 && (
-                                <span className={cn("text-sm font-normal", incomingDamagePercent > 0 ? "text-red-400" : "text-green-400")}>
-                                    (受到傷害 {incomingDamagePercent > 0 ? `+${incomingDamagePercent.toFixed(0)}%` : `${incomingDamagePercent.toFixed(0)}%`})
+                        <div className="font-mono text-lg font-bold flex flex-wrap items-baseline gap-2">
+                            <span>{finalDef}{diceDefStr}</span>
+                            <span className="text-sm font-normal text-muted-foreground">{breakdownDef}</span>
+                            {incomingDamagePercent !== 0 && (
+                                <span className={cn("text-xs font-normal", incomingDamagePercent > 0 ? "text-red-400" : "text-green-400")}>
+                                    (受傷 {incomingDamagePercent > 0 ? `+${incomingDamagePercent.toFixed(0)}%` : `${incomingDamagePercent.toFixed(0)}%`})
                                 </span>
                             )}
                         </div>
@@ -330,12 +310,7 @@ const MonsterCard = ({ monster, rtdbHp }: { monster: Monster; rtdbHp: number | u
     >
        <div className="relative aspect-square w-full">
         {monster.imageUrl ? (
-          <Image
-            src={monster.imageUrl}
-            alt={monster.name}
-            fill
-            className="object-cover"
-          />
+          <Image src={monster.imageUrl} alt={monster.name} fill className="object-cover" />
         ) : <div className="bg-muted w-full h-full"/>}
         <div className="absolute inset-x-0 bottom-0 bg-black/60 p-2 text-white">
           <h4 className="font-bold">{monster.name}</h4>
@@ -367,13 +342,10 @@ const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onC
             setRemainingTime(0);
             return;
         }
-
         let animationFrameId: number;
-
         const tick = () => {
             const now = Date.now();
             const left = targetTime - now;
-
             if (left <= 0) {
                 setRemainingTime(0);
                 onCooldownEnd();
@@ -382,18 +354,11 @@ const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onC
                 animationFrameId = requestAnimationFrame(tick);
             }
         };
-
         tick();
-
-        return () => {
-            cancelAnimationFrame(animationFrameId);
-        };
+        return () => cancelAnimationFrame(animationFrameId);
     }, [targetTime, onCooldownEnd]);
 
-    if (remainingTime <= 0) {
-        return null;
-    }
-
+    if (remainingTime <= 0) return null;
     const progress = 100 - (remainingTime / totalDuration) * 100;
 
     return (
@@ -406,7 +371,6 @@ const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onC
         </div>
     );
 };
-
 
 function TargetSelectionDialog({
   isOpen,
@@ -421,7 +385,7 @@ function TargetSelectionDialog({
   monsters: Monster[];
   rtdbMonstersState: Record<string, number> | null;
   onSelectTarget: (monsterId: string) => void;
-  actionContext: {type: string} | null;
+  actionContext: any;
 }) {
   const getTitle = () => {
     if (!actionContext) return '選擇目標';
@@ -448,16 +412,18 @@ function TargetSelectionDialog({
             const currentHp = rtdbMonstersState?.[monster.monsterId] ?? monster.hp;
             const isDefeated = currentHp <= 0;
             return (
-                <Button
-                  key={monster.monsterId}
-                  variant="outline"
-                  className="w-full justify-between h-14"
-                  onClick={() => onSelectTarget(monster.monsterId)}
-                  disabled={isDefeated}
-                >
-                  <span className="font-semibold">{monster.name}</span>
-                  <span className="text-muted-foreground text-sm font-mono">HP: {currentHp} / {monster.originalHp}</span>
-                </Button>
+              <Button
+                key={monster.monsterId}
+                variant="outline"
+                className="w-full justify-between h-14"
+                onClick={() => onSelectTarget(monster.monsterId)}
+                disabled={isDefeated}
+              >
+                <span className="font-semibold">{monster.name}</span>
+                <span className="text-muted-foreground text-sm font-mono">
+                  HP: {currentHp} / {monster.originalHp}
+                </span>
+              </Button>
             );
           })}
           {monsters.length === 0 && <p className="text-muted-foreground text-center">沒有可選擇的目標。</p>}
@@ -467,6 +433,7 @@ function TargetSelectionDialog({
   );
 }
 
+// --- Main Page Component ---
 
 export default function BattlegroundPage() {
   const { user, isUserLoading } = useUser();
@@ -474,36 +441,50 @@ export default function BattlegroundPage() {
   const database = useDatabase();
   const { toast } = useToast();
   
+  // User Document 仍然保持監聽，因為這是個人的，且 Action 後需要更新 (低頻)
   const userDocRef = useMemoFirebase(() => (user ? doc(firestore, `users/${user.uid}`) : null), [user, firestore]);
   const { data: userData, isLoading: isUserDataLoading, mutate: mutateUser } = useDoc<User>(userDocRef);
 
   const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
 
+  // 🔥 關鍵修改：改用 State 儲存一次性讀取的戰場資料，移除 useDoc 監聽
   const [currentBattleId, setCurrentBattleId] = useState<string | null>(null);
+  const [battleStaticData, setBattleStaticData] = useState<CombatEncounter | null>(null);
   const [isBattleLoading, setIsBattleLoading] = useState(true);
+
+  // RTDB States
   const [rtdbParticipantState, setRtdbParticipantState] = useState<RtdbParticipant | null>(null);
   const [isRtdbParticipantLoading, setIsRtdbParticipantLoading] = useState(true);
   const [rtdbMonstersState, setRtdbMonstersState] = useState<Record<string, number> | null>(null);
 
-  const battleDocRef = useMemoFirebase(() => currentBattleId ? doc(firestore, 'combatEncounters', currentBattleId) : null, [currentBattleId, firestore]);
-  const { data: currentBattle, mutate: mutateBattle } = useDoc<CombatEncounter>(battleDocRef);
-
+  // 🔥 關鍵修改：refreshBattleData 使用 getDoc (Fetch Once)
   const refreshBattleData = useCallback(async () => {
     if (!firestore) return;
     setIsBattleLoading(true);
-    const q = firestoreQuery(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
-    const snapshot = await getDocs(q);
-    const battle = snapshot.empty ? null : snapshot.docs[0];
-    setCurrentBattleId(battle ? battle.id : null);
-    setIsBattleLoading(false);
+    try {
+        const q = firestoreQuery(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
+        const snapshot = await getDocs(q);
+        if (!snapshot.empty) {
+            const battleDoc = snapshot.docs[0];
+            setBattleStaticData({ id: battleDoc.id, ...battleDoc.data() } as CombatEncounter);
+            setCurrentBattleId(battleDoc.id);
+        } else {
+            setBattleStaticData(null);
+            setCurrentBattleId(null);
+        }
+    } catch (e) {
+        console.error("Failed to fetch battle data", e);
+    } finally {
+        setIsBattleLoading(false);
+    }
   }, [firestore]);
 
   useEffect(() => {
     refreshBattleData();
   }, [refreshBattleData]);
 
-  // --- RTDB Listeners ---
+  // --- RTDB Listeners (這些保持不變，因為這是免費/低成本的) ---
   useEffect(() => {
       if (!database || !user || !currentBattleId) {
           setRtdbParticipantState(null);
@@ -531,22 +512,16 @@ export default function BattlegroundPage() {
       return () => off(monstersRef, 'value', unsubscribe);
   }, [database, currentBattleId]);
 
-
   const factionId = userData?.factionId;
   const raceId = userData?.raceId;
 
   useEffect(() => {
     async function fetchStaticData() {
         if (!factionId || !raceId) return;
-        
         setIsStaticDataLoading(true);
         const { data, error } = await getGameData({ factionId, raceId });
-        
-        if (error) {
-            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
-        } else if (data) {
-            setStaticData({ items: data.items, skills: data.skills });
-        }
+        if (error) toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+        else if (data) setStaticData({ items: data.items, skills: data.skills });
         setIsStaticDataLoading(false);
     }
     fetchStaticData();
@@ -559,29 +534,23 @@ export default function BattlegroundPage() {
   const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
 
   const displayedLogs = useMemo(() => {
-    if (logFilter === 'self') {
-      return battleLogs.filter(log => log.userId === user?.uid);
-    }
+    if (logFilter === 'self') return battleLogs.filter(log => log.userId === user?.uid);
     return battleLogs;
   }, [battleLogs, logFilter, user?.uid]);
 
   useEffect(() => {
-    if (!database || !currentBattle?.id) {
+    if (!database || !currentBattleId) {
         setBattleLogs([]);
         return;
     }
-    const logsQuery = query(ref(database, `battle_buffer/${currentBattle.id}`), orderByChild('timestamp'), limitToLast(100));
-
+    const logsQuery = query(ref(database, `battle_buffer/${currentBattleId}`), orderByChild('timestamp'), limitToLast(100));
     const unsubscribe = onValue(logsQuery, (snapshot) => {
         const logsArray: CombatLog[] = [];
-        snapshot.forEach((child) => {
-            logsArray.push({ id: child.key!, ...child.val() } as CombatLog);
-        });
+        snapshot.forEach((child) => { logsArray.push({ id: child.key!, ...child.val() } as CombatLog); });
         setBattleLogs(logsArray.reverse());
     });
-
     return () => off(logsQuery, 'value', unsubscribe);
-  }, [database, currentBattle?.id]);
+  }, [database, currentBattleId]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -595,7 +564,8 @@ export default function BattlegroundPage() {
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [itemMenuOpen, setItemMenuOpen] = useState(false);
   
-  const fsParticipantData = useMemo(() => currentBattle?.participants?.[user?.uid ?? ''], [currentBattle, user]);
+  // 🔥 改用 battleStaticData 讀取靜態設定 (例如一開始的裝備)
+  const fsParticipantData = useMemo(() => battleStaticData?.participants?.[user?.uid ?? ''], [battleStaticData, user]);
 
   useEffect(() => {
     getServerTime().then(serverTime => {
@@ -622,38 +592,38 @@ export default function BattlegroundPage() {
   }, [cooldownTargetTime, isTimeSynced]);
   
   const battleEndTime = useMemo(() => {
-    if (!currentBattle) return null;
-    if (currentBattle.status === 'active' && currentBattle.startTime) {
-      const startTime = currentBattle.startTime.toDate();
+    if (!battleStaticData) return null;
+    if (battleStaticData.status === 'active' && battleStaticData.startTime) {
+      const startTime = typeof battleStaticData.startTime.toDate === 'function' 
+        ? battleStaticData.startTime.toDate() 
+        : new Date(battleStaticData.startTime as any);
       return new Date(startTime.getTime() + 24 * 60 * 60 * 1000);
     }
     return null;
-  }, [currentBattle]);
+  }, [battleStaticData]);
 
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
-  const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
-  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? false;
-  const currentEquippedItems = userData?.equipment || [];
+  // 使用 battleStaticData 判斷狀態
+  const isBattleActive = battleStaticData && !['ended', 'closed'].includes(battleStaticData.status) && !isBattleTimeOver;
+  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? fsParticipantData?.isEquipmentLocked ?? false;
   
   const hasFallen = rtdbParticipantState?.currentHp !== undefined && rtdbParticipantState.currentHp <= 0;
 
-  const handleToggleEquip = async (itemId: string) => {
-    if (!user || !userData) return;
+  // 判斷當前顯示的裝備列表 (如果沒有戰鬥，顯示使用者倉庫裝備)
+  const currentEquippedItems = userData?.equipment || [];
 
+  const handleToggleEquip = async (itemId: string) => {
     const item = allItems?.find(i => i.id === itemId);
-    if (item?.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId) {
+    if (item?.raceId && item.raceId !== 'common' && item.raceId !== userData?.raceId) {
         toast({ variant: 'destructive', title: '無法裝備', description: `此裝備限定 ${item.raceId} 種族。` });
         return;
     }
-
     if (isEquipmentLocked) {
       toast({ variant: 'destructive', title: '行動已鎖定', description: '首次行動後無法更換裝備。' });
       return;
     }
-
     try {
-        const result = await equipItem(user.uid, itemId, currentBattleId);
-
+        const result = await equipItem(user!.uid, itemId, currentBattleId);
         if (result.error) {
             toast({ variant: 'destructive', title: '裝備失敗', description: result.error });
         } else {
@@ -681,10 +651,10 @@ export default function BattlegroundPage() {
 
 
   const executeAttack = async (targetMonsterId: string) => {
-    if (!user || !currentBattle || isProcessingAction || hasFallen) return;
+    if (!user || !battleStaticData || isProcessingAction || hasFallen) return;
     setIsProcessingAction(true);
     try {
-        const { success, error } = await performAttack({ userId: user.uid, battleId: currentBattle.id, targetMonsterId });
+        const { success, error } = await performAttack({ userId: user.uid, battleId: battleStaticData.id, targetMonsterId });
         if (error) throw new Error(error);
         mutateUser();
         setIsOnCooldown(true);
@@ -697,10 +667,10 @@ export default function BattlegroundPage() {
   }
 
   const handleUseSkill = async (skill: Skill, targetMonsterId?: string) => {
-    if (!user || !currentBattle || isProcessingAction || hasFallen || (rtdbParticipantState?.cooldowns && skill.id in rtdbParticipantState.cooldowns && rtdbParticipantState.cooldowns[skill.id] > 0)) return;
+    if (!user || !battleStaticData || isProcessingAction || hasFallen || (rtdbParticipantState?.cooldowns && skill.id in rtdbParticipantState.cooldowns && rtdbParticipantState.cooldowns[skill.id] > 0)) return;
     setIsProcessingAction(true);
     try {
-      const result = await useSkill({ userId: user.uid, battleId: currentBattle.id, skillId: skill.id, targetMonsterId });
+      const result = await useSkill({ userId: user.uid, battleId: battleStaticData.id, skillId: skill.id, targetMonsterId });
       if (result.error) throw new Error(result.error);
       toast({ title: '技能已使用', description: result.logMessage });
       mutateUser();
@@ -728,10 +698,10 @@ export default function BattlegroundPage() {
   };
 
   const handleUseBattleItem = async (item: Item, targetMonsterId?: string) => {
-    if (!user || !currentBattle || isProcessingAction || hasFallen) return;
+    if (!user || !battleStaticData || isProcessingAction || hasFallen) return;
     setIsProcessingAction(true);
     try {
-      const result = await useBattleItem({ userId: user.uid, battleId: currentBattle.id, itemId: item.id, targetMonsterId });
+      const result = await useBattleItem({ userId: user.uid, battleId: battleStaticData.id, itemId: item.id, targetMonsterId });
       if (result.error) throw new Error(result.error);
       toast({ title: '道具已使用', description: result.logMessage });
       mutateUser();
@@ -790,51 +760,57 @@ export default function BattlegroundPage() {
   };
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
-      if (!isWanderer || currentBattle?.status === 'ended' || fsParticipantData?.supportedFaction || !user || !currentBattle || !firestore || !userData) return;
+      // 這裡理論上只有在戰鬥前或支援未選定時才會出現，所以對 battleStaticData 更新的需求不高
+      if (!isWanderer || battleStaticData?.status === 'ended' || fsParticipantData?.supportedFaction || !user || !battleStaticData || !firestore || !userData) return;
+      const battleDocRef = doc(firestore, 'combatEncounters', battleStaticData.id);
       const updateData = {
           [`participants.${user.uid}.supportedFaction`]: factionId,
           [`participants.${user.uid}.roleName`]: userData.roleName,
           [`participants.${user.uid}.factionId`]: userData.factionId,
       };
       try {
-        await updateDoc(battleDocRef!, updateData);
-        mutateBattle();
+        await updateDoc(battleDocRef, updateData);
+        // 手動刷新一次靜態資料，以更新支援狀態
+        refreshBattleData();
       } catch (serverError: any) {
-        const permissionError = new FirestorePermissionError({ path: battleDocRef!.path, operation: 'update', requestResourceData: updateData });
+        const permissionError = new FirestorePermissionError({ path: battleDocRef.path, operation: 'update', requestResourceData: updateData });
         errorEmitter.emit('permission-error', permissionError);
         toast({ variant: 'destructive', title: '支援陣營失敗', description: '權限不足或發生網路錯誤。'});
       }
   }
   
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
-    if (!currentBattle?.monsters) return { yeluMonsters: [], associationMonsters: [], commonMonsters: [] };
+    // 這裡改用 battleStaticData
+    if (!battleStaticData?.monsters) return { yeluMonsters: [], associationMonsters: [], commonMonsters: [] };
     return {
-        yeluMonsters: currentBattle.monsters.filter(m => m.factionId === 'yelu'),
-        associationMonsters: currentBattle.monsters.filter(m => m.factionId === 'association'),
-        commonMonsters: currentBattle.monsters.filter(m => m.factionId === 'common'),
+        yeluMonsters: battleStaticData.monsters.filter(m => m.factionId === 'yelu'),
+        associationMonsters: battleStaticData.monsters.filter(m => m.factionId === 'association'),
+        commonMonsters: battleStaticData.monsters.filter(m => m.factionId === 'common'),
     }
-  }, [currentBattle]);
+  }, [battleStaticData]);
 
    const attackableMonsters = useMemo(() => {
-        if (!currentBattle || !userData) return [];
+        if (!battleStaticData || !userData) return [];
         const playerTargetFaction = (userData?.factionId === 'wanderer') ? fsParticipantData?.supportedFaction : userData.factionId;
         if (!playerTargetFaction) return [];
         const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
+        // 使用 RTDB 的血量來過濾
         return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
-   }, [currentBattle, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
+   }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
 
   const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading || isRtdbParticipantLoading;
-  const isWanderer = userData?.factionId === 'wanderer';
   
+  const isWanderer = userData?.factionId === 'wanderer';
+
   useEffect(() => {
     if (isLoading || !user || !userData || !firestore) return;
-    const isBattleEffectivelyOver = !currentBattle || ['ended', 'closed'].includes(currentBattle.status) || isBattleTimeOver;
+    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status) || isBattleTimeOver;
     if (isBattleEffectivelyOver && userData.battleLock) {
       const userRef = doc(firestore, 'users', user.uid);
       updateDoc(userRef, { battleLock: deleteField() }).then(() => mutateUser()).catch(console.error);
     }
-  }, [isLoading, user, userData, firestore, currentBattle, isBattleTimeOver, mutateUser]);
+  }, [isLoading, user, userData, firestore, battleStaticData, isBattleTimeOver, mutateUser]);
 
   if (isLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
@@ -846,7 +822,7 @@ export default function BattlegroundPage() {
     <>
       <AlertDialog open={confirmation.show} onOpenChange={(open) => !open && setConfirmation({show: false, action: null})}>
         <AlertDialogContent>
-            <AlertDialogHeader><AlertDialogTitle>確認行動？</AlertDialogTitle><AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription></AlertDialogHeader>
+            <AlertDialogHeader><DialogTitle>確認行動？</DialogTitle><AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription></AlertDialogHeader>
             <AlertDialogFooter>
                 <AlertDialogCancel onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
                 <AlertDialogAction onClick={() => { confirmation.action?.(); setConfirmation({show: false, action: null}); }}>確認繼續</AlertDialogAction>
@@ -854,7 +830,14 @@ export default function BattlegroundPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <TargetSelectionDialog isOpen={showTargetDialog} onOpenChange={setShowTargetDialog} monsters={attackableMonsters} rtdbMonstersState={rtdbMonstersState} onSelectTarget={handleTargetSelected} actionContext={actionContext} />
+      <TargetSelectionDialog 
+        isOpen={showTargetDialog} 
+        onOpenChange={setShowTargetDialog} 
+        monsters={attackableMonsters} 
+        rtdbMonstersState={rtdbMonstersState} 
+        onSelectTarget={handleTargetSelected} 
+        actionContext={actionContext} 
+      />
 
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
@@ -869,19 +852,19 @@ export default function BattlegroundPage() {
                 </TabsContent>
                 <TabsContent value="association" className="mt-4">
                     <div className="md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4 flex gap-4 overflow-x-auto pb-4">
-                       {[...associationMonsters, ...commonMonsters].map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]}/>)}
+                        {[...associationMonsters, ...commonMonsters].map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]}/>)}
                     </div>
                 </TabsContent>
               </Tabs>
-              {userData?.factionId === 'wanderer' && currentBattle?.status !== 'ended' && !fsParticipantData?.supportedFaction && (
+              {isWanderer && battleStaticData?.status !== 'ended' && !fsParticipantData?.supportedFaction && (
                   <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full">支援夜鷺</Button><Button onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full">支援協會</Button></CardContent></Card>
               )}
               <Card>
                 <CardHeader><CardTitle>行動</CardTitle></CardHeader>
                 <CardContent className="flex items-center gap-4">
-                    <Button size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={currentBattle?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
-                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button size="lg" variant="outline" disabled={currentBattle?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇技能</DropdownMenuLabel><DropdownMenuSeparator />{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || currentBattle?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
-                    <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button size="lg" variant="outline" disabled={currentBattle?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || currentBattle?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+                    <Button size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
+                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇技能</DropdownMenuLabel><DropdownMenuSeparator />{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+                    <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
               </Card>
@@ -892,10 +875,14 @@ export default function BattlegroundPage() {
           )}
         </div>
         <div className="lg:col-span-1 space-y-6">
-            <BattleTimer battle={currentBattle} onRefresh={refreshBattleData} />
-            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} fsEquippedItems={fsParticipantData?.equippedItems} allItems={allItems} />}
+            <BattleTimer battle={battleStaticData} onRefresh={refreshBattleData} />
+            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} fsEquippedItems={currentEquippedItems} allItems={allItems} />}
             <Tabs defaultValue="equipment" className="w-full"><TabsList className="grid w-full grid-cols-3"><TabsTrigger value="equipment">裝備</TabsTrigger><TabsTrigger value="items">道具</TabsTrigger><TabsTrigger value="skills">技能</TabsTrigger></TabsList>
-                <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => { const isEquipped = currentEquippedItems.includes(item.id); const isRaceMismatch = item.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId; return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{item.raceId && item.raceId !== 'all' && (<p className={cn("text-xs mt-1", isRaceMismatch ? "text-red-500 font-bold" : "text-green-500")}>種族限制: {item.raceId}</p>)}<div className="mt-2 text-xs">{item.effects?.map((effect: any, i: number) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)}) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
+                <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => {
+                    const isEquipped = currentEquippedItems.includes(item.id);
+                    const isRaceMismatch = item.raceId && item.raceId !== 'common' && item.raceId !== userData?.raceId;
+                    return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{isRaceMismatch && <p className={cn("text-xs mt-1 text-red-500 font-bold")}>種族限制: {item.raceId}</p>}<div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)
+                }) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
                 <TabsContent value="items" className="mt-4"><Card><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div><span className="text-sm text-muted-foreground font-mono">x{count}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的戰鬥道具。</p>}</CardContent></Card></TabsContent>
                 <TabsContent value="skills" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>技能列表</CardTitle></CardHeader><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的技能。</p>}</CardContent></Card></TabsContent>
             </Tabs>
