@@ -72,6 +72,13 @@ const formSchema = z.object({
   factionContribution: z.string().optional(),
 });
 
+const categoryTranslations: { [key: string]: string } = {
+  main: '主線',
+  side: '支線',
+  general: '一般',
+  special: '特殊',
+};
+
 function MissionSubmitForm({
   user,
   userData,
@@ -226,7 +233,7 @@ function MissionSubmitForm({
                       <SelectContent>
                         {taskCategories.map((category) => (
                           <SelectItem key={category} value={category}>
-                            {category}
+                            {categoryTranslations[category] || category}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -440,7 +447,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                 </SelectTrigger>
                 <SelectContent>
                     <SelectItem value="all">所有任務類型</SelectItem>
-                    {taskCategories.map(cat => <SelectItem key={cat} value={cat}>{cat}</SelectItem>)}
+                    {taskCategories.map(cat => <SelectItem key={cat} value={cat}>{categoryTranslations[cat] || cat}</SelectItem>)}
                 </SelectContent>
             </Select>
             <Select onValueChange={(value) => handleFilterChange('factionId', value)}>
@@ -484,7 +491,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell>{category}</TableCell>
+                    <TableCell>{categoryTranslations[category] || category}</TableCell>
                     <TableCell>{name}</TableCell>
                     <TableCell>{task.userName}</TableCell>
                     <TableCell>{getFactionBadge(task.userFactionId)}</TableCell>
