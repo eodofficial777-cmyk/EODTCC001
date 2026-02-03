@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -8,6 +7,23 @@ import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
+
+// 1. 加入擲骰子輔助函式
+function rollDice(diceExpression: string): number {
+    if (!diceExpression || typeof diceExpression !== 'string' || !diceExpression.toUpperCase().includes('D')) return 0;
+    const parts = diceExpression.toUpperCase().split('D');
+    if (parts.length !== 2) return 0;
+    const count = parseInt(parts[0]) || 1;
+    const sides = parseInt(parts[1]);
+
+    if (isNaN(count) || isNaN(sides) || count <= 0 || sides <= 0) return 0;
+
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+        total += Math.floor(Math.random() * sides) + 1;
+    }
+    return total;
+}
 
 function formatEffectLog(effect: CombatEffect): string {
     const { effectType, value, duration } = effect;
@@ -71,10 +87,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
-    // 1. Initialize & get RTDB state
     const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
     
-    // 2. Read other necessary docs
     const [userSnap, battleSnap, skillSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
         db.collection('combatEncounters').doc(battleId).get(),
@@ -104,7 +118,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const skill = skillSnap.data() as Skill;
     const now = new Date();
 
-    // 3. Pre-action checks
     if (user.lastBattleActionTime) {
         const lastActionDate = user.lastBattleActionTime.toDate();
         const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
@@ -120,7 +133,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const isFirstAction = !rtdbParticipant.isLocked;
     let finalSnapshotStats = rtdbParticipant.snapshotStats;
     
-    // 4. First Action Logic & Stat Snapshot
     if (isFirstAction) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
         const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
@@ -135,23 +147,23 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         throw new Error("找不到玩家屬性快照，首次行動邏輯可能出錯。");
     }
     
-    // 5. Skill Effect Logic: Always start from the true current HP from RTDB
     let newHp = rtdbParticipant.currentHp;
     const newBuffs: ActiveBuff[] = [...(rtdbParticipant.buffs || [])];
     const newCooldowns: Record<string, number> = { ...(rtdbParticipant.cooldowns || {}) };
     let logMessages: string[] = [`${finalRoleName} 使用了「${skill.name}」。`];
     let totalDamageDealtThisAction = 0;
-    const rtdbMonsterHpUpdates: { [monsterId: string]: number } = {};
+    
+    let currentTotalAtk = finalSnapshotStats.atk;
+    if (finalSnapshotStats.diceAtk && Array.isArray(finalSnapshotStats.diceAtk)) {
+        finalSnapshotStats.diceAtk.forEach(dice => currentTotalAtk += rollDice(dice));
+    }
     
     for (const effect of skill.effects) {
       const { effectType, value, probability, duration } = effect;
 
       switch (effectType) {
         case 'HEAL':
-          const currentVal = Number(newHp);
-          const healVal = Number(value);
-          const maxVal = Number(finalSnapshotStats.maxHp);
-          newHp = Math.min(currentVal + healVal, maxVal);
+          newHp = Math.min(Number(newHp) + Number(value), Number(finalSnapshotStats.maxHp));
           logMessages.push(formatEffectLog(effect));
           break;
         case 'COST':
@@ -168,45 +180,42 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
             logMessages.push(formatEffectLog(effect));
           }
           break;
-        case 'DIRECT_DMG':
-        case 'CHANCE_DMG':
+        case 'DIRECT_DMG': {
           if (!targetMonsterId) throw new Error('此技能需要指定一個目標。');
-          const targetIndex = battle.monsters.findIndex(m => m.monsterId === targetMonsterId);
-          if (targetIndex === -1) throw new Error('找不到指定的目標。');
+          const monsterRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+          let dmg = Number(value);
+          if (dmg < 10) { dmg = Math.round(currentTotalAtk * dmg); }
           
-          let targetMonster = battle.monsters[targetIndex];
-          const monsterHpSnap = await rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`).get();
-          const currentMonsterHp = monsterHpSnap.exists() ? monsterHpSnap.val() : targetMonster.hp;
-          if (currentMonsterHp <= 0) throw new Error('目標已經被擊敗了。');
-
-          let damageDealt = 0;
-          if (effectType === 'DIRECT_DMG') {
-            damageDealt = Number(value);
-          } else if (effectType === 'CHANCE_DMG') {
-            const roll = Math.random() * 100;
-            if (roll <= (probability || 100)) {
-              damageDealt = Number(value);
-            }
-          }
-
-          if (damageDealt > 0) {
-            totalDamageDealtThisAction += damageDealt;
-            const updatedMonsterHp = Math.max(0, currentMonsterHp - damageDealt);
-            rtdbMonsterHpUpdates[targetMonsterId] = updatedMonsterHp;
-            logMessages.push(`對 ${targetMonster.name} 造成了 ${damageDealt} 點傷害。`);
-          } else {
-            logMessages.push(`的「${skill.name}」未對 ${targetMonster.name} 造成傷害。`);
-          }
+          await monsterRef.transaction((currentHp) => (currentHp || 0) - dmg < 0 ? 0 : (currentHp || 0) - dmg);
+          totalDamageDealtThisAction += dmg;
+          logMessages.push(`對魔物造成 ${dmg} 點傷害。`);
           break;
+        }
+        case 'CHANCE_DMG': {
+            if (!targetMonsterId) throw new Error('此技能需要指定一個目標。');
+            const chance = probability || 50;
+            const roll = Math.random() * 100;
+            
+            if (roll <= chance) {
+                let dmg = Number(value);
+                if (dmg < 10) { dmg = Math.round(currentTotalAtk * dmg); }
+
+                const monsterRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+                await monsterRef.transaction((currentHp) => (currentHp || 0) - dmg < 0 ? 0 : (currentHp || 0) - dmg);
+                totalDamageDealtThisAction += dmg;
+                logMessages.push(`機率判定成功(${chance}%)！造成 ${dmg} 點傷害。`);
+            } else {
+                logMessages.push(`機率判定失敗(${chance}%)，未造成傷害。`);
+            }
+            break;
+        }
       }
     }
     
-    // 6. Update Cooldowns
     if (skill.cooldown > 0) {
         newCooldowns[skillId] = skill.cooldown;
     }
       
-    // 7. Prepare & Execute Updates
     const updates: Record<string, any> = {
       'currentHp': newHp,
       'buffs': newBuffs,
@@ -219,10 +228,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     }
 
     await participantRtdbRef.update(updates);
-
-    for (const monsterId in rtdbMonsterHpUpdates) {
-        await rtdb.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbMonsterHpUpdates[monsterId]);
-    }
     
     const currentSkillUsage = (user.stats?.skill_usage_count?.[skillId] || 0) + 1;
     await db.collection('users').doc(userId).update({
@@ -231,7 +236,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         battleLock: battle.id
     });
     
-    // Log entry
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
         encounterId: battleId, userId, 
@@ -239,11 +243,10 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         roleName: finalRoleName,
         logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'skill_used',
+        damage: totalDamageDealtThisAction > 0 ? totalDamageDealtThisAction : undefined
     };
-    if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;
     await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
 
-    // Achievement Check
     updatedUserDataForCheck = { ...user };
     if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
     if (!updatedUserDataForCheck.stats.skill_usage_count) updatedUserDataForCheck.stats.skill_usage_count = {};

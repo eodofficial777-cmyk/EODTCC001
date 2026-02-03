@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -9,6 +8,22 @@ import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './util
 
 
 const BATTLE_COOLDOWN_SECONDS = 20;
+
+function rollDice(diceExpression: string): number {
+    if (!diceExpression || typeof diceExpression !== 'string' || !diceExpression.toUpperCase().includes('D')) return 0;
+    const parts = diceExpression.toUpperCase().split('D');
+    if (parts.length !== 2) return 0;
+    const count = parseInt(parts[0]) || 1;
+    const sides = parseInt(parts[1]);
+
+    if (isNaN(count) || isNaN(sides) || count <= 0 || sides <= 0) return 0;
+
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+        total += Math.floor(Math.random() * sides) + 1;
+    }
+    return total;
+}
 
 function formatEffectLog(effect: CombatEffect): string {
     const { effectType, value, duration } = effect;
@@ -72,10 +87,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
 
-    // 1. Initialize & get RTDB state
     let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
 
-    // 2. Read other necessary docs
     const [userSnap, itemSnap, battleSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
         db.collection('items').doc(itemId).get(),
@@ -105,7 +118,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const battle = battleSnap.data() as CombatEncounter;
     const now = new Date();
 
-    // 3. Pre-action checks
     if (user.lastBattleActionTime) {
         const lastActionDate = user.lastBattleActionTime.toDate();
         const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
@@ -121,7 +133,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const itemIndex = userItems.indexOf(itemId);
     if (itemIndex === -1) throw new Error(`您的背包中沒有「${item.name}」。`);
     
-    // 4. First Action Logic & Stat Snapshot
     if (!rtdbParticipant.isLocked) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
         const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
@@ -139,13 +150,16 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const snapshotStats = rtdbParticipant.snapshotStats;
     if (!snapshotStats) throw new Error("Participant stats snapshot not found.");
 
-    // 5. Item Effect Logic
     let logMessages: string[] = [`${finalRoleName} 使用了「${item.name}」。`];
     let totalDamageDealtThisAction = 0;
     let zeroDamageOccurred = false;
     let currentHp = rtdbParticipant.currentHp;
     const activeBuffs = rtdbParticipant.buffs || [];
-    const rtdbMonsterHpUpdates: { [monsterId: string]: number } = {};
+    
+    let currentTotalAtk = snapshotStats.atk;
+    if (snapshotStats.diceAtk && Array.isArray(snapshotStats.diceAtk)) {
+        snapshotStats.diceAtk.forEach(dice => currentTotalAtk += rollDice(dice));
+    }
 
     for (const effect of item.effects as CombatEffect[]) {
         const roll = Math.random() * 100;
@@ -164,24 +178,21 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                 logMessages.push(formatEffectLog(effect));
                 break;
             case 'DIRECT_DMG':
-            case 'CHANCE_DMG':
-                 if (!targetMonsterId) throw new Error('此道具需要指定一個目標。');
-                const targetIndex = battle.monsters.findIndex(m => m.monsterId === targetMonsterId);
-                if (targetIndex === -1) throw new Error('找不到指定的目標。');
+            case 'CHANCE_DMG': {
+                if (!targetMonsterId) throw new Error('此道具需要指定一個目標。');
                 
-                const monsterHpSnap = await rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`).get();
-                const currentMonsterHp = monsterHpSnap.exists() ? monsterHpSnap.val() : battle.monsters[targetIndex].hp;
+                let dmg = Number(effect.value);
+                if (dmg < 10) { dmg = Math.round(currentTotalAtk * dmg); }
+                if (dmg === 0) zeroDamageOccurred = true;
 
-                if (currentMonsterHp <= 0) throw new Error('目標已經被擊敗了。');
-                
-                const damage = effect.value;
-                if (damage === 0) zeroDamageOccurred = true;
-
-                totalDamageDealtThisAction += damage;
-                const newHp = Math.max(0, currentMonsterHp - damage);
-                rtdbMonsterHpUpdates[targetMonsterId] = newHp;
-                logMessages.push(`對 ${battle.monsters[targetIndex].name} 造成了 ${damage} 點傷害。`);
+                if (dmg > 0) {
+                    const monsterRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+                    await monsterRef.transaction((currentMonsterHp) => (currentMonsterHp || 0) - dmg < 0 ? 0 : (currentMonsterHp || 0) - dmg);
+                    totalDamageDealtThisAction += dmg;
+                }
+                logMessages.push(`對魔物造成了 ${dmg} 點傷害。`);
                 break;
+            }
             case 'ATK_BUFF':
             case 'DEF_BUFF':
             case 'ATK_DEBUFF':
@@ -195,7 +206,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         }
     }
     
-    // 6. Prepare & Execute Updates
     userItems.splice(itemIndex, 1);
     
     const rtdbUpdates = {
@@ -204,10 +214,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
       buffs: activeBuffs,
     };
     await participantRtdbRef.set(rtdbUpdates);
-
-    for (const monsterId in rtdbMonsterHpUpdates) {
-        await rtdb.ref(`battle_state/${battleId}/monsters/${monsterId}`).set(rtdbMonsterHpUpdates[monsterId]);
-    }
 
     const currentUsageCount = (user.stats?.item_usage_count?.[itemId] || 0) + 1;
     let currentZeroDmgCount = (user.stats?.item_zero_damage_count?.[itemId] || 0);
@@ -223,7 +229,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
     await db.collection('users').doc(userId).update(userUpdateData);
     
-    // Log entry
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
         encounterId: battleId, userId, 
@@ -235,7 +240,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;
     await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
 
-    // Achievement Check
     updatedUserDataForCheck = { ...user, stats: { ...user.stats } };
     if (!updatedUserDataForCheck.stats!.item_usage_count) updatedUserDataForCheck.stats!.item_usage_count = {};
     if (!updatedUserDataForCheck.stats!.item_zero_damage_count) updatedUserDataForCheck.stats!.item_zero_damage_count = {};
