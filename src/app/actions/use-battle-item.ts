@@ -102,8 +102,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
     const user = userSnap.data() as User;
     
-    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
+    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
         console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
@@ -234,6 +235,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const logEntry: any = {
         encounterId: battleId, userId, 
         userFaction: finalFactionId,
+        userOriginalFaction: originalFactionId,
         roleName: finalRoleName,
         logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'item_used', itemId,

@@ -83,8 +83,9 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     const user = userSnap.data() as User;
     
-    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
+    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
         console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
@@ -195,6 +196,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
        encounterId: battleId,
        userId: userId,
        userFaction: finalFactionId,
+       userOriginalFaction: originalFactionId,
        roleName: finalRoleName,
        logData: logMessage,
        timestamp: new Date().toISOString(),
