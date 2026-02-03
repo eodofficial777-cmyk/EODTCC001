@@ -1,4 +1,3 @@
-
 'use client';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
@@ -803,6 +802,12 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 <Button variant="secondary"><Monitor className="h-4 w-4 mr-2"/>即時監控</Button>
                             </DialogTrigger>
                             <DialogContent className="max-w-4xl">
+                                <DialogHeader>
+                                    <DialogTitle>即時戰場監控: {currentBattle.name}</DialogTitle>
+                                    <DialogDescription>
+                                        此面板顯示 Realtime Database 中的即時戰鬥數據。
+                                    </DialogDescription>
+                                </DialogHeader>
                                 <RtdbBattleMonitor battleId={currentBattle.id} />
                             </DialogContent>
                         </Dialog>
