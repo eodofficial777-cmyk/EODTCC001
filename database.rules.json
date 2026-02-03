@@ -7,8 +7,15 @@
       ".write": "auth != null"
     },
     "battle_state": {
-      ".read": true,
-      ".write": "auth != null"
+      "$battleId": {
+        "monsters": {
+          ".read": true
+        },
+        "participants": {
+          ".read": true
+        },
+        ".write": "auth != null"
+      }
     }
   }
 }
