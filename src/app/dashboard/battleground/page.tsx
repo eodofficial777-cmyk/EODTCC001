@@ -499,38 +499,52 @@ export default function BattlegroundPage() {
 
   // RTDB Listeners
   useEffect(() => {
-      if (!database || !user || !currentBattleId) {
-          setRtdbParticipantState(null);
-          setIsRtdbParticipantLoading(false);
-          return;
+    if (!database || !user || !currentBattleId) {
+      setRtdbParticipantState(null);
+      setIsRtdbParticipantLoading(false);
+      return;
+    }
+
+    setIsRtdbParticipantLoading(true);
+    const participantRef = ref(database, `battle_state/${currentBattleId}/participants/${user.uid}`);
+    
+    const unsubscribe = onValue(
+      participantRef,
+      (snapshot) => {
+        setRtdbParticipantState(snapshot.exists() ? snapshot.val() : null);
+        setIsRtdbParticipantLoading(false);
+      },
+      (error) => {
+        console.error("RTDB Participant read failed:", error);
+        toast({
+          variant: 'destructive',
+          title: '錯誤',
+          description: '無法讀取您的即時戰鬥狀態。請檢查您的網路連線或權限設定。',
+        });
+        setIsRtdbParticipantLoading(false);
       }
-      setIsRtdbParticipantLoading(true);
-      const participantRef = ref(database, `battle_state/${currentBattleId}/participants/${user.uid}`);
-      const unsubscribe = onValue(
-          participantRef, 
-          (snapshot) => {
-              setRtdbParticipantState(snapshot.exists() ? snapshot.val() : null);
-              setIsRtdbParticipantLoading(false); // Success case
-          },
-          (error) => {
-              console.error("RTDB Participant read failed:", error);
-              toast({ variant: 'destructive', title: '錯誤', description: '無法讀取您的即時戰鬥狀態。' });
-              setIsRtdbParticipantLoading(false); // Error case
-          }
-      );
-      return () => off(participantRef, 'value', unsubscribe);
+    );
+
+    return () => off(participantRef, 'value', unsubscribe);
   }, [database, user, currentBattleId, toast]);
 
   useEffect(() => {
-      if (!database || !currentBattleId) {
-          setRtdbMonstersState(null);
-          return;
+    if (!database || !currentBattleId) {
+      setRtdbMonstersState(null);
+      return;
+    }
+    const monstersRef = ref(database, `battle_state/${currentBattleId}/monsters`);
+    const unsubscribe = onValue(
+      monstersRef,
+      (snapshot) => {
+        setRtdbMonstersState(snapshot.exists() ? snapshot.val() : {});
+      },
+      (error) => {
+        console.error("RTDB Monsters read failed:", error);
+        // This is less critical, so maybe just a console log
       }
-      const monstersRef = ref(database, `battle_state/${currentBattleId}/monsters`);
-      const unsubscribe = onValue(monstersRef, (snapshot) => {
-          setRtdbMonstersState(snapshot.exists() ? snapshot.val() : {});
-      });
-      return () => off(monstersRef, 'value', unsubscribe);
+    );
+    return () => off(monstersRef, 'value', unsubscribe);
   }, [database, currentBattleId]);
   
   useEffect(() => {
