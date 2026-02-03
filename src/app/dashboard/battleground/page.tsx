@@ -166,7 +166,17 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 };
 
 
-const PlayerStatus = ({ userData, rtdbParticipant, allItems }: { userData: User; rtdbParticipant: RtdbParticipant | null; allItems: Item[] | null }) => {
+const PlayerStatus = ({ 
+  userData, 
+  rtdbParticipant, 
+  fsEquippedItems,
+  allItems 
+}: { 
+  userData: User; 
+  rtdbParticipant: RtdbParticipant | null; 
+  fsEquippedItems: string[] | undefined;
+  allItems: Item[] | null 
+}) => {
     
     const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent, finalHP, isSnapshot } = useMemo(() => {
         if (!userData || !allItems) {
@@ -204,7 +214,7 @@ const PlayerStatus = ({ userData, rtdbParticipant, allItems }: { userData: User;
             let diceAtkParts: string[] = [];
             let diceDefParts: string[] = [];
             
-            const equippedItems = rtdbParticipant?.isLocked ? [] : (userData.equipment || []); // Fallback to user doc
+            const equippedItems = rtdbParticipant?.isLocked ? [] : (fsEquippedItems || []);
             
             equippedItems.forEach(itemId => {
                 const item = allItems.find(i => i.id === itemId);
@@ -229,7 +239,7 @@ const PlayerStatus = ({ userData, rtdbParticipant, allItems }: { userData: User;
             };
         }
 
-    }, [userData, rtdbParticipant, allItems]);
+    }, [userData, rtdbParticipant, allItems, fsEquippedItems]);
     
     if (!userData) {
         return <Skeleton className="h-48 w-full" />;
@@ -614,6 +624,14 @@ export default function BattlegroundPage() {
       return;
     }
     if (!user || !currentBattle || !firestore || !allItems || !userData) return;
+
+    const itemData = allItems.find(i => i.id === itemId);
+    if (!itemData) return;
+
+    if (itemData.raceId !== 'all' && itemData.raceId !== userData.raceId) {
+        toast({ variant: 'destructive', title: '裝備失敗', description: '此裝備僅限特定種族使用。' });
+        return;
+    }
     
     const equippedItems = fsParticipantData?.equippedItems || [];
     let newEquipped = [...equippedItems];
@@ -805,6 +823,7 @@ export default function BattlegroundPage() {
 
 
   const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading || isRtdbParticipantLoading;
+  const isWanderer = userData?.factionId === 'wanderer';
   
   useEffect(() => {
     if (isLoading || !user || !userData || !firestore) return;
@@ -872,7 +891,7 @@ export default function BattlegroundPage() {
         </div>
         <div className="lg:col-span-1 space-y-6">
             <BattleTimer battle={currentBattle} onRefresh={refreshBattleData} />
-            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} allItems={allItems} />}
+            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} fsEquippedItems={fsParticipantData?.equippedItems} allItems={allItems} />}
             <Tabs defaultValue="equipment" className="w-full"><TabsList className="grid w-full grid-cols-3"><TabsTrigger value="equipment">裝備</TabsTrigger><TabsTrigger value="items">道具</TabsTrigger><TabsTrigger value="skills">技能</TabsTrigger></TabsList>
                 <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', (fsParticipantData?.equippedItems || []).includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted', isEquipmentLocked && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div>{(fsParticipantData?.equippedItems || []).includes(item.id) && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p><div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
                 <TabsContent value="items" className="mt-4"><Card><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div><span className="text-sm text-muted-foreground font-mono">x{count}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的戰鬥道具。</p>}</CardContent></Card></TabsContent>

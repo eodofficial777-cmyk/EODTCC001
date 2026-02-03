@@ -64,11 +64,11 @@ import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewa
 import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';
 import { getCombatEncountersPaginated } from '@/app/actions/get-admin-data-paginated';
 import { useStorage } from '@/firebase';
-// ✨ 引入必要的 Storage 函式
 import { ref, uploadBytes, getDownloadURL, listAll } from 'firebase/storage';
 import { cn } from '@/lib/utils';
-import { History, Plus, X, BarChart, Archive, Award, Trophy, Loader2, Image as ImageIcon, Upload, Link as LinkIcon, CheckCircle2 } from 'lucide-react';
+import { History, Plus, X, BarChart, Archive, Award, Trophy, Loader2, Image as ImageIcon, Upload, Link as LinkIcon, Monitor } from 'lucide-react';
 import Image from 'next/image';
+import RtdbBattleMonitor from '@/components/admin/RtdbBattleMonitor';
 
 // --- 子元件: 戰鬥紀錄檢視器 (保持不變) ---
 function BattleLogViewer({ battleId, battleName }: { battleId: string, battleName: string }) {
@@ -367,6 +367,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
 
     // ✨ 抓取圖庫圖片
     const fetchGalleryImages = useCallback(async () => {
+        if (!storage) return;
         setIsGalleryLoading(true);
         try {
             const listRef = ref(storage, 'monsters/gallery');
@@ -385,18 +386,25 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         fetchGalleryImages();
     }, [fetchGalleryImages]);
 
-    const fetchEncounters = useCallback(async (loadMore = false) => {
-        if (!loadMore) {
+    const fetchEncounters = useCallback(async (overrideLastId: string | null = null) => {
+        const isLoadMore = !!overrideLastId;
+
+        if (!isLoadMore) {
             setIsLoading(true);
             setAllCombatEncounters([]);
             setLastEncounterId(null);
         } else {
             setIsLoadingMore(true);
         }
+    
         try {
-            const result = await getCombatEncountersPaginated({ lastVisibleId: loadMore ? lastEncounterId : null });
+            const result = await getCombatEncountersPaginated({ 
+                lastVisibleId: overrideLastId 
+            });
+    
             if (result.error) throw new Error(result.error);
-            setAllCombatEncounters(prev => loadMore ? [...prev, ...result.encounters] : result.encounters);
+            
+            setAllCombatEncounters(prev => isLoadMore ? [...prev, ...result.encounters] : result.encounters);
             setLastEncounterId(result.lastDocId);
         } catch (e: any) {
             toast({ variant: 'destructive', title: '讀取共鬥歷史失敗', description: e.message });
@@ -404,10 +412,10 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
             setIsLoading(false);
             setIsLoadingMore(false);
         }
-    }, [lastEncounterId, toast]);
+    }, [toast]);
 
     useEffect(() => {
-        fetchEncounters();
+        fetchEncounters(null);
     }, [fetchEncounters]);
 
     // ✨ 抽象化的圖片選擇器 UI (重複使用於 LiveAdd 和 BatchAdd)
@@ -790,6 +798,14 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 </AlertDialogFooter>
                             </AlertDialogContent>
                         </AlertDialog>
+                         <Dialog>
+                            <DialogTrigger asChild>
+                                <Button variant="secondary"><Monitor className="h-4 w-4 mr-2"/>即時監控</Button>
+                            </DialogTrigger>
+                            <DialogContent className="max-w-4xl">
+                                <RtdbBattleMonitor battleId={currentBattle.id} />
+                            </DialogContent>
+                        </Dialog>
                   </CardFooter>
               </Card>
             )}
@@ -915,7 +931,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                  </div>
                  {lastEncounterId && (
                     <div className="flex justify-center mt-4">
-                        <Button onClick={() => fetchEncounters(true)} disabled={isLoadingMore}>
+                        <Button onClick={() => fetchEncounters(lastEncounterId)} disabled={isLoadingMore}>
                             {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> 載入中...</> : '載入更多'}
                         </Button>
                     </div>
