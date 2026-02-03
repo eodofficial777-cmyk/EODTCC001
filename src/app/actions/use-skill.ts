@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect } from '@/lib/types';
+import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect, Item, AttributeEffect, Participant } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 
@@ -72,38 +72,16 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   let updatedUserDataForCheck: User | null = null;
 
   try {
-     // Pre-fetch data to calculate max HP
-    const userSnap = await userRef.get();
-    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
-    const user = userSnap.data() as User;
-
-    const battleSnap = await battleRef.get();
-    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
-    const battle = battleSnap.data() as CombatEncounter;
-    
-    const participant = battle.participants?.[userId];
-    const equippedItemIds = participant?.equippedItems || [];
-
-    let maxHP = user.attributes.hp;
-    if (equippedItemIds.length > 0) {
-        const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
-        itemDocs.forEach(itemDoc => {
-            if (itemDoc.exists) {
-                const itemData = itemDoc.data() as any;
-                itemData.effects?.forEach((eff: any) => {
-                    const effect = eff;
-                    if(effect.attribute === 'hp' && effect.operator === '+') {
-                        maxHP += Number(effect.value);
-                    }
-                });
-            }
-        });
-    }
-
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
-      const userDoc = await transaction.get(userRef);
-      const battleDoc = await transaction.get(battleRef);
-      const skillDoc = await transaction.get(skillRef);
+      const [userDoc, battleDoc, skillDoc] = await Promise.all([
+          transaction.get(userRef),
+          transaction.get(battleRef),
+          transaction.get(skillRef)
+      ]);
+
+      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
+      if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
+      if (!skillDoc.exists) throw new Error('找不到指定的技能。');
 
       const user = userDoc.data() as User;
       const battle = battleDoc.data() as CombatEncounter;
@@ -122,16 +100,60 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
       if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
       
       let participantData = battle.participants?.[userId];
+      
+      // --- PHASE 3: LOCKING & SNAPSHOTTING LOGIC START ---
+      let isFirstAction = false;
+      let snapshotStats = participantData?.snapshotStats;
+
+      if (!participantData || !participantData.isEquipmentLocked) {
+          isFirstAction = true;
+          
+          let maxHP = user.attributes.hp;
+          let baseAtk = user.attributes.atk;
+          let baseDef = user.attributes.def;
+
+          // Fetch items for accurate snapshot calculation
+          const equippedItemIds = participantData?.equippedItems || [];
+          if (equippedItemIds.length > 0) {
+              const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
+              const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
+              
+              itemDocs.forEach(doc => {
+                  if (doc.exists) {
+                      const item = doc.data() as Item;
+                      item.effects?.forEach(eff => {
+                          const effect = eff as AttributeEffect;
+                          if (effect.attribute === 'hp' && effect.operator === '+') maxHP += Number(effect.value);
+                      });
+                  }
+              });
+          }
+          
+          snapshotStats = {
+              maxHp: maxHP,
+              atk: baseAtk,
+              def: baseDef
+          };
+      }
+
       if (!participantData) {
         participantData = {
-          hp: maxHP,
+          hp: snapshotStats!.maxHp,
           roleName: user.roleName,
           factionId: user.factionId,
           equippedItems: [],
           activeBuffs: [],
           skillCooldowns: {},
+          isEquipmentLocked: true,
+          snapshotStats: snapshotStats,
         };
+      } else if (isFirstAction) {
+           participantData.isEquipmentLocked = true;
+           participantData.snapshotStats = snapshotStats;
       }
+
+      const effectiveMaxHp = participantData.snapshotStats?.maxHp || user.attributes.hp;
+      // --- PHASE 3 END ---
 
       if (participantData.hp <= 0) throw new Error('您的HP已歸零，無法使用技能。');
       if (participantData.skillCooldowns?.[skillId] > 0) throw new Error(`技能「${skill.name}」仍在冷卻中。`);
@@ -149,7 +171,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
         switch (effectType) {
           case 'HEAL':
-            participantData.hp = Math.min(maxHP, participantData.hp + value);
+            // Use effectiveMaxHp (from snapshot) as the limit
+            participantData.hp = Math.min(effectiveMaxHp, participantData.hp + value);
             logMessages.push(formatEffectLog(effect));
             break;
           case 'COST':
@@ -225,8 +248,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         monsters,
         [`participants.${userId}`]: {
           ...participantData,
+          hp: participantData.hp, // Ensure HP is updated
           activeBuffs: activeBuffs,
           skillCooldowns: skillCooldowns,
+          isEquipmentLocked: true, // Ensure Lock is saved
+          snapshotStats: participantData.snapshotStats // Ensure Snapshot is saved
         },
       });
 

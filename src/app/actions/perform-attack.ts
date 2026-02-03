@@ -69,31 +69,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   let updatedUserDataForCheck: User | null = null;
 
   try {
-    const battleSnapForHp = await battleRef.get();
-    if (!battleSnapForHp.exists) throw new Error('找不到指定的戰場資料。');
-    const battleForHp = battleSnapForHp.data() as CombatEncounter;
-    const participantForHp = battleForHp.participants?.[userId];
-    const userSnapForHp = await userRef.get();
-    if (!userSnapForHp.exists) throw new Error('找不到您的角色資料。');
-    const userForHp = userSnapForHp.data() as User;
-
-    let maxHP = userForHp.attributes.hp;
-    const itemsForHpCalc = participantForHp?.equippedItems || equippedItemIds;
-    if (itemsForHpCalc.length > 0) {
-        const itemDocs = await Promise.all(itemsForHpCalc.map(id => db.collection('items').doc(id).get()));
-        itemDocs.forEach(itemDoc => {
-            if (itemDoc.exists) {
-                const itemData = itemDoc.data() as Item;
-                itemData.effects?.forEach(eff => {
-                     const effect = eff as AttributeEffect;
-                     if(effect.attribute === 'hp' && effect.operator === '+') {
-                        maxHP += Number(effect.value);
-                    }
-                });
-            }
-        });
-    }
-
     const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
       const [userDoc, battleDoc] = await Promise.all([
         transaction.get(userRef),
@@ -125,31 +100,89 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       if (targetMonster.hp <= 0) throw new Error('目標已經被擊敗了。');
 
       let playerParticipantData = battle.participants?.[userId];
+      
+      // --- PHASE 3: LOCKING & SNAPSHOTTING LOGIC START ---
+      let isFirstAction = false;
+      let snapshotStats = playerParticipantData?.snapshotStats;
+
+      if (!playerParticipantData || !playerParticipantData.isEquipmentLocked) {
+          isFirstAction = true;
+          
+          // Calculate stats for snapshot
+          let maxHP = user.attributes.hp;
+          let baseAtk = user.attributes.atk;
+          let baseDef = user.attributes.def;
+
+          // Fetch items for accurate snapshot calculation
+          if (equippedItemIds && equippedItemIds.length > 0) {
+              const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
+              const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
+              
+              itemDocs.forEach(doc => {
+                  if (doc.exists) {
+                      const item = doc.data() as Item;
+                      item.effects?.forEach(eff => {
+                          const effect = eff as AttributeEffect;
+                          if (effect.attribute === 'hp' && effect.operator === '+') maxHP += Number(effect.value);
+                          // Note: ATK and DEF from items are usually dynamic (dice) or additive in damage formula, 
+                          // but if there are flat base stat increases, they should be added here.
+                          // Assuming current item structure mostly affects calculated damage/defense, not base stat mutation except HP.
+                          // If items permanently boost base stats, that logic should be here.
+                          // For now, we only strictly snapshot MaxHP for the healing limit. 
+                          // ATK/DEF are snapshots of BASE stats.
+                      });
+                  }
+              });
+          }
+          
+          snapshotStats = {
+              maxHp: maxHP,
+              atk: baseAtk,
+              def: baseDef
+          };
+      }
+
       if (!playerParticipantData) {
         playerParticipantData = {
-          hp: maxHP,
+          hp: snapshotStats!.maxHp, // Initialize with snapshot MaxHP
           roleName: user.roleName,
           factionId: user.factionId,
           equippedItems: equippedItemIds,
           activeBuffs: [],
           skillCooldowns: {},
+          isEquipmentLocked: true, // Lock immediately
+          snapshotStats: snapshotStats,
         };
-      } else {
-        playerParticipantData.activeBuffs = playerParticipantData.activeBuffs || [];
-        playerParticipantData.skillCooldowns = playerParticipantData.skillCooldowns || {};
+      } else if (isFirstAction) {
+           playerParticipantData.isEquipmentLocked = true;
+           playerParticipantData.snapshotStats = snapshotStats;
+           // Ensure equipped items are consistent with what was passed/used for snapshot
+           playerParticipantData.equippedItems = equippedItemIds;
       }
+      
+      // Use Snapshot MaxHP for all logic
+      const effectiveMaxHp = playerParticipantData.snapshotStats?.maxHp || user.attributes.hp;
+
+      // --- PHASE 3 END ---
+
+
+      playerParticipantData.activeBuffs = playerParticipantData.activeBuffs || [];
+      playerParticipantData.skillCooldowns = playerParticipantData.skillCooldowns || {};
 
       if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');
       const hpBeforeAttack = playerParticipantData.hp;
 
       // --- REVISED DAMAGE CALCULATION ---
+      // ALWAYS use the locked equipped items from participant data if not first action, 
+      // but we just updated participant data to have the locked items if it was first action.
+      // So we can safely use playerParticipantData.equippedItems.
 
       const currentEquippedItemIds = playerParticipantData.equippedItems || [];
       const itemRefs = currentEquippedItemIds.map(id => db.collection('items').doc(id));
       const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
       const equippedItems = itemDocs.map(doc => doc.data() as Item).filter(Boolean);
 
-      const baseAtk = user.attributes.atk;
+      const baseAtk = playerParticipantData.snapshotStats?.atk || user.attributes.atk; // Use snapshot
       let flatAtkBonus = 0;
       let atkMultiplier = 1.0;
       const diceAtkStrings: string[] = [];
@@ -176,7 +209,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       const newMonsterHP = Math.max(0, targetMonster.hp - finalPlayerDamage);
       targetMonster.hp = newMonsterHP;
 
-      const baseDef = user.attributes.def;
+      const baseDef = playerParticipantData.snapshotStats?.def || user.attributes.def; // Use snapshot
       let flatDefBonus = 0;
       const diceDefStrings: string[] = [];
       
@@ -201,8 +234,13 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
       const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
       const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - finalPlayerDef) * Math.max(0, incomingDamageMultiplier));
+      
+      // Apply Damage
       playerParticipantData.hp = Math.max(0, playerParticipantData.hp - finalMonsterDamage);
       
+      // Ensure HP doesn't exceed MaxHP (though attack only reduces HP usually, good practice)
+      playerParticipantData.hp = Math.min(playerParticipantData.hp, effectiveMaxHp);
+
       const updatedBuffs = (playerParticipantData.activeBuffs || [])
         .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
         .filter(buff => buff.turnsLeft > 0);
@@ -252,9 +290,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       const updatedParticipantData: Participant = {
         ...playerParticipantData,
         hp: playerParticipantData.hp,
-        equippedItems: equippedItemIds,
+        equippedItems: playerParticipantData.equippedItems, // Ensure consistent with locked items
         activeBuffs: updatedBuffs,
         skillCooldowns: updatedCooldowns,
+        isEquipmentLocked: true, // Ensure this is saved
+        snapshotStats: playerParticipantData.snapshotStats, // Ensure this is saved
       };
 
       if (user.factionId === 'wanderer' && supportedFaction) {

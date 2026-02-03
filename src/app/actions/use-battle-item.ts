@@ -72,39 +72,12 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   let updatedUserDataForCheck: User | null = null;
   
   try {
-    
-    // Pre-fetch data to calculate max HP
-    const userSnap = await userRef.get();
-    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
-    const user = userSnap.data() as User;
-
-    const battleSnap = await battleRef.get();
-    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
-    const battle = battleSnap.data() as CombatEncounter;
-    
-    const participant = battle.participants?.[userId];
-    const equippedItemIds = participant?.equippedItems || [];
-
-    let maxHP = user.attributes.hp;
-    if (equippedItemIds.length > 0) {
-        const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
-        itemDocs.forEach(itemDoc => {
-            if (itemDoc.exists) {
-                const itemData = itemDoc.data() as Item;
-                itemData.effects?.forEach(eff => {
-                    const effect = eff as AttributeEffect;
-                    if(effect.attribute === 'hp' && effect.operator === '+') {
-                        maxHP += Number(effect.value);
-                    }
-                });
-            }
-        });
-    }
-
     const { logMessage, logEntry, rtdbHpUpdates } = await db.runTransaction(async (transaction) => {
-        const userDoc = await transaction.get(userRef);
-        const itemDoc = await transaction.get(itemRef);
-        const battleDoc = await transaction.get(battleRef);
+        const [userDoc, itemDoc, battleDoc] = await Promise.all([
+            transaction.get(userRef),
+            transaction.get(itemRef),
+            transaction.get(battleRef)
+        ]);
         
         const user = userDoc.data() as User;
         const item = itemDoc.data() as Item;
@@ -123,9 +96,59 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
         
         let participant = battle.participants?.[userId];
-        if (!participant) {
-            participant = { hp: maxHP, roleName: user.roleName, factionId: user.factionId, equippedItems: [], activeBuffs: [], skillCooldowns: {} };
+        
+        // --- PHASE 3: LOCKING & SNAPSHOTTING LOGIC START ---
+        let isFirstAction = false;
+        let snapshotStats = participant?.snapshotStats;
+
+        if (!participant || !participant.isEquipmentLocked) {
+            isFirstAction = true;
+            
+            let maxHP = user.attributes.hp;
+            let baseAtk = user.attributes.atk;
+            let baseDef = user.attributes.def;
+
+            const equippedItemIds = participant?.equippedItems || [];
+            if (equippedItemIds.length > 0) {
+                const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id));
+                const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
+                
+                itemDocs.forEach(doc => {
+                    if (doc.exists) {
+                        const itm = doc.data() as Item;
+                        itm.effects?.forEach(eff => {
+                            const effect = eff as AttributeEffect;
+                            if(effect.attribute === 'hp' && effect.operator === '+') maxHP += Number(effect.value);
+                        });
+                    }
+                });
+            }
+            
+            snapshotStats = {
+                maxHp: maxHP,
+                atk: baseAtk,
+                def: baseDef
+            };
         }
+
+        if (!participant) {
+            participant = { 
+                hp: snapshotStats!.maxHp, 
+                roleName: user.roleName, 
+                factionId: user.factionId, 
+                equippedItems: [], 
+                activeBuffs: [], 
+                skillCooldowns: {},
+                isEquipmentLocked: true,
+                snapshotStats: snapshotStats,
+            };
+        } else if (isFirstAction) {
+             participant.isEquipmentLocked = true;
+             participant.snapshotStats = snapshotStats;
+        }
+
+        const effectiveMaxHp = participant.snapshotStats?.maxHp || user.attributes.hp;
+        // --- PHASE 3 END ---
         
         if (participant.hp <= 0) throw new Error('您的HP已歸零，無法使用道具。');
         
@@ -149,7 +172,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
             switch(effect.effectType) {
                 case 'HEAL':
-                    participant.hp = Math.min(maxHP, participant.hp + effect.value);
+                    // Use effectiveMaxHp (from snapshot) as the limit
+                    participant.hp = Math.min(effectiveMaxHp, participant.hp + effect.value);
                     logMessages.push(formatEffectLog(effect));
                     break;
                 case 'COST':
@@ -225,7 +249,10 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             monsters,
             [`participants.${userId}`]: {
               ...participant,
+              hp: participant.hp, // Ensure HP is updated
               activeBuffs,
+              isEquipmentLocked: true, // Ensure Lock is saved
+              snapshotStats: participant.snapshotStats // Ensure Snapshot is saved
             },
         });
         

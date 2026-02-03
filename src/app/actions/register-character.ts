@@ -1,14 +1,14 @@
 'use server';
 
-import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import { RACES } from '@/lib/game-data';
 
 // Payload only contains serializable data
 interface RegisterPayload {
+    userId: string;
     account: string;
     characterName: string;
-    password: string;
     faction: string;
     race: string;
     plurkAccount: string;
@@ -18,10 +18,9 @@ interface RegisterPayload {
 
 export async function registerCharacter(payload: RegisterPayload): Promise<{ success: boolean; error?: string }> {
     const db = getAdminDb();
-    const auth = getAdminAuth();
+    // const auth = getAdminAuth(); // No longer needed for creating user
 
     try {
-        const email = `${payload.account}@eodtcc.com`;
         const selectedRace = RACES[payload.race as keyof typeof RACES];
 
         if (!selectedRace) {
@@ -43,17 +42,20 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
             }
         });
         
+        // Remove adminAuth.createUser(...) as user is created on client side
+        /*
         const userRecord = await auth.createUser({
             email,
             password: payload.password,
             displayName: payload.characterName,
             disabled: false,
         });
+        */
 
-        const finalUserRef = db.collection('users').doc(userRecord.uid);
+        const finalUserRef = db.collection('users').doc(payload.userId);
         
         await finalUserRef.set({
-            id: userRecord.uid,
+            id: payload.userId,
             characterId: characterId,
             roleName: payload.characterName,
             plurkInfo: payload.plurkAccount,
@@ -82,11 +84,7 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
 
     } catch (error: any) {
         let message = '發生未知錯誤，請稍後再試。';
-        if (error.code === 'auth/email-already-exists') {
-            message = '此登入帳號已被使用，請更換一個新的帳號。';
-        } else if (error.code === 'auth/weak-password') {
-            message = '密碼強度不足，請設定更長的密碼。';
-        }
+        // Handle client-side auth errors if passed, but mostly just DB errors now
         console.error('Registration server action failed:', error);
         return { success: false, error: message };
     }

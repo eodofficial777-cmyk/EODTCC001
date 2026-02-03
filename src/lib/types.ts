@@ -203,6 +203,12 @@ export interface Participant {
     supportedFaction?: 'yelu' | 'association';
     activeBuffs?: ActiveBuff[];
     skillCooldowns?: { [skillId: string]: number };
+    isEquipmentLocked?: boolean; // New: Locks equipment on first action
+    snapshotStats?: { // New: Snapshot of stats when locked
+        maxHp: number;
+        atk: number;
+        def: number;
+    };
 }
 
 export interface EndOfBattleRewards {

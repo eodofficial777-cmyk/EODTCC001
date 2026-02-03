@@ -85,24 +85,32 @@ const registerSchema = z.object({
   characterSheetUrl: z.string().optional(),
   characterSheetFile: fileSchema,
 }).superRefine((data, ctx) => {
-    if (data.avatarType === 'url' && (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success || data.avatarUrl === 'https://images.plurk.com/')) {
+    // 大頭貼驗證
+    if (data.avatarType === 'url') {
+      if (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success || data.avatarUrl === 'https://images.plurk.com/') {
         ctx.addIssue({ code: 'custom', message: '請輸入有效的大頭貼網址', path: ['avatarUrl'] });
-    }
-    if (data.avatarType === 'upload' && !data.avatarFile) {
+      }
+    } else {
+      // upload
+      if (!data.avatarFile) {
         ctx.addIssue({ code: 'custom', message: '請選擇一個大頭貼檔案', path: ['avatarFile'] });
-    }
-    if (data.avatarFile && data.avatarFile.size > MAX_FILE_SIZE) {
+      } else if (data.avatarFile.size > MAX_FILE_SIZE) {
         ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['avatarFile'] });
+      }
     }
 
-    if (data.characterSheetType === 'url' && (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success || data.characterSheetUrl === 'https://images.plurk.com/')) {
+    // 角色卡驗證
+    if (data.characterSheetType === 'url') {
+      if (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success || data.characterSheetUrl === 'https://images.plurk.com/') {
         ctx.addIssue({ code: 'custom', message: '請輸入有效的角色卡網址', path: ['characterSheetUrl'] });
-    }
-    if (data.characterSheetType === 'upload' && !data.characterSheetFile) {
+      }
+    } else {
+      // upload
+      if (!data.characterSheetFile) {
         ctx.addIssue({ code: 'custom', message: '請選擇一個角色卡檔案', path: ['characterSheetFile'] });
-    }
-    if (data.characterSheetFile && data.characterSheetFile.size > MAX_FILE_SIZE) {
+      } else if (data.characterSheetFile.size > MAX_FILE_SIZE) {
         ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['characterSheetFile'] });
+      }
     }
 });
 
@@ -147,12 +155,21 @@ export default function AuthPage() {
   });
 
   const onRegisterSubmit = async (values: z.infer<typeof registerSchema>) => {
+    // 1. 組合 Email (因為您的登入邏輯是用 account + @eodtcc.com)
+    const email = `${values.account}@eodtcc.com`;
+    
     try {
-      // Create a mutable payload
+      // 🔥 第一步：先建立 Firebase Auth 帳號 (取得登入狀態)
+      const userCredential = await createUserWithEmailAndPassword(auth, email, values.password);
+      const user = userCredential.user; 
+      // 此時 request.auth 已經有值了，且 user.uid 已經產生
+
+      // 準備 Payload
       const payload: { [key: string]: any } = {
+          userId: user.uid, // 把 uid 傳給後端
           account: values.account,
           characterName: values.characterName,
-          password: values.password,
+          // password: values.password, // ⚠️ 密碼已經由 Auth 處理，通常不需要存明文在 Firestore，建議移除
           faction: values.faction,
           race: values.race,
           plurkAccount: values.plurkAccount,
@@ -170,11 +187,14 @@ export default function AuthPage() {
         }
       };
 
-      // Handle file uploads
+      // 🔥 第二步：現在可以安全上傳圖片了
+      // 建議：既然已經有 uid，直接存到 users/{uid} 資料夾，符合您最嚴格的那條 Storage 規則
       if (values.avatarType === 'upload' && values.avatarFile) {
         if (!storage) throw new Error("Storage service is not available.");
         const compressedFile = await compressImage(values.avatarFile);
-        const avatarRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        
+        // 修改路徑：存到 users/{uid}/... 
+        const avatarRef = ref(storage, `users/${user.uid}/avatar-${Date.now()}.jpg`);
         await uploadBytes(avatarRef, compressedFile);
         payload.avatarUrl = await getDownloadURL(avatarRef);
       }
@@ -182,13 +202,18 @@ export default function AuthPage() {
       if (values.characterSheetType === 'upload' && values.characterSheetFile) {
         if (!storage) throw new Error("Storage service is not available.");
         const compressedFile = await compressImage(values.characterSheetFile);
-        const sheetRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        
+        // 修改路徑：存到 users/{uid}/...
+        const sheetRef = ref(storage, `users/${user.uid}/sheet-${Date.now()}.jpg`);
         await uploadBytes(sheetRef, compressedFile);
         payload.characterSheetUrl = await getDownloadURL(sheetRef);
       }
 
-      // Call the server action with the clean, serializable payload
+      // 🔥 第三步：呼叫 Server Action 寫入 Firestore
+      // 注意：您的 registerCharacter 需要修改，不要再裡面重複建立 Auth 帳號，
+      // 只要負責 create Firestore document 就好。
       const result = await registerCharacter(payload);
+      
       if (result.error) {
         throw new Error(result.error);
       }
@@ -197,14 +222,25 @@ export default function AuthPage() {
         title: '註冊成功',
         description: '您的帳戶已建立，正在等待管理員審核。',
       });
-      registerForm.reset();
+      
+      // 註冊成功後通常會自動登入，可以直接導向或重置表單
+      // registerForm.reset(); 
+      router.push('/dashboard'); 
 
     } catch (error: any) {
       console.error('註冊失敗:', error);
+      
+      // 錯誤處理：如果 Auth 成功但後面失敗，可能需要刪除剛剛建立的 User (Rollback)
+      // 這邊先做簡單提示
+      let msg = error.message;
+      if (error.code === 'auth/email-already-in-use') {
+          msg = '此帳號已被註冊';
+      }
+
       toast({
         variant: 'destructive',
         title: '註冊失敗',
-        description: error.message || '發生未知錯誤，請稍後再試。',
+        description: msg || '發生未知錯誤，請稍後再試。',
       });
     }
   };
@@ -480,6 +516,9 @@ export default function AuthPage() {
                                 )} />
                           </TabsContent>
                         </Tabs>
+                         <FormDescription>
+                          建議上傳正方形圖片，以利正常顯示。上傳圖片大小需在5MB以下。
+                        </FormDescription>
                       </FormItem>
                     )}
                   />
@@ -512,6 +551,9 @@ export default function AuthPage() {
                                 )} />
                           </TabsContent>
                         </Tabs>
+                        <FormDescription>
+                          上傳圖片大小需在5MB以下。
+                        </FormDescription>
                       </FormItem>
                     )}
                   />
