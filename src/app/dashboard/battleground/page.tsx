@@ -34,6 +34,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { getGameData } from '@/app/actions/get-game-data';
 import { getServerTime } from '@/app/actions/system-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { equipItem } from '@/app/actions/equip-item';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -614,52 +615,36 @@ export default function BattlegroundPage() {
 
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
   const isBattleActive = currentBattle && !['ended', 'closed'].includes(currentBattle.status) && !isBattleTimeOver;
-  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? fsParticipantData?.isEquipmentLocked ?? false;
+  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? false;
+  const currentEquippedItems = userData?.equipment || [];
   
   const hasFallen = rtdbParticipantState?.currentHp !== undefined && rtdbParticipantState.currentHp <= 0;
 
   const handleToggleEquip = async (itemId: string) => {
+    if (!user || !userData) return;
+
+    const item = allItems?.find(i => i.id === itemId);
+    if (item?.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId) {
+        toast({ variant: 'destructive', title: '無法裝備', description: `此裝備限定 ${item.raceId} 種族。` });
+        return;
+    }
+
     if (isEquipmentLocked) {
       toast({ variant: 'destructive', title: '行動已鎖定', description: '首次行動後無法更換裝備。' });
       return;
     }
-    if (!user || !currentBattle || !firestore || !allItems || !userData) return;
-
-    const itemData = allItems.find(i => i.id === itemId);
-    if (!itemData) return;
-
-    if (itemData.raceId !== 'all' && itemData.raceId !== userData.raceId) {
-        toast({ variant: 'destructive', title: '裝備失敗', description: '此裝備僅限特定種族使用。' });
-        return;
-    }
-    
-    const equippedItems = fsParticipantData?.equippedItems || [];
-    let newEquipped = [...equippedItems];
-    if (!equippedItems.includes(itemId)) {
-        if (newEquipped.length >= 2) {
-            toast({ variant: 'destructive', title: '裝備已滿', description: '最多只能裝備兩件物品。' });
-            return;
-        }
-        newEquipped.push(itemId);
-    } else {
-        newEquipped = newEquipped.filter(id => id !== itemId);
-    }
-    
-    const updateData = {
-        [`participants.${user.uid}.equippedItems`]: newEquipped,
-        [`participants.${user.uid}.roleName`]: userData.roleName,
-        [`participants.${user.uid}.factionId`]: userData.factionId,
-    };
 
     try {
-        await updateDoc(battleDocRef!, updateData);
-        mutateBattle();
-    } catch (serverError: any) {
-        const permissionError = new FirestorePermissionError({
-            path: battleDocRef!.path, operation: 'update', requestResourceData: updateData,
-        });
-        errorEmitter.emit('permission-error', permissionError);
-        toast({ variant: 'destructive', title: '裝備切換失敗', description: '權限不足或發生網路錯誤。'});
+        const result = await equipItem(user.uid, itemId, currentBattleId);
+
+        if (result.error) {
+            toast({ variant: 'destructive', title: '裝備失敗', description: result.error });
+        } else {
+            mutateUser();
+            toast({ title: '裝備已更新' });
+        }
+    } catch (e: any) {
+        toast({ variant: 'destructive', title: '錯誤', description: e.message });
     }
   }
 
@@ -891,9 +876,9 @@ export default function BattlegroundPage() {
         </div>
         <div className="lg:col-span-1 space-y-6">
             <BattleTimer battle={currentBattle} onRefresh={refreshBattleData} />
-            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} fsEquippedItems={fsParticipantData?.equippedItems} allItems={allItems} />}
+            {userData && <PlayerStatus userData={userData} rtdbParticipant={rtdbParticipantState} fsEquippedItems={currentEquippedItems} allItems={allItems} />}
             <Tabs defaultValue="equipment" className="w-full"><TabsList className="grid w-full grid-cols-3"><TabsTrigger value="equipment">裝備</TabsTrigger><TabsTrigger value="items">道具</TabsTrigger><TabsTrigger value="skills">技能</TabsTrigger></TabsList>
-                <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', (fsParticipantData?.equippedItems || []).includes(item.id) ? 'bg-primary/20 border-primary' : 'hover:bg-muted', isEquipmentLocked && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div>{(fsParticipantData?.equippedItems || []).includes(item.id) && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p><div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
+                <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => { const isEquipped = currentEquippedItems.includes(item.id); const isRaceMismatch = item.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId; return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{item.raceId && item.raceId !== 'all' && (<p className={cn("text-xs mt-1", isRaceMismatch ? "text-red-500 font-bold" : "text-green-500")}>種族限制: {item.raceId}</p>)}<div className="mt-2 text-xs">{item.effects?.map((effect: any, i: number) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)}) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
                 <TabsContent value="items" className="mt-4"><Card><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div><span className="text-sm text-muted-foreground font-mono">x{count}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的戰鬥道具。</p>}</CardContent></Card></TabsContent>
                 <TabsContent value="skills" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>技能列表</CardTitle></CardHeader><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的技能。</p>}</CardContent></Card></TabsContent>
             </Tabs>
