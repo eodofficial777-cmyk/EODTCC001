@@ -1,3 +1,4 @@
+
 'use client';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
@@ -74,41 +75,101 @@ function BattleLogViewer({ battleId, battleName }: { battleId: string, battleNam
     const [logs, setLogs] = useState<CombatLog[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    
+    // 分頁狀態
+    const [lastDocId, setLastDocId] = useState<string | null>(null);
+    const [hasMore, setHasMore] = useState(true);
 
-    const fetchLogs = useCallback(async () => {
+    // 載入 Log 的函式 (可以是初始載入，也可以是載入更多)
+    const fetchLogs = useCallback(async (isInitial = false) => {
+        if (!battleId) return;
         setIsLoading(true);
         setError(null);
-        const result = await getBattleLogs(battleId);
-        if (result.error) {
-            setError(result.error);
-        } else {
-            setLogs(result.logs || []);
-        }
-        setIsLoading(false);
-    }, [battleId]);
 
+        try {
+            // 如果是初始載入，游標傳入 null；否則傳入目前的 lastDocId
+            const cursor = isInitial ? null : lastDocId;
+            const result = await getBattleLogs(battleId, 50, cursor);
+
+            if (result.error) {
+                setError(result.error);
+            } else {
+                setLogs(prev => {
+                    // 如果是初始載入，直接替換；如果是載入更多，則附加在後面
+                    return isInitial ? result.logs : [...prev, ...result.logs];
+                });
+                
+                // 更新游標與是否還有更多
+                setLastDocId(result.lastDocId || null);
+                setHasMore(!!result.lastDocId);
+            }
+        } catch (err) {
+            setError("載入失敗");
+        } finally {
+            setIsLoading(false);
+        }
+    }, [battleId, lastDocId]);
+
+    // 當 battleId 改變（打開對話框）時，執行初始載入
     useEffect(() => {
-        fetchLogs();
-    }, [fetchLogs]);
+        setLogs([]);
+        setLastDocId(null);
+        setHasMore(true);
+        if (battleId) {
+            fetchLogs(true);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [battleId]); // 只在 battleId 改變時觸發初始載入
 
     return (
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col">
             <DialogHeader>
                 <DialogTitle>戰鬥紀錄: {battleName}</DialogTitle>
-                <DialogDescription>此戰場的所有事件紀錄。</DialogDescription>
+                <DialogDescription>
+                    {logs.length > 0 ? `目前顯示 ${logs.length} 筆紀錄` : '載入中...'}
+                </DialogDescription>
             </DialogHeader>
-            <ScrollArea className="h-[60vh] mt-4 pr-4">
-                {isLoading && <Skeleton className="h-full w-full" />}
-                {error && <Alert variant="destructive"><AlertTitle>錯誤</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-                {!isLoading && !error && logs.length === 0 && <p className="text-muted-foreground text-center py-8">沒有紀錄</p>}
-                <div className="space-y-2 font-mono text-sm">
-                    {logs.map(log => (
-                        <p key={log.id}><span className="text-muted-foreground mr-2">[{new Date(log.timestamp).toLocaleString()}]</span>{log.logData}</p>
-                    ))}
+
+            <div className="flex-1 overflow-auto p-4 border rounded-md bg-slate-950 text-slate-100 font-mono text-sm space-y-2">
+                {error && <div className="text-red-500 p-2 text-center">{error}</div>}
+                
+                {logs.length === 0 && !isLoading && !error && (
+                    <div className="text-center text-gray-500 mt-10">尚無紀錄</div>
+                )}
+
+                {logs.map((log) => (
+                    <div key={log.id} className="border-b border-gray-800 pb-1 mb-1 last:border-0">
+                        <span className="text-gray-500 mr-2">
+                            [{new Date(log.timestamp).toLocaleTimeString()}]
+                        </span>
+                        <span className={log.userFaction === 'yelu' ? 'text-indigo-400' : 'text-amber-400'}>
+                            {log.roleName || '未知玩家'}:
+                        </span>
+                        <span className="ml-2 text-gray-300">{log.logData}</span>
+                    </div>
+                ))}
+
+                {/* 載入更多按鈕區塊 */}
+                <div className="pt-4 flex justify-center">
+                    {isLoading ? (
+                        <div className="flex items-center gap-2 text-muted-foreground">
+                            <Loader2 className="h-4 w-4 animate-spin" /> 載入中...
+                        </div>
+                    ) : hasMore ? (
+                        <Button 
+                            variant="secondary" 
+                            size="sm" 
+                            onClick={() => fetchLogs(false)} // 傳入 false 代表載入下一頁
+                        >
+                            載入更多紀錄
+                        </Button>
+                    ) : logs.length > 0 ? (
+                        <span className="text-xs text-gray-600">-- 已顯示全部紀錄 --</span>
+                    ) : null}
                 </div>
-            </ScrollArea>
+            </div>
         </DialogContent>
-    )
+    );
 }
 
 // --- 子元件: 傷害獎勵結算 (保持不變) ---

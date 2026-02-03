@@ -4,37 +4,55 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { CombatLog } from '@/lib/types';
 
+interface GetBattleLogsResult {
+  logs: CombatLog[];
+  lastDocId?: string | null;
+  error?: string;
+}
+
 export async function getBattleLogs(
-  battleId: string
-): Promise<{ logs?: CombatLog[]; error?: string }> {
+  battleId: string, 
+  pageSize: number = 50,
+  lastDocId: string | null = null
+): Promise<GetBattleLogsResult> {
   try {
     const db = getAdminDb();
-
     if (!battleId) {
-      throw new Error('缺少戰場 ID。');
+      return { logs: [], error: '缺少戰場 ID。' };
     }
 
-    const logsQuery = db.collection(`combatEncounters/${battleId}/combatLogs`)
-      .orderBy('timestamp', 'asc');
-      
-    const snapshot = await logsQuery.get();
+    const logsRef = db.collection(`combatEncounters/${battleId}/combatLogs`);
+    let q: FirebaseFirestore.Query = logsRef
+        .orderBy('timestamp', 'desc')
+        .limit(pageSize);
 
-    if (snapshot.empty) {
-      return { logs: [] };
+    if (lastDocId) {
+      const lastDocSnap = await logsRef.doc(lastDocId).get();
+      if (lastDocSnap.exists) {
+        q = q.startAfter(lastDocSnap);
+      }
     }
 
-    const logs = snapshot.docs.map((doc: any) => {
+    const snapshot = await q.get();
+    
+    const logs: CombatLog[] = snapshot.docs.map(doc => {
       const data = doc.data();
       return {
-        ...data,
         id: doc.id,
+        ...data,
         timestamp: data.timestamp?.toDate().toISOString() || new Date().toISOString(),
-      } as CombatLog;
+      } as CombatLog
     });
 
-    return { logs };
+    const nextCursor = snapshot.docs.length === pageSize ? snapshot.docs[snapshot.docs.length - 1].id : null;
+
+    return { 
+        logs, 
+        lastDocId: nextCursor 
+    };
+
   } catch (error: any) {
-    console.error(`Error fetching logs for battle ${battleId} with Admin SDK:`, error);
-    return { error: error.message || '無法獲取戰鬥紀錄。' };
+    console.error('Error fetching battle logs:', error);
+    return { logs: [], error: error.message };
   }
 }
