@@ -541,8 +541,7 @@ export default function BattlegroundPage() {
         setRtdbMonstersState(snapshot.exists() ? snapshot.val() : {});
       },
       (error) => {
-        console.error("RTDB Monsters read failed:", error);
-        // This is less critical, so maybe just a console log
+        console.error("RTDB Read Error (Monsters):", error);
       }
     );
     return () => off(monstersRef, 'value', unsubscribe);
@@ -599,13 +598,24 @@ export default function BattlegroundPage() {
         return;
     }
     const logsQuery = query(ref(database, `battle_buffer/${currentBattleId}`), orderByChild('timestamp'), limitToLast(100));
-    const unsubscribe = onValue(logsQuery, (snapshot) => {
-        const logsArray: CombatLog[] = [];
-        snapshot.forEach((child) => { logsArray.push({ id: child.key!, ...child.val() } as CombatLog); });
-        setBattleLogs(logsArray.reverse());
-    });
+    const unsubscribe = onValue(
+        logsQuery, 
+        (snapshot) => {
+            const logsArray: CombatLog[] = [];
+            snapshot.forEach((child) => { logsArray.push({ id: child.key!, ...child.val() } as CombatLog); });
+            setBattleLogs(logsArray.reverse());
+        },
+        (error) => { // ADD THIS
+            console.error("RTDB Read Error (Logs):", error);
+            toast({
+                title: "讀取戰鬥紀錄失敗",
+                description: "無法獲取即時戰鬥紀錄，可能是權限或網路問題。",
+                variant: "destructive"
+            });
+        }
+    );
     return () => off(logsQuery, 'value', unsubscribe);
-  }, [database, currentBattleId]);
+  }, [database, currentBattleId, toast]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -875,7 +885,7 @@ export default function BattlegroundPage() {
                 <AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
+                <AlertDialogCancel type="button" onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
                 <AlertDialogAction type="button" onClick={() => { confirmation.action?.(); setConfirmation({show: false, action: null}); }}>確認繼續</AlertDialogAction>
             </AlertDialogFooter>
         </AlertDialogContent>
@@ -908,7 +918,7 @@ export default function BattlegroundPage() {
                 </TabsContent>
               </Tabs>
               {isWanderer && battleStaticData?.status !== 'ended' && !fsParticipantData?.supportedFaction && (
-                  <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full">支援夜鷺</Button><Button onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full">支援協會</Button></CardContent></Card>
+                  <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button type="button" onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full">支援夜鷺</Button><Button type="button" onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full">支援協會</Button></CardContent></Card>
               )}
               <Card>
                 <CardHeader><CardTitle>行動</CardTitle></CardHeader>
