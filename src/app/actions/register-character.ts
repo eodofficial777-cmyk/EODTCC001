@@ -4,11 +4,10 @@ import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import { RACES } from '@/lib/game-data';
 
-// Payload only contains serializable data
+// Payload is updated to receive the UID from the client
 interface RegisterPayload {
-    account: string;
+    uid: string;
     characterName: string;
-    password: string;
     faction: string;
     race: string;
     plurkAccount: string;
@@ -21,7 +20,6 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
     const auth = getAdminAuth();
 
     try {
-        const email = `${payload.account}@eodtcc.com`;
         const selectedRace = RACES[payload.race as keyof typeof RACES];
 
         if (!selectedRace) {
@@ -30,6 +28,7 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
         
         let characterId = 0;
         
+        // This transactional logic for a unique, sequential ID MUST run on the server.
         await db.runTransaction(async (transaction) => {
             const counterRef = db.collection('globals').doc('counters');
             const counterSnap = await transaction.get(counterRef);
@@ -42,18 +41,12 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
                 transaction.update(counterRef, { userCount: FieldValue.increment(1) });
             }
         });
-        
-        const userRecord = await auth.createUser({
-            email,
-            password: payload.password,
-            displayName: payload.characterName,
-            disabled: false,
-        });
 
-        const finalUserRef = db.collection('users').doc(userRecord.uid);
+        // The auth user is already created on the client, so we just create the Firestore doc.
+        const finalUserRef = db.collection('users').doc(payload.uid);
         
         await finalUserRef.set({
-            id: userRecord.uid,
+            id: payload.uid,
             characterId: characterId,
             roleName: payload.characterName,
             plurkInfo: payload.plurkAccount,
@@ -77,17 +70,16 @@ export async function registerCharacter(payload: RegisterPayload): Promise<{ suc
                 def: selectedRace.def,
             },
         });
+        
+        // Set a default custom claim
+        await auth.setCustomUserClaims(payload.uid, { isAdmin: false });
 
         return { success: true };
 
     } catch (error: any) {
-        let message = '發生未知錯誤，請稍後再試。';
-        if (error.code === 'auth/email-already-exists') {
-            message = '此登入帳號已被使用，請更換一個新的帳號。';
-        } else if (error.code === 'auth/weak-password') {
-            message = '密碼強度不足，請設定更長的密碼。';
-        }
-        console.error('Registration server action failed:', error);
-        return { success: false, error: message };
+        // This is a critical failure state: Auth user exists, but Firestore doc creation failed.
+        // Manual intervention might be needed by an admin.
+        console.error('Firestore user document creation failed:', error);
+        return { success: false, error: `建立角色資料時發生錯誤: ${error.message}` };
     }
 }

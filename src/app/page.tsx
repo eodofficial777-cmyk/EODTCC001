@@ -147,19 +147,22 @@ export default function AuthPage() {
   });
 
   const onRegisterSubmit = async (values: z.infer<typeof registerSchema>) => {
-    try {
-      // Create a mutable payload
-      const payload: { [key: string]: any } = {
-          account: values.account,
-          characterName: values.characterName,
-          password: values.password,
-          faction: values.faction,
-          race: values.race,
-          plurkAccount: values.plurkAccount,
-          avatarUrl: values.avatarUrl,
-          characterSheetUrl: values.characterSheetUrl,
-      };
+    if (!auth || !storage) {
+      toast({ variant: 'destructive', title: '錯誤', description: 'Firebase 服務未正確初始化。' });
+      return;
+    }
 
+    try {
+      // Step 1: Create the auth user on the client to get the UID first.
+      const email = `${values.account}@eodtcc.com`;
+      const userCredential = await createUserWithEmailAndPassword(auth, email, values.password);
+      const user = userCredential.user;
+      const uid = user.uid;
+
+      // Step 2: Upload files to storage, now with authentication and a UID.
+      let finalAvatarUrl = values.avatarType === 'url' ? values.avatarUrl : '';
+      let finalSheetUrl = values.characterSheetType === 'url' ? values.characterSheetUrl : '';
+      
       const compressImage = async (file: File) => {
         try {
           const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
@@ -170,27 +173,36 @@ export default function AuthPage() {
         }
       };
 
-      // Handle file uploads
       if (values.avatarType === 'upload' && values.avatarFile) {
-        if (!storage) throw new Error("Storage service is not available.");
         const compressedFile = await compressImage(values.avatarFile);
-        const avatarRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        const avatarRef = ref(storage, `users/${uid}/avatar`);
         await uploadBytes(avatarRef, compressedFile);
-        payload.avatarUrl = await getDownloadURL(avatarRef);
+        finalAvatarUrl = await getDownloadURL(avatarRef);
       }
 
       if (values.characterSheetType === 'upload' && values.characterSheetFile) {
-        if (!storage) throw new Error("Storage service is not available.");
         const compressedFile = await compressImage(values.characterSheetFile);
-        const sheetRef = ref(storage, `user-uploads/${Date.now()}-${compressedFile.name}`);
+        const sheetRef = ref(storage, `users/${uid}/character_sheet`);
         await uploadBytes(sheetRef, compressedFile);
-        payload.characterSheetUrl = await getDownloadURL(sheetRef);
+        finalSheetUrl = await getDownloadURL(sheetRef);
       }
+      
+      // Step 3: Call the server action to create the Firestore document.
+      const payload = {
+          uid: uid,
+          characterName: values.characterName,
+          faction: values.faction,
+          race: values.race,
+          plurkAccount: values.plurkAccount,
+          avatarUrl: finalAvatarUrl,
+          characterSheetUrl: finalSheetUrl,
+      };
 
-      // Call the server action with the clean, serializable payload
       const result = await registerCharacter(payload);
       if (result.error) {
-        throw new Error(result.error);
+        // This is a critical error, the user has an auth account but no DB entry.
+        // A robust solution might involve trying to delete the auth user here.
+        throw new Error(`建立角色資料失敗： ${result.error}`);
       }
 
       toast({
@@ -201,10 +213,18 @@ export default function AuthPage() {
 
     } catch (error: any) {
       console.error('註冊失敗:', error);
+      let description = '發生未知錯誤，請稍後再試。';
+      if (error.code === 'auth/email-already-exists') {
+         description = '此登入帳號已被使用，請更換一個新的帳號。';
+      } else if (error.code === 'auth/weak-password') {
+         description = '密碼強度不足，請設定更長的密碼。';
+      } else {
+         description = error.message;
+      }
       toast({
         variant: 'destructive',
         title: '註冊失敗',
-        description: error.message || '發生未知錯誤，請稍後再試。',
+        description,
       });
     }
   };
