@@ -102,8 +102,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
     const user = userSnap.data() as User;
     
-    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
@@ -112,8 +112,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
             roleName: finalRoleName,
             factionId: finalFactionId
         });
-        rtdbParticipant.roleName = finalRoleName;
-        rtdbParticipant.factionId = finalFactionId;
     }
 
     const item = itemSnap.data() as Item;
@@ -255,6 +253,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
   } catch (error: any) {
     console.error('Item usage failed:', error);
-    return { success: false, error: error.message || '使用道具失敗，請稍後再試。' };
+    return { success: false, error: error.message || '使用道具時發生未知錯誤。', logMessage: '道具使用發生錯誤' };
   }
 }

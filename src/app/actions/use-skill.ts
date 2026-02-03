@@ -101,8 +101,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
     const user = userSnap.data() as User;
     
-    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
@@ -111,8 +111,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
             roleName: finalRoleName,
             factionId: finalFactionId
         });
-        rtdbParticipant.roleName = finalRoleName;
-        rtdbParticipant.factionId = finalFactionId;
     }
 
     const battle = battleSnap.data() as CombatEncounter;
@@ -259,6 +257,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     return { success: true, logMessage: finalLogMessage, unlockedTitles };
   } catch (error: any) {
     console.error('Skill usage failed:', error);
-    return { success: false, error: error.message || '使用技能失敗，請稍後再試。' };
+    return { success: false, error: error.message || '使用技能時發生未知錯誤。', logMessage: '技能使用發生錯誤' };
   }
 }

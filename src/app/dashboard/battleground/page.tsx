@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -424,7 +425,11 @@ function TargetSelectionDialog({
                 type="button"
                 variant="outline"
                 className="w-full justify-between h-14"
-                onClick={() => onSelectTarget(monster.monsterId)}
+                onClick={(e) => {
+                    e.preventDefault(); 
+                    e.stopPropagation();
+                    onSelectTarget(monster.monsterId)
+                }}
                 disabled={isDefeated}
               >
                 <span className="font-semibold">{monster.name}</span>
@@ -605,7 +610,7 @@ export default function BattlegroundPage() {
             snapshot.forEach((child) => { logsArray.push({ id: child.key!, ...child.val() } as CombatLog); });
             setBattleLogs(logsArray.reverse());
         },
-        (error) => { // ADD THIS
+        (error) => {
             console.error("RTDB Read Error (Logs):", error);
             toast({
                 title: "讀取戰鬥紀錄失敗",
@@ -716,11 +721,22 @@ export default function BattlegroundPage() {
     if (!user || !battleStaticData || isProcessingAction || hasFallen) return;
     setIsProcessingAction(true);
     try {
-        const { success, error } = await performAttack({ userId: user.uid, battleId: battleStaticData.id, targetMonsterId });
+        const result = await performAttack({ userId: user.uid, battleId: battleStaticData.id, targetMonsterId });
+        console.log("Attack Result:", result);
+        if (!result) {
+          throw new Error("performAttack Server Action returned undefined.");
+        }
+        const { success, error, unlockedTitles } = result;
         if (error) throw new Error(error);
+
+        if (unlockedTitles && unlockedTitles.length > 0) {
+          toast({ title: '稱號解鎖！', description: `獲得稱號：${unlockedTitles.join(', ')}` });
+        }
+        
         mutateUser();
         setIsOnCooldown(true);
     } catch (error: any) {
+        console.error("Execute Attack Failed:", error);
         toast({ variant: 'destructive', title: '攻擊失敗', description: error.message });
     } finally {
         setIsProcessingAction(false);
@@ -733,11 +749,21 @@ export default function BattlegroundPage() {
     setIsProcessingAction(true);
     try {
       const result = await useSkill({ userId: user.uid, battleId: battleStaticData.id, skillId: skill.id, targetMonsterId });
-      if (result.error) throw new Error(result.error);
-      toast({ title: '技能已使用', description: result.logMessage });
+      console.log("Skill Result:", result);
+      if (!result) {
+        throw new Error("useSkill Server Action returned undefined.");
+      }
+      const { success, error, logMessage, unlockedTitles } = result;
+      if (error) throw new Error(error);
+
+      if (unlockedTitles && unlockedTitles.length > 0) {
+        toast({ title: '稱號解鎖！', description: `獲得稱號：${unlockedTitles.join(', ')}` });
+      }
+      toast({ title: '技能已使用', description: logMessage });
       mutateUser();
       setIsOnCooldown(true);
     } catch (error: any) {
+      console.error("Handle Use Skill Failed:", error);
       toast({ variant: 'destructive', title: '技能使用失敗', description: error.message });
     } finally {
       setIsProcessingAction(false);
@@ -764,11 +790,21 @@ export default function BattlegroundPage() {
     setIsProcessingAction(true);
     try {
       const result = await useBattleItem({ userId: user.uid, battleId: battleStaticData.id, itemId: item.id, targetMonsterId });
-      if (result.error) throw new Error(result.error);
-      toast({ title: '道具已使用', description: result.logMessage });
+      console.log("Item Result:", result);
+      if (!result) {
+        throw new Error("useBattleItem Server Action returned undefined.");
+      }
+      const { success, error, logMessage, unlockedTitles } = result;
+      if (error) throw new Error(error);
+      
+      if (unlockedTitles && unlockedTitles.length > 0) {
+        toast({ title: '稱號解鎖！', description: `獲得稱號：${unlockedTitles.join(', ')}` });
+      }
+      toast({ title: '道具已使用', description: logMessage });
       mutateUser();
       setIsOnCooldown(true);
     } catch (error: any) {
+      console.error("Handle Use Item Failed:", error);
       toast({ variant: 'destructive', title: '道具使用失敗', description: error.message });
     } finally {
       setIsProcessingAction(false);

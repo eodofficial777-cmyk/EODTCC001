@@ -83,8 +83,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     const user = userSnap.data() as User;
     
-    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
@@ -242,6 +242,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     return { success: true, logMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, unlockedTitles };
   } catch (error: any) {
     console.error('Attack failed:', error);
-    return { success: false, error: error.message || '攻擊失敗，請稍後再試。' };
+    return { success: false, error: error.message || '攻擊時發生未知錯誤。', logMessage: '攻擊發生錯誤' };
   }
 }
