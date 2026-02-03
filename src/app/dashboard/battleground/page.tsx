@@ -345,6 +345,8 @@ const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onC
     const [remainingTime, setRemainingTime] = useState(0);
     const totalDuration = BATTLE_COOLDOWN_SECONDS * 1000;
 
+    if (!Number.isFinite(targetTime)) return null;
+
     useEffect(() => {
         if (!targetTime || targetTime <= Date.now()) {
             setRemainingTime(0);
@@ -893,20 +895,25 @@ export default function BattlegroundPage() {
    }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
 
-  const isLoading = isUserLoading || isUserDataLoading || isStaticDataLoading || isBattleLoading || isRtdbParticipantLoading;
+  const isInitialLoading = 
+    (isUserLoading && !user) || 
+    (isUserDataLoading && !userData) || 
+    (isStaticDataLoading && !staticData) || 
+    (isBattleLoading && !battleStaticData) || 
+    (isRtdbParticipantLoading && !rtdbParticipantState);
   
   const isWanderer = userData?.factionId === 'wanderer';
 
   useEffect(() => {
-    if (isLoading || !user || !userData || !firestore) return;
+    if (isInitialLoading || !user || !userData || !firestore) return;
     const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status) || isBattleTimeOver;
     if (isBattleEffectivelyOver && userData.battleLock) {
       const userRef = doc(firestore, 'users', user.uid);
       updateDoc(userRef, { battleLock: deleteField() }).then(() => mutateUser()).catch(console.error);
     }
-  }, [isLoading, user, userData, firestore, battleStaticData, isBattleTimeOver, mutateUser]);
+  }, [isInitialLoading, user, userData, firestore, battleStaticData, isBattleTimeOver, mutateUser]);
 
-  if (isLoading) {
+  if (isInitialLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
   
