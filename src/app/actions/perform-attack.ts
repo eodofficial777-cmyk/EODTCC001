@@ -83,19 +83,17 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     const user = userSnap.data() as User;
     
+    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
+
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
-        const effectiveFaction = rtdbParticipant.factionId || user.factionId || 'wanderer';
-        const effectiveName = user.roleName || '未知玩家';
-
+        console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
         await participantRtdbRef.update({
-            roleName: effectiveName,
-            factionId: effectiveFaction
+            roleName: finalRoleName,
+            factionId: finalFactionId
         });
-
-        rtdbParticipant.roleName = effectiveName;
-        rtdbParticipant.factionId = effectiveFaction;
-        
-        console.log(`已自動修復玩家 ${userId} 的 RTDB 身分資料`);
+        rtdbParticipant.roleName = finalRoleName;
+        rtdbParticipant.factionId = finalFactionId;
     }
 
     const battle = battleSnap.data() as CombatEncounter;
@@ -176,7 +174,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     }
     
     // 8. Prepare updates
-    const logMessage = `${rtdbParticipant.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
+    const logMessage = `${finalRoleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
 
     const updates: Record<string, any> = {
       'currentHp': newPlayerHp,
@@ -196,8 +194,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const logEntry = {
        encounterId: battleId,
        userId: userId,
-       userFaction: rtdbParticipant.factionId,
-       roleName: rtdbParticipant.roleName,
+       userFaction: finalFactionId,
+       roleName: finalRoleName,
        logData: logMessage,
        timestamp: new Date().toISOString(),
        turn: battle.turn, 

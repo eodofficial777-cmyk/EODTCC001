@@ -87,19 +87,17 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
     const user = userSnap.data() as User;
     
+    const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
+    const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
+
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
-        const effectiveFaction = rtdbParticipant.factionId || user.factionId || 'wanderer';
-        const effectiveName = user.roleName || '未知玩家';
-
+        console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
         await participantRtdbRef.update({
-            roleName: effectiveName,
-            factionId: effectiveFaction
+            roleName: finalRoleName,
+            factionId: finalFactionId
         });
-
-        rtdbParticipant.roleName = effectiveName;
-        rtdbParticipant.factionId = effectiveFaction;
-        
-        console.log(`已自動修復玩家 ${userId} 的 RTDB 身分資料`);
+        rtdbParticipant.roleName = finalRoleName;
+        rtdbParticipant.factionId = finalFactionId;
     }
 
     const battle = battleSnap.data() as CombatEncounter;
@@ -141,7 +139,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     let newHp = rtdbParticipant.currentHp;
     const newBuffs: ActiveBuff[] = [...(rtdbParticipant.buffs || [])];
     const newCooldowns: Record<string, number> = { ...(rtdbParticipant.cooldowns || {}) };
-    let logMessages: string[] = [`${rtdbParticipant.roleName} 使用了「${skill.name}」。`];
+    let logMessages: string[] = [`${finalRoleName} 使用了「${skill.name}」。`];
     let totalDamageDealtThisAction = 0;
     const rtdbMonsterHpUpdates: { [monsterId: string]: number } = {};
     
@@ -236,7 +234,10 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     // Log entry
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
-        encounterId: battleId, userId, userFaction: rtdbParticipant.factionId, roleName: rtdbParticipant.roleName, logData: finalLogMessage,
+        encounterId: battleId, userId, 
+        userFaction: finalFactionId,
+        roleName: finalRoleName,
+        logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'skill_used',
     };
     if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;
