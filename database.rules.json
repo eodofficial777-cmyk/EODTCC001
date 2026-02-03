@@ -7,7 +7,7 @@
       ".write": "auth != null"
     },
     "battle_state": {
-      ".read": "auth != null",
+      ".read": true,
       ".write": "auth != null"
     }
   }
