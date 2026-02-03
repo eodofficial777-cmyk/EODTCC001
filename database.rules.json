@@ -1,16 +1,27 @@
 {
   "rules": {
-    ".read": false,
-    ".write": false,
-    "battle_buffer": {
-      ".read": "auth != null",
-      ".write": "auth != null"
-    },
     "battle_state": {
       "$battleId": {
-        ".read": true,
-        ".write": "auth != null"
+        "monsters": {
+          ".read": "auth != null",
+          ".write": false
+        },
+        "participants": {
+          "$userId": {
+            ".read": "auth != null && auth.uid == $userId",
+            ".write": "auth != null && auth.uid == $userId"
+          }
+        }
       }
-    }
+    },
+    "battle_buffer": {
+      "$battleId": {
+        ".read": "auth != null",
+        // Only server can write logs
+        ".write": false
+      }
+    },
+    ".read": false,
+    ".write": false
   }
 }
