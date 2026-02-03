@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';

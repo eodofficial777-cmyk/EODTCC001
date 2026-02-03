@@ -175,6 +175,9 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
 
             const finalAtk = Math.round(snap.atk * atkMultiplier);
             const finalDef = snap.def;
+            
+            const safeDiceAtk = snap.diceAtk || [];
+            const safeDiceDef = snap.diceDef || [];
 
             return {
                 finalAtk,
@@ -183,8 +186,8 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
                 baseAtk: 0, equipAtk: 0, diceAtkString: '', diceDefString: '', // unused in snapshot mode display
                 isSnapshot: true,
                 
-                diceAtkStr: snap.diceAtk.length > 0 ? `+${snap.diceAtk.join('+')}` : '',
-                diceDefStr: (snap.diceDef || []).length > 0 ? `+${snap.diceDef.join('+')}` : '',
+                diceAtkStr: safeDiceAtk.length > 0 ? `+${safeDiceAtk.join('+')}` : '',
+                diceDefStr: safeDiceDef.length > 0 ? `+${safeDiceDef.join('+')}` : '',
                 breakdownAtk: `(${snap.baseAtk} + ${snap.equipAtk})`,
                 breakdownDef: `(${snap.baseDef} + ${snap.equipDef})`,
                 
@@ -826,7 +829,7 @@ export default function BattlegroundPage() {
     <>
       <AlertDialog open={confirmation.show} onOpenChange={(open) => !open && setConfirmation({show: false, action: null})}>
         <AlertDialogContent>
-            <AlertDialogHeader><DialogTitle>確認行動？</DialogTitle><AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription></AlertDialogHeader>
+            <DialogHeader><DialogTitle>確認行動？</DialogTitle><AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription></DialogHeader>
             <AlertDialogFooter>
                 <AlertDialogCancel onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
                 <AlertDialogAction onClick={() => { confirmation.action?.(); setConfirmation({show: false, action: null}); }}>確認繼續</AlertDialogAction>
