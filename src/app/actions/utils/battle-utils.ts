@@ -43,6 +43,10 @@ export async function calculateStatsFromEquipment(db: FirebaseFirestore.Firestor
         def: baseStats.def + equipDef,
         diceAtk,
         diceDef,
+        baseAtk: baseStats.atk,
+        equipAtk,
+        baseDef: baseStats.def,
+        equipDef,
     };
 }
 

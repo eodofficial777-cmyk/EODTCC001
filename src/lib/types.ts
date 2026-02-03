@@ -292,6 +292,10 @@ export interface RtdbParticipant {
     def: number;
     diceAtk: string[];
     diceDef: string[];
+    baseAtk: number;
+    equipAtk: number;
+    baseDef: number;
+    equipDef: number;
   };
   buffs: ActiveBuff[];
   cooldowns: Record<string, number>;

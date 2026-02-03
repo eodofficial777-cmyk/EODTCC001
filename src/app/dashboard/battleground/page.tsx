@@ -143,7 +143,7 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
     }, [battle?.id])
 
 
-    if (!battle || (battle.status !== 'preparing' && battle.status !== 'active')) {
+    if (!battle || (battle.status !== 'ended' && battle.status !== 'closed')) {
         return (
              <Card>
                 <CardHeader className="text-center p-4">
@@ -198,13 +198,22 @@ const PlayerStatus = ({
             });
             const atkBuffPercent = (atkMultiplier - 1) * 100;
             const incomingDamagePercent = (incomingDamageMultiplier - 1) * 100;
-            const diceAtkString = snapshot.diceAtk.length > 0 ? `+${snapshot.diceAtk.join('+')}` : '';
-            const diceDefString = snapshot.diceDef.length > 0 ? `+${snapshot.diceDef.join('+')}` : '';
+            const diceAtkString = snapshot.diceAtk.join('+');
+            const diceDefString = snapshot.diceDef.join('+');
 
             return {
-                finalAtk: snapshot.atk, baseAtk: 0, equipAtk: 0, diceAtkString, atkBuffPercent,
-                finalDef: snapshot.def, baseDef: 0, equipDef: 0, diceDefString, incomingDamagePercent,
-                finalHP: snapshot.maxHp, isSnapshot: true
+                finalAtk: snapshot.atk, 
+                baseAtk: snapshot.baseAtk, 
+                equipAtk: snapshot.equipAtk, 
+                diceAtkString, 
+                atkBuffPercent,
+                finalDef: snapshot.def, 
+                baseDef: snapshot.baseDef, 
+                equipDef: snapshot.equipDef, 
+                diceDefString, 
+                incomingDamagePercent,
+                finalHP: snapshot.maxHp, 
+                isSnapshot: true
             };
         } else {
              // Before first action, calculate from live equipment for preview
@@ -215,7 +224,7 @@ const PlayerStatus = ({
             let diceAtkParts: string[] = [];
             let diceDefParts: string[] = [];
             
-            const equippedItems = rtdbParticipant?.isLocked ? [] : (fsEquippedItems || []);
+            const equippedItems = fsEquippedItems || [];
             
             equippedItems.forEach(itemId => {
                 const item = allItems.find(i => i.id === itemId);
@@ -279,8 +288,9 @@ const PlayerStatus = ({
                    <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Sword className="h-4 w-4" /> 攻擊力</div>
                         <div className="font-mono text-lg font-bold">
-                            {`${finalAtk}${diceAtkString}`} 
-                            {!isSnapshot && <span className="text-sm font-normal text-muted-foreground"> ({baseAtk} + {equipAtk})</span>}
+                            {finalAtk}
+                            {diceAtkString && `+${diceAtkString}`}
+                            <span className="text-sm font-normal text-muted-foreground"> ({baseAtk} + {equipAtk})</span>
                             {atkBuffPercent !== 0 && (
                                 <span className={cn("text-sm font-normal", atkBuffPercent > 0 ? "text-green-400" : "text-red-400")}>
                                     {atkBuffPercent > 0 ? ` +${atkBuffPercent.toFixed(0)}%` : ` ${atkBuffPercent.toFixed(0)}%`}
@@ -291,8 +301,9 @@ const PlayerStatus = ({
                     <div className="flex flex-col gap-1 border p-2 rounded-md">
                         <div className="flex items-center gap-2 text-muted-foreground"><Shield className="h-4 w-4" /> 防禦力</div>
                          <div className="font-mono text-lg font-bold">
-                            {`${finalDef}${diceDefString}`}
-                             {!isSnapshot && <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef})</span>}
+                            {finalDef}
+                            {diceDefString && `+${diceDefString}`}
+                            <span className="text-sm font-normal text-muted-foreground"> ({baseDef} + {equipDef})</span>
                              {incomingDamagePercent !== 0 && (
                                 <span className={cn("text-sm font-normal", incomingDamagePercent > 0 ? "text-red-400" : "text-green-400")}>
                                     (受到傷害 {incomingDamagePercent > 0 ? `+${incomingDamagePercent.toFixed(0)}%` : `${incomingDamagePercent.toFixed(0)}%`})
