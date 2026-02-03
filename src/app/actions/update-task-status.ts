@@ -125,8 +125,10 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
             const seasonRef = adminDb.collection('war-seasons').doc('current');
             const seasonUpdate: { [key: string]: any } = { 
                 [`${factionToContributeTo}.rawScore`]: FieldValue.increment(task.honorPointsAwarded),
-                [`${factionToContributeTo}.activePlayers`]: FieldValue.arrayUnion(task.userId)
             };
+            if (task.userFactionId !== 'wanderer') {
+                seasonUpdate[`${factionToContributeTo}.activePlayers`] = FieldValue.arrayUnion(task.userId);
+            }
             transaction.update(seasonRef, seasonUpdate);
         }
       }
