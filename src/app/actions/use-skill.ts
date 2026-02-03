@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -81,9 +80,9 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         db.collection('skills').doc(skillId).get()
     ]);
 
-    if (!userSnap.exists()) throw new Error('找不到您的角色資料。');
-    if (!battleSnap.exists()) throw new Error('找不到指定的戰場。');
-    if (!skillSnap.exists()) throw new Error('找不到指定的技能。');
+    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
+    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
+    if (!skillSnap.exists) throw new Error('找不到指定的技能。');
 
     const user = userSnap.data() as User;
     const battle = battleSnap.data() as CombatEncounter;

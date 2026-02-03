@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -82,9 +81,9 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         db.collection('combatEncounters').doc(battleId).get(),
     ]);
         
-    if (!userSnap.exists()) throw new Error('找不到您的角色資料。');
-    if (!itemSnap.exists()) throw new Error('找不到該道具。');
-    if (!battleSnap.exists()) throw new Error('找不到指定的戰場。');
+    if (!userSnap.exists) throw new Error('找不到您的角色資料。');
+    if (!itemSnap.exists) throw new Error('找不到該道具。');
+    if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
 
     const user = userSnap.data() as User;
     const item = itemSnap.data() as Item;
