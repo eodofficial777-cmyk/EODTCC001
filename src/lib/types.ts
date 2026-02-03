@@ -232,6 +232,7 @@ export interface CombatLog {
   encounterId: string;
   userId: string; // The user who performed the action
   userFaction: string;
+  roleName?: string;
   logData: string;
   timestamp: any;
   turn: number;
