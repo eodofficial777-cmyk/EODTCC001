@@ -75,7 +75,7 @@ const registerSchema = z.object({
   plurkAccount: z
     .string()
     .url('請輸入有效的網址')
-    .startsWith('https://www.plurk.com/', '噗浪帳號必須以 https://www.plurk.com/ 開頭'),
+    .startsWith('https://www.plurk.com/', '噗浪帳號必須是噗浪的個人頁面網址 (開頭為 https://www.plurk.com/)'),
   
   avatarType: z.enum(['url', 'upload']),
   avatarUrl: z.string().optional(),
@@ -85,24 +85,30 @@ const registerSchema = z.object({
   characterSheetUrl: z.string().optional(),
   characterSheetFile: fileSchema,
 }).superRefine((data, ctx) => {
-    if (data.avatarType === 'url' && (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success || data.avatarUrl === 'https://images.plurk.com/')) {
-        ctx.addIssue({ code: 'custom', message: '請輸入有效的大頭貼網址', path: ['avatarUrl'] });
-    }
-    if (data.avatarType === 'upload' && !data.avatarFile) {
-        ctx.addIssue({ code: 'custom', message: '請選擇一個大頭貼檔案', path: ['avatarFile'] });
-    }
-    if (data.avatarFile && data.avatarFile.size > MAX_FILE_SIZE) {
-        ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['avatarFile'] });
+    // Avatar validation
+    if (data.avatarType === 'url') {
+        if (!data.avatarUrl || !urlSchema.safeParse(data.avatarUrl).success || data.avatarUrl === 'https://images.plurk.com/') {
+             ctx.addIssue({ code: 'custom', message: '請輸入有效的大頭貼網址', path: ['avatarUrl'] });
+        }
+    } else { // avatarType === 'upload'
+        if (!data.avatarFile) {
+            ctx.addIssue({ code: 'custom', message: '請選擇一個大頭貼檔案', path: ['avatarFile'] });
+        } else if (data.avatarFile.size > MAX_FILE_SIZE) {
+            ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 5MB`, path: ['avatarFile'] });
+        }
     }
 
-    if (data.characterSheetType === 'url' && (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success || data.characterSheetUrl === 'https://images.plurk.com/')) {
-        ctx.addIssue({ code: 'custom', message: '請輸入有效的角色卡網址', path: ['characterSheetUrl'] });
-    }
-    if (data.characterSheetType === 'upload' && !data.characterSheetFile) {
-        ctx.addIssue({ code: 'custom', message: '請選擇一個角色卡檔案', path: ['characterSheetFile'] });
-    }
-    if (data.characterSheetFile && data.characterSheetFile.size > MAX_FILE_SIZE) {
-        ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 ${MAX_FILE_SIZE / 1024 / 1024}MB`, path: ['characterSheetFile'] });
+    // Character Sheet validation
+    if (data.characterSheetType === 'url') {
+        if (!data.characterSheetUrl || !urlSchema.safeParse(data.characterSheetUrl).success || data.characterSheetUrl === 'https://images.plurk.com/') {
+            ctx.addIssue({ code: 'custom', message: '請輸入有效的角色卡網址', path: ['characterSheetUrl'] });
+        }
+    } else { // characterSheetType === 'upload'
+        if (!data.characterSheetFile) {
+            ctx.addIssue({ code: 'custom', message: '請選擇一個角色卡檔案', path: ['characterSheetFile'] });
+        } else if (data.characterSheetFile.size > MAX_FILE_SIZE) {
+            ctx.addIssue({ code: 'custom', message: `檔案大小不能超過 5MB`, path: ['characterSheetFile'] });
+        }
     }
 });
 
@@ -214,7 +220,7 @@ export default function AuthPage() {
     } catch (error: any) {
       console.error('註冊失敗:', error);
       let description = '發生未知錯誤，請稍後再試。';
-      if (error.code === 'auth/email-already-exists') {
+      if (error.code === 'auth/email-already-in-use') {
          description = '此登入帳號已被使用，請更換一個新的帳號。';
       } else if (error.code === 'auth/weak-password') {
          description = '密碼強度不足，請設定更長的密碼。';
@@ -500,6 +506,9 @@ export default function AuthPage() {
                                 )} />
                           </TabsContent>
                         </Tabs>
+                         <FormDescription>
+                            建議使用正方形或官方提供之大頭貼框。上傳大小限制為5MB。
+                        </FormDescription>
                       </FormItem>
                     )}
                   />
@@ -532,6 +541,9 @@ export default function AuthPage() {
                                 )} />
                           </TabsContent>
                         </Tabs>
+                        <FormDescription>
+                            上傳大小限制為5MB。
+                        </FormDescription>
                       </FormItem>
                     )}
                   />
