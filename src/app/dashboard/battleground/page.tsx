@@ -198,8 +198,8 @@ const PlayerStatus = ({
             });
             const atkBuffPercent = (atkMultiplier - 1) * 100;
             const incomingDamagePercent = (incomingDamageMultiplier - 1) * 100;
-            const diceAtkString = snapshot.diceAtk.join('+');
-            const diceDefString = snapshot.diceDef.join('+');
+            const diceAtkString = (snapshot.diceAtk || []).join('+');
+            const diceDefString = (snapshot.diceDef || []).join('+');
 
             return {
                 finalAtk: snapshot.atk, 
