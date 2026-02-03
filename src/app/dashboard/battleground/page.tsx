@@ -467,7 +467,7 @@ export default function BattlegroundPage() {
 
   const refreshBattleData = useCallback(async () => {
     if (!firestore) {
-        setIsBattleLoading(false); // 如果沒有 firestore，也要關掉 loading
+        setIsBattleLoading(false);
         return; 
     }
     
@@ -487,7 +487,6 @@ export default function BattlegroundPage() {
         console.error("Failed to fetch battle data", e);
         toast({ variant: 'destructive', title: '錯誤', description: '無法讀取戰場資料' });
     } finally {
-        // 無論成功失敗，一定要關閉 Loading
         setIsBattleLoading(false);
     }
   }, [firestore, toast]);
@@ -498,7 +497,7 @@ export default function BattlegroundPage() {
     }
   }, [refreshBattleData, firestore]);
 
-  // --- RTDB Listeners (這些保持不變，因為這是免費/低成本的) ---
+  // RTDB Listeners
   useEffect(() => {
       if (!database || !user || !currentBattleId) {
           setRtdbParticipantState(null);
@@ -507,12 +506,20 @@ export default function BattlegroundPage() {
       }
       setIsRtdbParticipantLoading(true);
       const participantRef = ref(database, `battle_state/${currentBattleId}/participants/${user.uid}`);
-      const unsubscribe = onValue(participantRef, (snapshot) => {
-          setRtdbParticipantState(snapshot.exists() ? snapshot.val() : null);
-          setIsRtdbParticipantLoading(false);
-      });
+      const unsubscribe = onValue(
+          participantRef, 
+          (snapshot) => {
+              setRtdbParticipantState(snapshot.exists() ? snapshot.val() : null);
+              setIsRtdbParticipantLoading(false); // Success case
+          },
+          (error) => {
+              console.error("RTDB Participant read failed:", error);
+              toast({ variant: 'destructive', title: '錯誤', description: '無法讀取您的即時戰鬥狀態。' });
+              setIsRtdbParticipantLoading(false); // Error case
+          }
+      );
       return () => off(participantRef, 'value', unsubscribe);
-  }, [database, user, currentBattleId]);
+  }, [database, user, currentBattleId, toast]);
 
   useEffect(() => {
       if (!database || !currentBattleId) {
@@ -527,17 +534,14 @@ export default function BattlegroundPage() {
   }, [database, currentBattleId]);
   
   useEffect(() => {
-    // 1. If user data is still loading, wait.
     if (isUserDataLoading) return;
 
-    // 2. If user data is loaded but essential IDs are missing, stop loading and exit.
     if (!userData?.factionId || !userData?.raceId) {
         setIsStaticDataLoading(false);
         return;
     }
 
     async function fetchStaticData() {
-        // Set loading true only when we are about to fetch.
         setIsStaticDataLoading(true);
         
         const fid = userData?.factionId;
@@ -556,7 +560,6 @@ export default function BattlegroundPage() {
             }
         }
         
-        // Ensure loading is always set to false after the operation.
         setIsStaticDataLoading(false);
     }
 
@@ -601,7 +604,6 @@ export default function BattlegroundPage() {
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [itemMenuOpen, setItemMenuOpen] = useState(false);
   
-  // 🔥 改用 battleStaticData 讀取靜態設定 (例如一開始的裝備)
   const fsParticipantData = useMemo(() => battleStaticData?.participants?.[user?.uid ?? ''], [battleStaticData, user]);
 
   useEffect(() => {
@@ -640,13 +642,11 @@ export default function BattlegroundPage() {
   }, [battleStaticData]);
 
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
-  // 使用 battleStaticData 判斷狀態
   const isBattleActive = battleStaticData && !['ended', 'closed'].includes(battleStaticData.status) && !isBattleTimeOver;
   const isEquipmentLocked = rtdbParticipantState?.isLocked ?? false;
   
   const hasFallen = rtdbParticipantState?.currentHp !== undefined && rtdbParticipantState.currentHp <= 0;
 
-  // 判斷當前顯示的裝備列表 (如果沒有戰鬥，顯示使用者倉庫裝備)
   const currentEquippedItems = userData?.equipment || [];
 
   const handleToggleEquip = async (itemId: string) => {
@@ -797,7 +797,6 @@ export default function BattlegroundPage() {
   };
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
-      // 這裡理論上只有在戰鬥前或支援未選定時才會出現，所以對 battleStaticData 更新的需求不高
       if (!isWanderer || battleStaticData?.status === 'ended' || fsParticipantData?.supportedFaction || !user || !battleStaticData || !firestore || !userData) return;
       const battleDocRef = doc(firestore, 'combatEncounters', battleStaticData.id);
       const updateData = {
@@ -807,7 +806,6 @@ export default function BattlegroundPage() {
       };
       try {
         await updateDoc(battleDocRef, updateData);
-        // 手動刷新一次靜態資料，以更新支援狀態
         refreshBattleData();
       } catch (serverError: any) {
         const permissionError = new FirestorePermissionError({ path: battleDocRef.path, operation: 'update', requestResourceData: updateData });
@@ -817,7 +815,6 @@ export default function BattlegroundPage() {
   }
   
   const { yeluMonsters, associationMonsters, commonMonsters } = useMemo(() => {
-    // 這裡改用 battleStaticData
     if (!battleStaticData?.monsters) return { yeluMonsters: [], associationMonsters: [], commonMonsters: [] };
     return {
         yeluMonsters: battleStaticData.monsters.filter(m => m.factionId === 'yelu'),
@@ -831,7 +828,6 @@ export default function BattlegroundPage() {
         const playerTargetFaction = (userData?.factionId === 'wanderer') ? fsParticipantData?.supportedFaction : userData.factionId;
         if (!playerTargetFaction) return [];
         const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
-        // 使用 RTDB 的血量來過濾
         return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
    }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
