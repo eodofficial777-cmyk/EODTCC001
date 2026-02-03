@@ -75,15 +75,21 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
     useEffect(() => {
         if (!battle) return;
-        // 如果狀態不是 preparing 或 active，通常代表結束或未開始，不倒數
-        if (battle.status !== 'preparing' && battle.status !== 'active') return;
+        
+        if (battle.status !== 'preparing' && battle.status !== 'active') {
+             if (!['ended', 'closed'].includes(battle.status)) {
+                // It's not ended or closed, but also not preparing or active. Treat as active for timer.
+             } else {
+                return; // Stop if ended or closed
+             }
+        }
 
         let targetTime: Date | null = null;
         if (battle.status === 'preparing' && battle.preparationEndTime) {
             targetTime = typeof battle.preparationEndTime.toDate === 'function' 
                 ? battle.preparationEndTime.toDate() 
                 : new Date(battle.preparationEndTime as any);
-        } else if (battle.status === 'active' && battle.startTime) {
+        } else if (battle.startTime) { // Fallback for active or undefined status
             const startTime = typeof battle.startTime.toDate === 'function' 
                 ? battle.startTime.toDate() 
                 : new Date(battle.startTime as any);
@@ -178,7 +184,7 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
                 isSnapshot: true,
                 
                 diceAtkStr: snap.diceAtk.length > 0 ? `+${snap.diceAtk.join('+')}` : '',
-                diceDefStr: snap.diceDef.length > 0 ? `+${snap.diceDef.join('+')}` : '',
+                diceDefStr: (snap.diceDef || []).length > 0 ? `+${snap.diceDef.join('+')}` : '',
                 breakdownAtk: `(${snap.baseAtk} + ${snap.equipAtk})`,
                 breakdownDef: `(${snap.baseDef} + ${snap.equipDef})`,
                 
@@ -195,7 +201,6 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
             let diceAtkParts: string[] = [];
             let diceDefParts: string[] = [];
             
-            // 讀取當前選擇的裝備 (優先看 Firestore 戰場紀錄的裝備，如果沒有戰鬥則看 User 倉庫)
             const equippedItems = fsEquippedItems || userData.equipment || [];
             
             equippedItems.forEach(itemId => {
@@ -235,7 +240,6 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
     if (!userData) return <Skeleton className="h-48 w-full" />;
 
     const maxHP = finalHP;
-    // 如果 RTDB 有血量就用 RTDB 的，不然就用算出來的最大血量 (準備階段)
     const currentHP = rtdbParticipant?.currentHp ?? maxHP;
 
     return (
@@ -605,7 +609,7 @@ export default function BattlegroundPage() {
   const isBattleTimeOver = battleEndTime ? new Date() > battleEndTime : false;
   // 使用 battleStaticData 判斷狀態
   const isBattleActive = battleStaticData && !['ended', 'closed'].includes(battleStaticData.status) && !isBattleTimeOver;
-  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? fsParticipantData?.isEquipmentLocked ?? false;
+  const isEquipmentLocked = rtdbParticipantState?.isLocked ?? false;
   
   const hasFallen = rtdbParticipantState?.currentHp !== undefined && rtdbParticipantState.currentHp <= 0;
 
@@ -614,7 +618,7 @@ export default function BattlegroundPage() {
 
   const handleToggleEquip = async (itemId: string) => {
     const item = allItems?.find(i => i.id === itemId);
-    if (item?.raceId && item.raceId !== 'common' && item.raceId !== userData?.raceId) {
+    if (item?.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId) {
         toast({ variant: 'destructive', title: '無法裝備', description: `此裝備限定 ${item.raceId} 種族。` });
         return;
     }
@@ -880,7 +884,7 @@ export default function BattlegroundPage() {
             <Tabs defaultValue="equipment" className="w-full"><TabsList className="grid w-full grid-cols-3"><TabsTrigger value="equipment">裝備</TabsTrigger><TabsTrigger value="items">道具</TabsTrigger><TabsTrigger value="skills">技能</TabsTrigger></TabsList>
                 <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => {
                     const isEquipped = currentEquippedItems.includes(item.id);
-                    const isRaceMismatch = item.raceId && item.raceId !== 'common' && item.raceId !== userData?.raceId;
+                    const isRaceMismatch = item.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId;
                     return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{isRaceMismatch && <p className={cn("text-xs mt-1 text-red-500 font-bold")}>種族限制: {item.raceId}</p>}<div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)
                 }) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
                 <TabsContent value="items" className="mt-4"><Card><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div><span className="text-sm text-muted-foreground font-mono">x{count}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的戰鬥道具。</p>}</CardContent></Card></TabsContent>
