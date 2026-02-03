@@ -829,7 +829,10 @@ export default function BattlegroundPage() {
     <>
       <AlertDialog open={confirmation.show} onOpenChange={(open) => !open && setConfirmation({show: false, action: null})}>
         <AlertDialogContent>
-            <DialogHeader><DialogTitle>確認行動？</DialogTitle><AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription></DialogHeader>
+            <AlertDialogHeader>
+                <AlertDialogTitle>確認行動？</AlertDialogTitle>
+                <AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription>
+            </AlertDialogHeader>
             <AlertDialogFooter>
                 <AlertDialogCancel onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
                 <AlertDialogAction onClick={() => { confirmation.action?.(); setConfirmation({show: false, action: null}); }}>確認繼續</AlertDialogAction>
