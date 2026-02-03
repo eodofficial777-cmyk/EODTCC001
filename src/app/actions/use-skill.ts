@@ -188,7 +188,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
           
           await monsterRef.transaction((currentHp) => (currentHp || 0) - dmg < 0 ? 0 : (currentHp || 0) - dmg);
           totalDamageDealtThisAction += dmg;
-          logMessages.push(`對魔物造成 ${dmg} 點傷害。`);
+          logMessages.push(`對災獸造成 ${dmg} 點傷害。`);
           break;
         }
         case 'CHANCE_DMG': {

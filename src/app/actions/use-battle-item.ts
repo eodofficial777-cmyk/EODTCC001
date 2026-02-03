@@ -190,7 +190,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                     await monsterRef.transaction((currentMonsterHp) => (currentMonsterHp || 0) - dmg < 0 ? 0 : (currentMonsterHp || 0) - dmg);
                     totalDamageDealtThisAction += dmg;
                 }
-                logMessages.push(`對魔物造成了 ${dmg} 點傷害。`);
+                logMessages.push(`對災獸造成了 ${dmg} 點傷害。`);
                 break;
             }
             case 'ATK_BUFF':
