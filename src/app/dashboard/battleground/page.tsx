@@ -465,9 +465,12 @@ export default function BattlegroundPage() {
   const [isRtdbParticipantLoading, setIsRtdbParticipantLoading] = useState(true);
   const [rtdbMonstersState, setRtdbMonstersState] = useState<Record<string, number> | null>(null);
 
-  // 🔥 關鍵修改：refreshBattleData 使用 getDoc (Fetch Once)
   const refreshBattleData = useCallback(async () => {
-    if (!firestore) return;
+    if (!firestore) {
+        setIsBattleLoading(false); // 如果沒有 firestore，也要關掉 loading
+        return; 
+    }
+    
     setIsBattleLoading(true);
     try {
         const q = firestoreQuery(collection(firestore, 'combatEncounters'), orderBy('startTime', 'desc'), limit(1));
@@ -480,16 +483,20 @@ export default function BattlegroundPage() {
             setBattleStaticData(null);
             setCurrentBattleId(null);
         }
-    } catch (e) {
+    } catch (e: any) {
         console.error("Failed to fetch battle data", e);
+        toast({ variant: 'destructive', title: '錯誤', description: '無法讀取戰場資料' });
     } finally {
+        // 無論成功失敗，一定要關閉 Loading
         setIsBattleLoading(false);
     }
-  }, [firestore]);
+  }, [firestore, toast]);
 
   useEffect(() => {
-    refreshBattleData();
-  }, [refreshBattleData]);
+    if (firestore) {
+        refreshBattleData();
+    }
+  }, [refreshBattleData, firestore]);
 
   // --- RTDB Listeners (這些保持不變，因為這是免費/低成本的) ---
   useEffect(() => {
@@ -518,21 +525,44 @@ export default function BattlegroundPage() {
       });
       return () => off(monstersRef, 'value', unsubscribe);
   }, [database, currentBattleId]);
-
-  const factionId = userData?.factionId;
-  const raceId = userData?.raceId;
-
+  
   useEffect(() => {
+    // 1. If user data is still loading, wait.
+    if (isUserDataLoading) return;
+
+    // 2. If user data is loaded but essential IDs are missing, stop loading and exit.
+    if (!userData?.factionId || !userData?.raceId) {
+        setIsStaticDataLoading(false);
+        return;
+    }
+
     async function fetchStaticData() {
-        if (!factionId || !raceId) return;
+        // Set loading true only when we are about to fetch.
         setIsStaticDataLoading(true);
-        const { data, error } = await getGameData({ factionId, raceId });
-        if (error) toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
-        else if (data) setStaticData({ items: data.items, skills: data.skills });
+        
+        const fid = userData?.factionId;
+        const rid = userData?.raceId;
+
+        if (fid && rid) {
+             const { data, error } = await getGameData({ 
+                factionId: fid, 
+                raceId: rid 
+            });
+            
+            if (error) {
+                toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+            } else if (data) {
+                setStaticData({ items: data.items, skills: data.skills });
+            }
+        }
+        
+        // Ensure loading is always set to false after the operation.
         setIsStaticDataLoading(false);
     }
+
     fetchStaticData();
-  }, [factionId, raceId, toast]);
+  }, [userData, isUserDataLoading, toast]);
+
 
   const allItems = staticData?.items;
   const availableSkills = staticData?.skills;
