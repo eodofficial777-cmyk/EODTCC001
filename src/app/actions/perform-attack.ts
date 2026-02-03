@@ -2,16 +2,15 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, Item, CombatEncounter, Monster, ActiveBuff, Participant, AttributeEffect } from '@/lib/types';
+import type { User, CombatEncounter, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
+import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
 
 interface PerformAttackPayload {
   userId: string;
   battleId: string;
   targetMonsterId: string;
-  equippedItemIds: string[];
-  supportedFaction: 'yelu' | 'association' | null;
 }
 
 export interface PerformAttackResult {
@@ -55,239 +54,160 @@ function parseMonsterAtk(atkString: string | undefined): number {
 
 
 export async function performAttack(payload: PerformAttackPayload): Promise<PerformAttackResult> {
-  const { userId, battleId, targetMonsterId, equippedItemIds, supportedFaction } = payload;
+  const { userId, battleId, targetMonsterId } = payload;
   if (!userId || !battleId || !targetMonsterId) {
     return { success: false, error: '缺少必要的戰鬥資訊。' };
   }
 
   const db = getAdminDb();
-  const rtdbAdmin = getAdminRtdb();
-  const userRef = db.collection('users').doc(userId);
-  const battleRef = db.collection('combatEncounters').doc(battleId);
-  const rtdbMonsterRef = rtdbAdmin.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+  const rtdb = getAdminRtdb();
   
   let updatedUserDataForCheck: User | null = null;
 
   try {
-    const battleSnapForHp = await battleRef.get();
-    if (!battleSnapForHp.exists) throw new Error('找不到指定的戰場資料。');
-    const battleForHp = battleSnapForHp.data() as CombatEncounter;
-    const participantForHp = battleForHp.participants?.[userId];
-    const userSnapForHp = await userRef.get();
-    if (!userSnapForHp.exists) throw new Error('找不到您的角色資料。');
-    const userForHp = userSnapForHp.data() as User;
+    const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
+    const monsterRtdbRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
-    let maxHP = userForHp.attributes.hp;
-    const itemsForHpCalc = participantForHp?.equippedItems || equippedItemIds;
-    if (itemsForHpCalc.length > 0) {
-        const itemDocs = await Promise.all(itemsForHpCalc.map(id => db.collection('items').doc(id).get()));
-        itemDocs.forEach(itemDoc => {
-            if (itemDoc.exists) {
-                const itemData = itemDoc.data() as Item;
-                itemData.effects?.forEach(eff => {
-                     const effect = eff as AttributeEffect;
-                     if(effect.attribute === 'hp' && effect.operator === '+') {
-                        maxHP += Number(effect.value);
-                    }
-                });
-            }
-        });
+    // 1. Initialize & get RTDB state
+    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+
+    // 2. Read other necessary docs
+    const [userSnap, battleSnap, monsterHpSnap] = await Promise.all([
+        db.collection('users').doc(userId).get(),
+        db.collection('combatEncounters').doc(battleId).get(),
+        monsterRtdbRef.get()
+    ]);
+    
+    if (!userSnap.exists()) throw new Error('找不到您的角色資料。');
+    if (!battleSnap.exists()) throw new Error('找不到指定的戰場。');
+
+    const user = userSnap.data() as User;
+    const battle = battleSnap.data() as CombatEncounter;
+    const now = new Date();
+    
+    // 3. Pre-action checks
+    if (user.lastBattleActionTime) {
+      const lastActionDate = user.lastBattleActionTime.toDate();
+      const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
+      if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
+        const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
+        throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
+      }
+    }
+    
+    if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
+    if (rtdbParticipant.currentHp <= 0) throw new Error('您的HP已歸零，無法行動。');
+
+    const targetMonsterIndex = battle.monsters.findIndex(m => m.monsterId === targetMonsterId);
+    if (targetMonsterIndex === -1) throw new Error('找不到指定的目標。');
+    const targetMonster = { ...battle.monsters[targetMonsterIndex] };
+    const currentMonsterHp = monsterHpSnap.exists() ? monsterHpSnap.val() : targetMonster.hp;
+    if (currentMonsterHp <= 0) throw new Error('目標已經被擊敗了。');
+    
+    const hpBeforeAttack = rtdbParticipant.currentHp;
+    
+    // 4. First Action Logic & Stat Snapshot
+    if (!rtdbParticipant.isLocked) {
+        const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
+        const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+        
+        rtdbParticipant.snapshotStats = snapshotStats;
+        rtdbParticipant.currentHp = snapshotStats.maxHp; // Set HP to max on first action
+        rtdbParticipant.isLocked = true;
+
+        const fsParticipantUpdate = { [`participants.${userId}.isEquipmentLocked`]: true };
+        await db.collection('combatEncounters').doc(battleId).update(fsParticipantUpdate);
     }
 
-    const { logMessage, playerDamage, monsterDamage, logEntry, newMonsterHP } = await db.runTransaction(async (transaction) => {
-      const [userDoc, battleDoc] = await Promise.all([
-        transaction.get(userRef),
-        transaction.get(battleRef)
-      ]);
+    const snapshotStats = rtdbParticipant.snapshotStats;
+    if (!snapshotStats) throw new Error("Participant stats snapshot not found. This indicates an error in the first action logic.");
 
-      if (!userDoc.exists) throw new Error('找不到您的角色資料。');
-      if (!battleDoc.exists) throw new Error('找不到指定的戰場。');
-
-      const user = userDoc.data() as User;
-      const battle = battleDoc.data() as CombatEncounter;
-      const now = new Date();
-
-      if (user.lastBattleActionTime) {
-        const lastActionDate = user.lastBattleActionTime.toDate();
-        const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
-        if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
-          const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
-          throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
-        }
-      }
-      
-      if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
-      
-      const targetMonsterIndex = battle.monsters.findIndex(m => m.monsterId === targetMonsterId);
-      if (targetMonsterIndex === -1) throw new Error('找不到指定的目標。');
-      
-      const targetMonster = { ...battle.monsters[targetMonsterIndex] };
-      if (targetMonster.hp <= 0) throw new Error('目標已經被擊敗了。');
-
-      let playerParticipantData = battle.participants?.[userId];
-      if (!playerParticipantData) {
-        playerParticipantData = {
-          hp: maxHP,
-          roleName: user.roleName,
-          factionId: user.factionId,
-          equippedItems: equippedItemIds,
-          activeBuffs: [],
-          skillCooldowns: {},
-        };
-      } else {
-        playerParticipantData.activeBuffs = playerParticipantData.activeBuffs || [];
-        playerParticipantData.skillCooldowns = playerParticipantData.skillCooldowns || {};
-      }
-
-      if (playerParticipantData.hp <= 0) throw new Error('您的HP已歸零，無法行動。');
-      const hpBeforeAttack = playerParticipantData.hp;
-
-      // --- REVISED DAMAGE CALCULATION ---
-
-      const currentEquippedItemIds = playerParticipantData.equippedItems || [];
-      const itemRefs = currentEquippedItemIds.map(id => db.collection('items').doc(id));
-      const itemDocs = await Promise.all(itemRefs.map(ref => transaction.get(ref)));
-      const equippedItems = itemDocs.map(doc => doc.data() as Item).filter(Boolean);
-
-      const baseAtk = user.attributes.atk;
-      let flatAtkBonus = 0;
-      let atkMultiplier = 1.0;
-      const diceAtkStrings: string[] = [];
-
-      equippedItems.forEach(item => {
-        item.effects?.forEach(effect => {
-          if ('attribute' in effect && effect.attribute === 'atk') {
-            const attrEffect = effect as AttributeEffect;
-            if (attrEffect.operator === '+') flatAtkBonus += Number(attrEffect.value);
-            else if (attrEffect.operator === '*') atkMultiplier *= Number(attrEffect.value);
-            else if (attrEffect.operator === 'd') diceAtkStrings.push(String(attrEffect.value));
-          }
-        });
-      });
-
-      (playerParticipantData.activeBuffs || []).forEach(buff => {
+    // 5. Damage Calculation using Snapshot Stats
+    let atkMultiplier = 1.0;
+    (rtdbParticipant.buffs || []).forEach(buff => {
         if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
         if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
-      });
-      
-      const totalDiceDamage = diceAtkStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    });
+    
+    const totalDiceDamage = snapshotStats.diceAtk.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const finalPlayerDamage = Math.round((snapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
 
-      const finalPlayerDamage = Math.round((baseAtk + flatAtkBonus + totalDiceDamage) * Math.max(0, atkMultiplier));
-      const newMonsterHP = Math.max(0, targetMonster.hp - finalPlayerDamage);
-      targetMonster.hp = newMonsterHP;
+    const newMonsterHP = Math.max(0, currentMonsterHp - finalPlayerDamage);
 
-      const baseDef = user.attributes.def;
-      let flatDefBonus = 0;
-      const diceDefStrings: string[] = [];
-      
-      equippedItems.forEach(item => {
-        item.effects?.forEach(effect => {
-          if ('attribute' in effect && effect.attribute === 'def') {
-            const attrEffect = effect as AttributeEffect;
-            if (attrEffect.operator === '+') flatDefBonus += Number(attrEffect.value);
-            if (attrEffect.operator === 'd') diceDefStrings.push(String(attrEffect.value));
-          }
-        });
-      });
-      
-      const totalDiceDef = diceDefStrings.reduce((sum, diceString) => sum + parseDice(diceString), 0);
-      const finalPlayerDef = baseDef + flatDefBonus + totalDiceDef;
-      
-      let incomingDamageMultiplier = 1.0;
-      (playerParticipantData.activeBuffs || []).forEach(buff => {
+    // 6. Incoming Damage Calculation
+    let incomingDamageMultiplier = 1.0;
+    (rtdbParticipant.buffs || []).forEach(buff => {
         if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
         if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
-      });
+    });
 
-      const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
-      const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - finalPlayerDef) * Math.max(0, incomingDamageMultiplier));
-      playerParticipantData.hp = Math.max(0, playerParticipantData.hp - finalMonsterDamage);
-      
-      const updatedBuffs = (playerParticipantData.activeBuffs || [])
+    const totalDiceDef = snapshotStats.diceDef.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
+    const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - (snapshotStats.def + totalDiceDef)) * Math.max(0, incomingDamageMultiplier));
+    
+    let newPlayerHp = rtdbParticipant.currentHp - finalMonsterDamage;
+
+    // 7. Update Buffs and Cooldowns
+    const updatedBuffs = (rtdbParticipant.buffs || [])
         .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
         .filter(buff => buff.turnsLeft > 0);
         
-      const updatedCooldowns = { ...playerParticipantData.skillCooldowns };
-      for (const skillId in updatedCooldowns) {
+    const updatedCooldowns = { ...(rtdbParticipant.cooldowns || {}) };
+    for (const skillId in updatedCooldowns) {
         updatedCooldowns[skillId] = Math.max(0, updatedCooldowns[skillId] - 1);
-      }
-
-      const userUpdateData: { [key: string]: any } = {
-        'stats.combat_total_damage': FieldValue.increment(finalPlayerDamage),
-        'stats.combat_action_count': FieldValue.increment(1),
-        'lastBattleActionTime': FieldValue.serverTimestamp()
-      };
-
-      if (!user.battleLock) {
-        userUpdateData.battleLock = battleId;
-      }
-
-      if (user.lastParticipatedBattleId !== battleId) {
-        userUpdateData['stats.combat_participation_count'] = FieldValue.increment(1);
-        userUpdateData.lastParticipatedBattleId = battleId;
-      }
-      
-      if (hpBeforeAttack > 0 && playerParticipantData.hp <= 0) { 
-        userUpdateData['stats.combat_death_count'] = FieldValue.increment(1);
-      }
-
-      transaction.update(userRef, userUpdateData);
-      
-      // Prepare data for achievement check
-      updatedUserDataForCheck = { ...user };
-      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
-      updatedUserDataForCheck.stats.combat_total_damage = (user.stats?.combat_total_damage || 0) + finalPlayerDamage;
-      updatedUserDataForCheck.stats.combat_action_count = (user.stats?.combat_action_count || 0) + 1;
-      if (user.lastParticipatedBattleId !== battleId) {
-        updatedUserDataForCheck.stats.combat_participation_count = (user.stats?.combat_participation_count || 0) + 1;
-      }
-       if (hpBeforeAttack > 0 && playerParticipantData.hp <= 0) {
-        updatedUserDataForCheck.stats.combat_death_count = (user.stats?.combat_death_count || 0) + 1;
-      }
-
-
-      const updatedMonsters = [...battle.monsters];
-      updatedMonsters[targetMonsterIndex] = targetMonster;
-      
-      const updatedParticipantData: Participant = {
-        ...playerParticipantData,
-        hp: playerParticipantData.hp,
-        equippedItems: equippedItemIds,
-        activeBuffs: updatedBuffs,
-        skillCooldowns: updatedCooldowns,
-      };
-
-      if (user.factionId === 'wanderer' && supportedFaction) {
-        updatedParticipantData.supportedFaction = supportedFaction;
-      }
-      
-      transaction.update(battleRef, { 
-          monsters: updatedMonsters,
-          participants: { ...battle.participants, [userId]: updatedParticipantData },
-      });
-      
-      const logMessage = `${user.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
-      
-      const logEntry = {
-           encounterId: battleId,
-           userId: userId,
-           userFaction: user.factionId,
-           logData: logMessage,
-           timestamp: FieldValue.serverTimestamp(),
-           turn: battle.turn, 
-           type: 'player_attack',
-           damage: finalPlayerDamage,
-      };
-
-      return { logMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, logEntry, newMonsterHP };
-    });
+    }
     
-    await rtdbMonsterRef.set(newMonsterHP);
+    // 8. Prepare updates
+    const logMessage = `${user.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
 
-    if (logEntry) {
-        const battleLogRtdbRef = rtdbAdmin.ref(`battle_buffer/${battleId}`);
-        const rtdbLogEntry = { ...logEntry, timestamp: new Date().toISOString() };
-        await battleLogRtdbRef.push(rtdbLogEntry);
+    const rtdbUpdates = {
+      ...rtdbParticipant,
+      currentHp: newPlayerHp,
+      buffs: updatedBuffs,
+      cooldowns: updatedCooldowns,
+    };
+    await participantRtdbRef.set(rtdbUpdates);
+    await monsterRtdbRef.set(newMonsterHP);
+    
+    // Log entry for RTDB buffer
+    const logEntry = {
+       encounterId: battleId,
+       userId: userId,
+       userFaction: user.factionId,
+       logData: logMessage,
+       timestamp: new Date().toISOString(),
+       turn: battle.turn, 
+       type: 'player_attack',
+       damage: finalPlayerDamage,
+    };
+    await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
+    
+    // Update user stats in Firestore (non-blocking is fine here)
+    const userUpdateData: { [key: string]: any } = {
+      'stats.combat_total_damage': FieldValue.increment(finalPlayerDamage),
+      'stats.combat_action_count': FieldValue.increment(1),
+      lastBattleActionTime: FieldValue.serverTimestamp(),
+      battleLock: battle.id,
+    };
+    if (user.lastParticipatedBattleId !== battleId) {
+      userUpdateData['stats.combat_participation_count'] = FieldValue.increment(1);
+      userUpdateData.lastParticipatedBattleId = battleId;
+    }
+    if (hpBeforeAttack > 0 && newPlayerHp <= 0) { 
+      userUpdateData['stats.combat_death_count'] = FieldValue.increment(1);
+    }
+    await db.collection('users').doc(userId).update(userUpdateData);
+    
+    // Prepare data for achievement check
+    updatedUserDataForCheck = { ...user };
+    if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
+    updatedUserDataForCheck.stats.combat_total_damage = (user.stats?.combat_total_damage || 0) + finalPlayerDamage;
+    updatedUserDataForCheck.stats.combat_action_count = (user.stats?.combat_action_count || 0) + 1;
+    if (user.lastParticipatedBattleId !== battleId) {
+      updatedUserDataForCheck.stats.combat_participation_count = (user.stats?.combat_participation_count || 0) + 1;
+    }
+     if (hpBeforeAttack > 0 && newPlayerHp <= 0) {
+      updatedUserDataForCheck.stats.combat_death_count = (user.stats?.combat_death_count || 0) + 1;
     }
     
     let unlockedTitles: string[] = [];
@@ -295,9 +215,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
     }
     
-    return { success: true, logMessage, playerDamage, monsterDamage, unlockedTitles };
-  } catch (error: any)
-{
+    return { success: true, logMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, unlockedTitles };
+  } catch (error: any) {
     console.error('Attack failed:', error);
     return { success: false, error: error.message || '攻擊失敗，請稍後再試。' };
   }

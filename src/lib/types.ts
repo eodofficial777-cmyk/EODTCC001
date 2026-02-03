@@ -201,8 +201,7 @@ export interface Participant {
     factionId: string;
     equippedItems?: string[];
     supportedFaction?: 'yelu' | 'association';
-    activeBuffs?: ActiveBuff[];
-    skillCooldowns?: { [skillId: string]: number };
+    isEquipmentLocked?: boolean;
 }
 
 export interface EndOfBattleRewards {
@@ -284,4 +283,17 @@ export interface Faction {
     color: string;
 }
 
+export interface RtdbParticipant {
+  isLocked: boolean;
+  currentHp: number;
+  snapshotStats?: {
+    maxHp: number;
+    atk: number;
+    def: number;
+    diceAtk: string[];
+    diceDef: string[];
+  };
+  buffs: ActiveBuff[];
+  cooldowns: Record<string, number>;
+}
     
