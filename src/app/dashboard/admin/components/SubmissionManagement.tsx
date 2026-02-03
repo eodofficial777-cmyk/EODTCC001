@@ -106,39 +106,41 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
     const taskTypesMap = new Map(taskTypes.map(t => [t.id, t.name]));
 
     const fetchSubmissions = useCallback(async (currentUserName: string, currentStatus: typeof status, loadMore = false) => {
-        // If not loading more and no filters are set, clear everything and return.
+        // 1. 省流量邏輯：如果是「全新搜尋」且「沒有輸入名字」且「狀態是 all」，則不動作
+        // 這樣一進頁面不會載入任何東西，除非您切換狀態或輸入名字
         if (!loadMore && !currentUserName && currentStatus === 'all') {
             setSubmissions([]);
-            setLastVisibleId(null);
             setHasMore(false);
+            setIsLoading(false);
             return;
         }
-
+    
         if (loadMore) {
             setIsLoadingMore(true);
         } else {
             setIsLoading(true);
         }
-
+    
         try {
             const result = await getSubmissionsPaginated({
                 limit: 15,
                 lastVisibleId: loadMore ? lastVisibleId : null,
-                userName: currentUserName || undefined,
+                userName: currentUserName || undefined, // 傳遞名字給後端
                 status: currentStatus,
             });
+    
             if (result.error) throw new Error(result.error);
             
             if (loadMore) {
-                setSubmissions(prev => [...prev, ...result.tasks]);
+                setSubmissions(prev => [...prev, ...(result.tasks || [])]);
             } else {
-                setSubmissions(result.tasks);
+                setSubmissions(result.tasks || []);
             }
             
-            setLastVisibleId(result.lastDocId);
+            setLastVisibleId(result.lastDocId || null);
             setHasMore(!!result.lastDocId);
         } catch (e: any) {
-            toast({ variant: 'destructive', title: '讀取提交紀錄失敗', description: e.message });
+            toast({ variant: 'destructive', title: '搜尋失敗', description: e.message });
         } finally {
             setIsLoading(false);
             setIsLoadingMore(false);
