@@ -1,3 +1,4 @@
+
 'use server';
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, Item, AttributeEffect, RtdbParticipant, CombatEncounter } from '@/lib/types';
@@ -7,46 +8,79 @@ import type { User, Item, AttributeEffect, RtdbParticipant, CombatEncounter } fr
  * This is used to create the "stat snapshot" when a player first acts in battle.
  */
 export async function calculateStatsFromEquipment(db: FirebaseFirestore.Firestore, user: User, equippedItemIds: string[]) {
+    // 1. 基礎數值 with safety checks
     const baseStats = {
-        maxHp: user.attributes.hp,
-        atk: user.attributes.atk,
-        def: user.attributes.def,
+        maxHp: Number(user.attributes?.hp || 100),
+        atk: Number(user.attributes?.atk || 10),
+        def: Number(user.attributes?.def || 0),
     };
     
+    // 2. 準備變數
     let equipHp = 0;
     let equipAtk = 0;
     let equipDef = 0;
     const diceAtk: string[] = [];
     const diceDef: string[] = [];
 
-    if (equippedItemIds.length > 0) {
-        const itemDocs = await Promise.all(equippedItemIds.map(id => db.collection('items').doc(id).get()));
-        itemDocs.forEach(doc => {
-            if (!doc.exists) return;
-            const item = doc.data() as Item;
-            item.effects?.forEach(effect => {
-                if ('attribute' in effect) {
-                    const attrEffect = effect as AttributeEffect;
-                    if (attrEffect.attribute === 'hp' && attrEffect.operator === '+') equipHp += Number(attrEffect.value);
-                    if (attrEffect.attribute === 'atk' && attrEffect.operator === '+') equipAtk += Number(attrEffect.value);
-                    if (attrEffect.attribute === 'def' && attrEffect.operator === '+') equipDef += Number(attrEffect.value);
-                    if (attrEffect.attribute === 'atk' && attrEffect.operator === 'd') diceAtk.push(String(attrEffect.value));
-                    if (attrEffect.attribute === 'def' && attrEffect.operator === 'd') diceDef.push(String(attrEffect.value));
+    // 3. 實際去資料庫讀取裝備資料
+    if (equippedItemIds && equippedItemIds.length > 0) {
+        try {
+            // 使用 Promise.all 平行讀取所有裝備文件
+            const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id).get());
+            const itemSnaps = await Promise.all(itemRefs);
+
+            itemSnaps.forEach(snap => {
+                if (snap.exists) {
+                    const item = snap.data() as Item;
+                    
+                    if (item.effects) {
+                        item.effects.forEach(effect => {
+                            if ('attribute' in effect) {
+                                const attrEffect = effect as AttributeEffect;
+
+                                // 處理 A. 骰子 (d)
+                                if (attrEffect.operator === 'd') {
+                                    const diceStr = attrEffect.value as string;
+                                    if (attrEffect.attribute === 'atk') diceAtk.push(diceStr);
+                                    if (attrEffect.attribute === 'def') diceDef.push(diceStr);
+                                }
+
+                                // 處理 B. 固定數值 (+)
+                                if (attrEffect.operator === '+') {
+                                    const val = Number(attrEffect.value);
+                                    if (!isNaN(val)) {
+                                        if (attrEffect.attribute === 'atk') equipAtk += val;
+                                        if (attrEffect.attribute === 'def') equipDef += val;
+                                        if (attrEffect.attribute === 'hp') equipHp += val;
+                                    }
+                                }
+                            }
+                        });
+                    }
                 }
             });
-        });
+        } catch (error) {
+            console.error("Error calculating equipment stats:", error);
+        }
     }
 
+    // 4. 回傳詳細 breakdown
     return {
         maxHp: baseStats.maxHp + equipHp,
+        
+        // 總固定值 (Base + Equip Flat)
         atk: baseStats.atk + equipAtk,
         def: baseStats.def + equipDef,
+        
+        // 拆解值 (顯示用)
+        baseAtk: baseStats.atk,
+        equipAtk: equipAtk,
+        baseDef: baseStats.def,
+        equipDef: equipDef,
+        
+        // 骰子陣列
         diceAtk,
         diceDef,
-        baseAtk: baseStats.atk,
-        equipAtk,
-        baseDef: baseStats.def,
-        equipDef,
     };
 }
 
