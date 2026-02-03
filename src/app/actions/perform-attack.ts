@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -128,7 +129,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
     });
     
-    const totalDiceDamage = snapshotStats.diceAtk.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const totalDiceDamage = (snapshotStats.diceAtk || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
     const finalPlayerDamage = Math.round((snapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
 
     const newMonsterHP = Math.max(0, currentMonsterHp - finalPlayerDamage);
@@ -140,7 +141,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
     });
 
-    const totalDiceDef = snapshotStats.diceDef.reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const totalDiceDef = (snapshotStats.diceDef || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
     const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
     const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - (snapshotStats.def + totalDiceDef)) * Math.max(0, incomingDamageMultiplier));
     

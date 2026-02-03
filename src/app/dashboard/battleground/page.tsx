@@ -412,12 +412,14 @@ function TargetSelectionDialog({
   isOpen,
   onOpenChange,
   monsters,
+  rtdbMonstersState,
   onSelectTarget,
   actionContext,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   monsters: Monster[];
+  rtdbMonstersState: Record<string, number> | null;
   onSelectTarget: (monsterId: string) => void;
   actionContext: {type: string} | null;
 }) {
@@ -442,18 +444,22 @@ function TargetSelectionDialog({
           <DialogTitle>{getTitle()}</DialogTitle>
         </DialogHeader>
         <div className="py-4 space-y-2 max-h-[60vh] overflow-y-auto">
-          {monsters.map((monster) => (
-            <Button
-              key={monster.monsterId}
-              variant="outline"
-              className="w-full justify-between h-14"
-              onClick={() => onSelectTarget(monster.monsterId)}
-              disabled={monster.hp <= 0}
-            >
-              <span className="font-semibold">{monster.name}</span>
-              <span className="text-muted-foreground text-sm font-mono">HP: {monster.hp} / {monster.originalHp}</span>
-            </Button>
-          ))}
+          {monsters.map((monster) => {
+            const currentHp = rtdbMonstersState?.[monster.monsterId] ?? monster.hp;
+            const isDefeated = currentHp <= 0;
+            return (
+                <Button
+                  key={monster.monsterId}
+                  variant="outline"
+                  className="w-full justify-between h-14"
+                  onClick={() => onSelectTarget(monster.monsterId)}
+                  disabled={isDefeated}
+                >
+                  <span className="font-semibold">{monster.name}</span>
+                  <span className="text-muted-foreground text-sm font-mono">HP: {currentHp} / {monster.originalHp}</span>
+                </Button>
+            );
+          })}
           {monsters.length === 0 && <p className="text-muted-foreground text-center">沒有可選擇的目標。</p>}
         </div>
       </DialogContent>
@@ -848,7 +854,7 @@ export default function BattlegroundPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <TargetSelectionDialog isOpen={showTargetDialog} onOpenChange={setShowTargetDialog} monsters={attackableMonsters} onSelectTarget={handleTargetSelected} actionContext={actionContext} />
+      <TargetSelectionDialog isOpen={showTargetDialog} onOpenChange={setShowTargetDialog} monsters={attackableMonsters} rtdbMonstersState={rtdbMonstersState} onSelectTarget={handleTargetSelected} actionContext={actionContext} />
 
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
