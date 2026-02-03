@@ -1,4 +1,3 @@
-
 'use client';
 
 import * as React from 'react';
@@ -71,6 +70,14 @@ const formSchema = z.object({
   title: z.string().optional(),
   factionContribution: z.string().optional(),
 });
+
+const taskCategoryTranslations: { [key: string]: string } = {
+  main: '主線',
+  side: '支線',
+  special: '特殊',
+  general: '一般',
+};
+
 
 function MissionSubmitForm({
   user,
@@ -226,7 +233,7 @@ function MissionSubmitForm({
                       <SelectContent>
                         {taskCategories.map((category) => (
                           <SelectItem key={category} value={category}>
-                            {category}
+                            {taskCategoryTranslations[category] || category}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -440,7 +447,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                 </SelectTrigger>
                 <SelectContent>
                     <SelectItem value="all">所有任務類型</SelectItem>
-                    {taskCategories.map(cat => <SelectItem key={cat} value={cat}>{cat}</SelectItem>)}
+                    {taskCategories.map(cat => <SelectItem key={cat} value={cat}>{taskCategoryTranslations[cat] || cat}</SelectItem>)}
                 </SelectContent>
             </Select>
             <Select onValueChange={(value) => handleFilterChange('factionId', value)}>
@@ -484,7 +491,7 @@ function AllSubmissionsFeed({ taskTypes }: { taskTypes: TaskType[] }) {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell>{category}</TableCell>
+                    <TableCell>{taskCategoryTranslations[category] || category}</TableCell>
                     <TableCell>{name}</TableCell>
                     <TableCell>{task.userName}</TableCell>
                     <TableCell>{getFactionBadge(task.userFactionId)}</TableCell>
