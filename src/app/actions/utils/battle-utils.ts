@@ -1,6 +1,6 @@
 'use server';
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, Item, AttributeEffect, RtdbParticipant } from '@/lib/types';
+import type { User, Item, AttributeEffect, RtdbParticipant, CombatEncounter } from '@/lib/types';
 
 /**
  * Calculates a user's final stats based on their base attributes and equipped items.
@@ -74,11 +74,17 @@ export async function initializeParticipantInRtdb(battleId: string, userId: stri
     
     const battleSnap = await db.collection('combatEncounters').doc(battleId).get();
     if (!battleSnap.exists) throw new Error("Battle not found during participant initialization.");
-    const equippedItemIds = battleSnap.data()?.participants?.[userId]?.equippedItems || [];
+    const battleData = battleSnap.data() as CombatEncounter;
+    const equippedItemIds = battleData.participants?.[userId]?.equippedItems || [];
+    
+    const supportedFaction = battleData.participants?.[userId]?.supportedFaction;
+    const finalFaction = supportedFaction || user.factionId;
 
     const initialStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
     
     const initialParticipantState: RtdbParticipant = {
+        roleName: user.roleName,
+        factionId: finalFaction,
         isLocked: false,
         currentHp: initialStats.maxHp,
         // snapshotStats is intentionally left undefined until the first action.

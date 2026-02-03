@@ -69,7 +69,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const monsterRtdbRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
     // 1. Initialize & get RTDB state
-    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
 
     // 2. Read other necessary docs
     const [userSnap, battleSnap, monsterHpSnap] = await Promise.all([
@@ -107,20 +107,22 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const hpBeforeAttack = rtdbParticipant.currentHp;
     
     // 4. First Action Logic & Stat Snapshot
-    if (!rtdbParticipant.isLocked) {
+    let finalSnapshotStats = rtdbParticipant.snapshotStats;
+    const isFirstAction = !rtdbParticipant.isLocked;
+
+    if (isFirstAction) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
         const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
         
-        rtdbParticipant.snapshotStats = snapshotStats;
-        rtdbParticipant.currentHp = snapshotStats.maxHp; // Set HP to max on first action
-        rtdbParticipant.isLocked = true;
-
-        const fsParticipantUpdate = { [`participants.${userId}.isEquipmentLocked`]: true };
-        await db.collection('combatEncounters').doc(battleId).update(fsParticipantUpdate);
+        finalSnapshotStats = snapshotStats;
+        if (rtdbParticipant.currentHp === undefined) {
+          rtdbParticipant.currentHp = snapshotStats.maxHp;
+        }
     }
-
-    const snapshotStats = rtdbParticipant.snapshotStats;
-    if (!snapshotStats) throw new Error("Participant stats snapshot not found. This indicates an error in the first action logic.");
+    
+    if (!finalSnapshotStats) {
+        throw new Error("Participant stats snapshot not found. This indicates an error in the first action logic.");
+    }
 
     // 5. Damage Calculation using Snapshot Stats
     let atkMultiplier = 1.0;
@@ -129,8 +131,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
     });
     
-    const totalDiceDamage = (snapshotStats.diceAtk || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
-    const finalPlayerDamage = Math.round((snapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
+    const totalDiceDamage = (finalSnapshotStats.diceAtk || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const finalPlayerDamage = Math.round((finalSnapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
 
     const newMonsterHP = Math.max(0, currentMonsterHp - finalPlayerDamage);
 
@@ -141,9 +143,9 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
     });
 
-    const totalDiceDef = (snapshotStats.diceDef || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
+    const totalDiceDef = (finalSnapshotStats.diceDef || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
     const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
-    const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - (snapshotStats.def + totalDiceDef)) * Math.max(0, incomingDamageMultiplier));
+    const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - (finalSnapshotStats.def + totalDiceDef)) * Math.max(0, incomingDamageMultiplier));
     
     let newPlayerHp = rtdbParticipant.currentHp - finalMonsterDamage;
 
@@ -158,22 +160,27 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     }
     
     // 8. Prepare updates
-    const logMessage = `${user.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
+    const logMessage = `${rtdbParticipant.roleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
 
-    const rtdbUpdates = {
-      ...rtdbParticipant,
-      currentHp: newPlayerHp,
-      buffs: updatedBuffs,
-      cooldowns: updatedCooldowns,
+    const updates: Record<string, any> = {
+      'currentHp': newPlayerHp,
+      'buffs': updatedBuffs,
+      'cooldowns': updatedCooldowns,
     };
-    await participantRtdbRef.set(rtdbUpdates);
+    
+    if (isFirstAction) {
+      updates['isLocked'] = true;
+      updates['snapshotStats'] = finalSnapshotStats;
+    }
+
+    await participantRtdbRef.update(updates);
     await monsterRtdbRef.set(newMonsterHP);
     
     // Log entry for RTDB buffer
     const logEntry = {
        encounterId: battleId,
        userId: userId,
-       userFaction: user.factionId,
+       userFaction: rtdbParticipant.factionId,
        logData: logMessage,
        timestamp: new Date().toISOString(),
        turn: battle.turn, 

@@ -123,7 +123,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     if (!snapshotStats) throw new Error("Participant stats snapshot not found.");
 
     // 5. Item Effect Logic
-    let logMessages: string[] = [`${user.roleName} 使用了「${item.name}」。`];
+    let logMessages: string[] = [`${rtdbParticipant.roleName} 使用了「${item.name}」。`];
     let totalDamageDealtThisAction = 0;
     let zeroDamageOccurred = false;
     let currentHp = rtdbParticipant.currentHp;
@@ -209,7 +209,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     // Log entry
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
-        encounterId: battleId, userId, userFaction: user.factionId, logData: finalLogMessage,
+        encounterId: battleId, userId, userFaction: rtdbParticipant.factionId, logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'item_used', itemId,
     };
     if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;

@@ -284,6 +284,8 @@ export interface Faction {
 }
 
 export interface RtdbParticipant {
+  roleName: string;
+  factionId: string;
   isLocked: boolean;
   currentHp: number;
   snapshotStats?: {

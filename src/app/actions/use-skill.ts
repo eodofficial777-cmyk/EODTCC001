@@ -72,7 +72,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
     // 1. Initialize & get RTDB state
-    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
     
     // 2. Read other necessary docs
     const [userSnap, battleSnap, skillSnap] = await Promise.all([
@@ -125,7 +125,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     let newHp = rtdbParticipant.currentHp;
     const newBuffs: ActiveBuff[] = [...(rtdbParticipant.buffs || [])];
     const newCooldowns: Record<string, number> = { ...(rtdbParticipant.cooldowns || {}) };
-    let logMessages: string[] = [`${user.roleName} 使用了「${skill.name}」。`];
+    let logMessages: string[] = [`${rtdbParticipant.roleName} 使用了「${skill.name}」。`];
     let totalDamageDealtThisAction = 0;
     const rtdbMonsterHpUpdates: { [monsterId: string]: number } = {};
     
@@ -220,7 +220,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     // Log entry
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
-        encounterId: battleId, userId, userFaction: user.factionId, logData: finalLogMessage,
+        encounterId: battleId, userId, userFaction: rtdbParticipant.factionId, logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'skill_used',
     };
     if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;
