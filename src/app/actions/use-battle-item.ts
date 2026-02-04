@@ -87,7 +87,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
-
+    
     let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
 
     const [userSnap, itemSnap, battleSnap] = await Promise.all([
@@ -222,7 +222,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const userUpdateData: {[key: string]: any} = {
         items: userItems,
         [`stats.item_usage_count.${itemId}`]: currentUsageCount,
-        battleLock: battle.id
+        battleLock: battle.id,
+        lastBattleActionTime: FieldValue.serverTimestamp(),
     };
     if (zeroDamageOccurred) userUpdateData[`stats.item_zero_damage_count.${itemId}`] = currentZeroDmgCount;
 

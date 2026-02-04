@@ -231,7 +231,8 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const currentSkillUsage = (user.stats?.skill_usage_count?.[skillId] || 0) + 1;
     await db.collection('users').doc(userId).update({
         [`stats.skill_usage_count.${skillId}`]: currentSkillUsage,
-        battleLock: battle.id
+        battleLock: battle.id,
+        lastBattleActionTime: FieldValue.serverTimestamp(),
     });
     
     const finalLogMessage = logMessages.join(' ');

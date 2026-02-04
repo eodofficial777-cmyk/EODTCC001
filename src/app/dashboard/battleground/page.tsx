@@ -729,7 +729,6 @@ export default function BattlegroundPage() {
     setIsProcessingAction(true);
     try {
         const result = await performAttack({ userId: user.uid, battleId: battleStaticData.id, targetMonsterId });
-        console.log("Attack Result:", result);
         if (!result) {
           throw new Error("performAttack Server Action returned undefined.");
         }
@@ -757,7 +756,6 @@ export default function BattlegroundPage() {
     setIsProcessingAction(true);
     try {
       const result = await useSkill({ userId: user.uid, battleId: battleStaticData.id, skillId: skill.id, targetMonsterId });
-      console.log("Skill Result:", result);
       if (!result) {
         throw new Error("useSkill Server Action returned undefined.");
       }
@@ -799,7 +797,6 @@ export default function BattlegroundPage() {
     setIsProcessingAction(true);
     try {
       const result = await useBattleItem({ userId: user.uid, battleId: battleStaticData.id, itemId: item.id, targetMonsterId });
-      console.log("Item Result:", result);
       if (!result) {
         throw new Error("useBattleItem Server Action returned undefined.");
       }
@@ -973,7 +970,7 @@ export default function BattlegroundPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>行動</CardTitle>
-                  <CardDescription>只有「攻擊」會觸發共用冷卻。使用技能與道具不計入此冷卻，但有各自的回合限制。</CardDescription>
+                  <CardDescription>所有行動皆有20秒的共用冷卻時間。只有「攻擊」會推進一個回合，用以計算Buff/Debuff持續時間。</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
