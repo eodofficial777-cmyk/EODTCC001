@@ -549,10 +549,15 @@ export default function BattlegroundPage() {
       },
       (error) => {
         console.error("RTDB Read Error (Monsters):", error);
+        toast({
+            title: "讀取災獸狀態失敗",
+            description: "無法獲取即時災獸狀態，可能是權限或網路問題。",
+            variant: "destructive"
+        });
       }
     );
     return () => off(monstersRef, 'value', unsubscribe);
-  }, [database, currentBattleId]);
+  }, [database, currentBattleId, toast]);
   
   useEffect(() => {
     if (isUserDataLoading) return;
@@ -748,6 +753,7 @@ export default function BattlegroundPage() {
 
   const handleUseSkill = async (skill: Skill, targetMonsterId?: string) => {
     if (!user || !battleStaticData || isProcessingAction || hasFallen || (rtdbParticipantState?.cooldowns && skill.id in rtdbParticipantState.cooldowns && rtdbParticipantState.cooldowns[skill.id] > 0)) return;
+    
     setIsProcessingAction(true);
     try {
       const result = await useSkill({ userId: user.uid, battleId: battleStaticData.id, skillId: skill.id, targetMonsterId });
@@ -789,6 +795,7 @@ export default function BattlegroundPage() {
 
   const handleUseBattleItem = async (item: Item, targetMonsterId?: string) => {
     if (!user || !battleStaticData || isProcessingAction || hasFallen) return;
+
     setIsProcessingAction(true);
     try {
       const result = await useBattleItem({ userId: user.uid, battleId: battleStaticData.id, itemId: item.id, targetMonsterId });
@@ -964,7 +971,10 @@ export default function BattlegroundPage() {
                   <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button type="button" onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full">支援夜鷺</Button><Button type="button" onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full">支援協會</Button></CardContent></Card>
               )}
               <Card>
-                <CardHeader><CardTitle>行動</CardTitle></CardHeader>
+                <CardHeader>
+                  <CardTitle>行動</CardTitle>
+                  <CardDescription>只有「攻擊」會觸發共用冷卻。使用技能與道具不計入此冷卻，但有各自的回合限制。</CardDescription>
+                </CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
                     <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇技能</DropdownMenuLabel><DropdownMenuSeparator />{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>

@@ -77,7 +77,7 @@ export interface UseItemResult {
 export async function useBattleItem(payload: UseItemPayload): Promise<UseItemResult> {
   const { userId, battleId, itemId, targetMonsterId } = payload;
   if (!userId || !battleId || !itemId) {
-    return { success: false, error: '缺少必要的使用道具資訊。' };
+    return { success: false, error: '缺少必要的使用道具資訊。', logMessage: '道具使用發生錯誤' };
   }
 
   const db = getAdminDb();
@@ -222,7 +222,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const userUpdateData: {[key: string]: any} = {
         items: userItems,
         [`stats.item_usage_count.${itemId}`]: currentUsageCount,
-        lastBattleActionTime: FieldValue.serverTimestamp(),
         battleLock: battle.id
     };
     if (zeroDamageOccurred) userUpdateData[`stats.item_zero_damage_count.${itemId}`] = currentZeroDmgCount;

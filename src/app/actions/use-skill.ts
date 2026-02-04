@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -75,7 +76,7 @@ export interface UseSkillResult {
 export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult> {
   const { userId, battleId, skillId, targetMonsterId } = payload;
   if (!userId || !battleId || !skillId) {
-    return { success: false, error: '缺少必要的使用技能資訊。' };
+    return { success: false, error: '缺少必要的使用技能資訊。', logMessage: '技能使用發生錯誤' };
   }
 
   const db = getAdminDb();
@@ -230,7 +231,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const currentSkillUsage = (user.stats?.skill_usage_count?.[skillId] || 0) + 1;
     await db.collection('users').doc(userId).update({
         [`stats.skill_usage_count.${skillId}`]: currentSkillUsage,
-        lastBattleActionTime: FieldValue.serverTimestamp(),
         battleLock: battle.id
     });
     
