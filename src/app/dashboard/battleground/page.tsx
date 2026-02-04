@@ -970,7 +970,7 @@ export default function BattlegroundPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>行動</CardTitle>
-                  <CardDescription>所有行動皆有20秒的共用冷卻時間。只有「攻擊」會推進一個回合，用以計算Buff/Debuff持續時間。</CardDescription>
+                  <CardDescription>所有行動皆有20秒的共用冷卻時間。只有「攻擊」會推進回合，用以計算CD冷卻時間。</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
