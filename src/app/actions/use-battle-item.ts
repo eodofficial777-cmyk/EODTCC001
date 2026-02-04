@@ -237,8 +237,8 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         roleName: finalRoleName,
         logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'item_used', itemId,
+        damage: totalDamageDealtThisAction > 0 ? totalDamageDealtThisAction : null
     };
-    if (totalDamageDealtThisAction > 0) logEntry.damage = totalDamageDealtThisAction;
     await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
 
     updatedUserDataForCheck = { ...user, stats: { ...user.stats } };

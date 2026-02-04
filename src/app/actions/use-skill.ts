@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -243,7 +242,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         roleName: finalRoleName,
         logData: finalLogMessage,
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'skill_used',
-        damage: totalDamageDealtThisAction > 0 ? totalDamageDealtThisAction : undefined
+        damage: totalDamageDealtThisAction > 0 ? totalDamageDealtThisAction : null
     };
     await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
 
