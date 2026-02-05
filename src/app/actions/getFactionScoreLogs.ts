@@ -27,7 +27,6 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
   try {
     const db = getAdminDb();
 
-    // 1. Get the start date of the current season
     const seasonDoc = await db.collection('war-seasons').doc('current').get();
     if (!seasonDoc.exists) {
         return { logs: [], lastDocId: null, error: '找不到當前賽季資料。' };
@@ -35,13 +34,10 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     const seasonData = seasonDoc.data();
     const startDate = seasonData?.startDate;
     
-    // This query requires a composite index. 
-    // The error handler below will provide instructions to create it.
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks')
         .where('scoreContributionTo', '==', factionId)
         .where('status', '==', 'approved');
 
-    // 2. Add the date constraint if it exists
     if (startDate) {
         tasksQuery = tasksQuery.where('submissionDate', '>=', startDate);
     }
@@ -66,7 +62,6 @@ export async function getFactionScoreLogs(payload: GetLogsPayload): Promise<{ lo
     const taskTypeIds = [...new Set(tasksSnapshot.docs.map(doc => doc.data().taskTypeId))];
     const taskTypesMap = new Map<string, string>();
     if (taskTypeIds.length > 0) {
-        // Fetch all needed task types in one go using the document ID
         const taskTypesSnapshot = await db.collection('taskTypes').where(firestore.FieldPath.documentId(), 'in', taskTypeIds).get();
         taskTypesSnapshot.forEach(doc => {
             taskTypesMap.set(doc.id, doc.data().name);

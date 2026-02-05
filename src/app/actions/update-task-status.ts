@@ -37,18 +37,16 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (!taskSnap.exists) throw new Error('找不到指定的任務。');
 
       const task = taskSnap.data() as Task;
-      userId = task.userId; // Assign userId for later use
+      userId = task.userId;
       if (task.status !== 'pending') throw new Error(`此任務的狀態已經是「${task.status}」，無法重複審核。`);
       
       const userRef = adminDb.collection('users').doc(task.userId);
 
       if (status === 'rejected') {
         transaction.update(taskRef, { status: 'rejected' });
-        // Early return if rejected, no further processing needed.
         return;
       }
       
-      // If approved, proceed with reward logic
       const userSnap = await transaction.get(userRef);
       if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${task.userId})`);
       const userData = userSnap.data() as User;
@@ -58,10 +56,8 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
       const taskType = taskTypeSnap.data() as TaskType;
 
-      // Update task status
       transaction.update(taskRef, { status: 'approved' });
 
-      // Prepare user data update
       const userUpdateData: { [key: string]: any } = {};
       
       const categoryKey = `stats.task_type_${taskType.category}_count`;
@@ -78,7 +74,6 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
         userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
       
-      // Handle item rewards with stacking logic
       if (taskType.itemAwarded) {
         const itemInfo = allItems.find(i => i.id === taskType.itemAwarded);
         const userItems = userData.items || [];
@@ -95,7 +90,6 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
 
       transaction.update(userRef, userUpdateData);
 
-      // Prepare data for achievement check
       updatedUserDataForCheck = { ...userData };
       if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
       updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + task.honorPointsAwarded;
@@ -108,32 +102,17 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (task.currencyAwarded > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + task.currencyAwarded;
       if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
 
-
-      // Update war season score
-      if (task.honorPointsAwarded > 0) {
-        let factionToContributeTo = 'none';
-        
-        if (task.userFactionId === 'wanderer') {
-            if (task.factionContribution && task.factionContribution !== 'none') {
-                factionToContributeTo = task.factionContribution;
-            }
-        } else if (task.userFactionId === 'yelu' || task.userFactionId === 'association') {
-            factionToContributeTo = task.userFactionId;
+      if (task.honorPointsAwarded > 0 && task.scoreContributionTo) {
+        const seasonRef = adminDb.collection('war-seasons').doc('current');
+        const seasonUpdate: { [key: string]: any } = { 
+            [`${task.scoreContributionTo}.rawScore`]: FieldValue.increment(task.honorPointsAwarded),
+        };
+        if (task.userFactionId !== 'wanderer') {
+            seasonUpdate[`${task.scoreContributionTo}.activePlayers`] = FieldValue.arrayUnion(task.userId);
         }
-
-        if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
-            const seasonRef = adminDb.collection('war-seasons').doc('current');
-            const seasonUpdate: { [key: string]: any } = { 
-                [`${factionToContributeTo}.rawScore`]: FieldValue.increment(task.honorPointsAwarded),
-            };
-            if (task.userFactionId !== 'wanderer') {
-                seasonUpdate[`${factionToContributeTo}.activePlayers`] = FieldValue.arrayUnion(task.userId);
-            }
-            transaction.update(seasonRef, seasonUpdate);
-        }
+        transaction.update(seasonRef, seasonUpdate);
       }
 
-      // Create activity log
       const activityLogRef = adminDb.collection(`users/${task.userId}/activityLogs`).doc();
       const changeDescription = `+${task.honorPointsAwarded} 榮譽, +${task.currencyAwarded} 貨幣`;
       transaction.set(activityLogRef, {

@@ -110,7 +110,6 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     // --- Firestore Transaction ---
     const userRef = adminDb.collection('users').doc(userId);
     await adminDb.runTransaction(async (transaction) => {
-      const seasonRef = adminDb.collection('war-seasons').doc('current');
       const userDoc = await transaction.get(userRef);
       
       if (!userDoc.exists) {
@@ -146,60 +145,49 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
         scoreContributionTo: scoreContributionTarget,
       });
       
-      let honorToAward = 0;
-      let currencyToAward = 0;
-      if (!taskType.requiresApproval) {
-        honorToAward = taskType.honorPoints;
-        currencyToAward = taskType.currency;
-      }
-
       const userUpdateData: { [key: string]: any } = {
         tasks: FieldValue.arrayUnion(newTaskDataForUser),
         'stats.task_submitted_count': FieldValue.increment(1),
       };
 
+      // If the task does not require approval, award points/items immediately.
+      // Faction scores are only updated upon manual approval.
       if (!taskType.requiresApproval) {
           const categoryKey = `stats.task_type_${taskType.category}_count`;
           userUpdateData[categoryKey] = FieldValue.increment(1);
-      }
 
-      if (currencyToAward > 0) {
-        userUpdateData.currency = FieldValue.increment(currencyToAward);
-        userUpdateData.totalCurrencyEarned = FieldValue.increment(currencyToAward);
-        userUpdateData['stats.currency_accumulated'] = FieldValue.increment(currencyToAward);
-      }
-      if (honorToAward > 0) {
-        userUpdateData.honorPoints = FieldValue.increment(honorToAward);
-      }
-      if (!taskType.requiresApproval && taskType.titleAwarded) {
-          userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
-      }
-      
-      // Handle item rewards with stacking logic
-      if (!taskType.requiresApproval && taskType.itemAwarded) {
-        const itemToAdd = taskType.itemAwarded;
-        const itemInfo = allItems.find(i => i.id === itemToAdd);
-        const userItems = userData.items || [];
-        const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
-
-        if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
-          // Allow stacking for specified item types
-          const newItems = [...userItems, itemToAdd];
-          userUpdateData.items = newItems;
-        } else {
-          // Default to unique logic for equipment or other types
-          if (!userItems.includes(itemToAdd)) {
-            userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
+          if (taskType.currency > 0) {
+            userUpdateData.currency = FieldValue.increment(taskType.currency);
+            userUpdateData.totalCurrencyEarned = FieldValue.increment(taskType.currency);
+            userUpdateData['stats.currency_accumulated'] = FieldValue.increment(taskType.currency);
           }
-        }
+          if (taskType.honorPoints > 0) {
+            userUpdateData.honorPoints = FieldValue.increment(taskType.honorPoints);
+          }
+          if (taskType.titleAwarded) {
+              userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
+          }
+          if (taskType.itemAwarded) {
+            const itemToAdd = taskType.itemAwarded;
+            const itemInfo = allItems.find(i => i.id === itemToAdd);
+            const userItems = userData.items || [];
+            const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+
+            if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+              userUpdateData.items = [...userItems, itemToAdd];
+            } else {
+              if (!userItems.includes(itemToAdd)) {
+                userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
+              }
+            }
+          }
       }
 
       transaction.update(userRef, userUpdateData);
       
-      // Prepare data for achievement check after transaction
       updatedUserDataForCheck = { ...userData };
       if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
-      updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + honorToAward;
+      updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + (taskType.requiresApproval ? 0 : taskType.honorPoints);
       updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
       
       if (!taskType.requiresApproval) {
@@ -207,20 +195,8 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           if (updatedUserDataForCheck.stats) {
             updatedUserDataForCheck.stats[categoryKey] = (updatedUserDataForCheck.stats[categoryKey] || 0) + 1;
           }
-      }
-      
-      if (currencyToAward > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + currencyToAward;
-      if (!taskType.requiresApproval && taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
-
-
-      if (honorToAward > 0 && scoreContributionTarget) {
-        const seasonUpdate: { [key: string]: any } = { 
-            [`${scoreContributionTarget}.rawScore`]: FieldValue.increment(honorToAward) 
-        };
-        if (userFactionId !== 'wanderer' && userId) {
-             seasonUpdate[`${scoreContributionTarget}.activePlayers`] = FieldValue.arrayUnion(userId);
-        }
-        transaction.update(seasonRef, seasonUpdate);
+          if (taskType.currency > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + taskType.currency;
+          if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
       }
       
       const activityLogRef = adminDb.collection(`users/${userId}/activityLogs`).doc();
