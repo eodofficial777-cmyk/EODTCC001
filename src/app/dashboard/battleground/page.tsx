@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -730,7 +729,7 @@ export default function BattlegroundPage() {
     try {
         const result = await performAttack({ userId: user.uid, battleId: battleStaticData.id, targetMonsterId });
         if (!result) {
-          throw new Error("performAttack Server Action returned undefined.");
+          throw new Error("Server Action 回傳了 undefined (請檢查後端 catch 區塊)");
         }
         const { success, error, unlockedTitles } = result;
         if (error) throw new Error(error);
@@ -757,7 +756,7 @@ export default function BattlegroundPage() {
     try {
       const result = await useSkill({ userId: user.uid, battleId: battleStaticData.id, skillId: skill.id, targetMonsterId });
       if (!result) {
-        throw new Error("useSkill Server Action returned undefined.");
+        throw new Error("Server Action 回傳了 undefined (請檢查後端 catch 區塊)");
       }
       const { success, error, logMessage, unlockedTitles } = result;
       if (error) throw new Error(error);
@@ -798,7 +797,7 @@ export default function BattlegroundPage() {
     try {
       const result = await useBattleItem({ userId: user.uid, battleId: battleStaticData.id, itemId: item.id, targetMonsterId });
       if (!result) {
-        throw new Error("useBattleItem Server Action returned undefined.");
+        throw new Error("Server Action 回傳了 undefined (請檢查後端 catch 區塊)");
       }
       const { success, error, logMessage, unlockedTitles } = result;
       if (error) throw new Error(error);
@@ -864,20 +863,48 @@ export default function BattlegroundPage() {
   };
   
   const handleSupportFaction = async (factionId: 'yelu' | 'association') => {
-      if (!isWanderer || battleStaticData?.status === 'ended' || fsParticipantData?.supportedFaction || !user || !battleStaticData || !firestore || !userData) return;
+      // 1. 增加防止連點檢查
+      if (isProcessingAction || !isWanderer || battleStaticData?.status === 'ended' || fsParticipantData?.supportedFaction || !user || !battleStaticData || !firestore || !userData) return;
+      
+      setIsProcessingAction(true); // 開啟鎖定狀態
+
+      // 2. 🔥 樂觀更新 (Optimistic UI Update)
+      // 不等伺服器回應，直接先修改本地的 battleStaticData，讓按鈕瞬間消失
+      setBattleStaticData((prev) => {
+          if (!prev) return null;
+          return {
+              ...prev,
+              participants: {
+                  ...prev.participants,
+                  [user.uid]: {
+                      ...(prev.participants?.[user.uid] || {}), // 保留既有資料
+                      supportedFaction: factionId, // 強制寫入支援陣營
+                      roleName: userData.roleName,
+                      factionId: userData.factionId,
+                  }
+              }
+          } as CombatEncounter;
+      });
+
       const battleDocRef = doc(firestore, 'combatEncounters', battleStaticData.id);
       const updateData = {
           [`participants.${user.uid}.supportedFaction`]: factionId,
           [`participants.${user.uid}.roleName`]: userData.roleName,
           [`participants.${user.uid}.factionId`]: userData.factionId,
       };
+
       try {
         await updateDoc(battleDocRef, updateData);
-        refreshBattleData();
+        // refreshBattleData(); // 其實可以不用馬上 refresh，因為我們已經手動更新本地狀態了
+        toast({ title: '支援陣營已確認', description: `您已選擇支援 ${factionId === 'yelu' ? '夜鷺' : '協會'} 陣營！` });
       } catch (serverError: any) {
+        // 如果失敗，要把狀態改回來 (Rollback) - 這裡簡化處理，直接報錯並刷新
         const permissionError = new FirestorePermissionError({ path: battleDocRef.path, operation: 'update', requestResourceData: updateData });
         errorEmitter.emit('permission-error', permissionError);
         toast({ variant: 'destructive', title: '支援陣營失敗', description: '權限不足或發生網路錯誤。'});
+        refreshBattleData(); // 失敗時重新抓取正確資料
+      } finally {
+        setIsProcessingAction(false);
       }
   }
   
@@ -891,11 +918,29 @@ export default function BattlegroundPage() {
   }, [battleStaticData]);
 
    const attackableMonsters = useMemo(() => {
-        if (!battleStaticData || !userData) return [];
-        const playerTargetFaction = (userData?.factionId === 'wanderer') ? fsParticipantData?.supportedFaction : userData.factionId;
-        if (!playerTargetFaction) return [];
-        const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
-        return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+      if (!battleStaticData || !userData) return [];
+
+      const playerFaction = userData.factionId;
+      const supportedFaction = fsParticipantData?.supportedFaction;
+      
+      let finalTargetFactionType: 'yelu' | 'association' | undefined;
+      
+      if (playerFaction === 'wanderer') {
+          // 流浪者：根據他支援的陣營來決定他「屬於」哪個陣營
+          finalTargetFactionType = supportedFaction;
+      } else {
+          // 正規軍：攻擊敵對陣營
+          finalTargetFactionType = playerFaction === 'yelu' ? 'association' : 'yelu';
+      }
+
+      if (!finalTargetFactionType) {
+          // 如果流浪者還沒選，或有其他未知狀況，則不能攻擊任何陣營怪
+          return [...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+      }
+      
+      const targetFactionMonsters = finalTargetFactionType === 'yelu' ? yeluMonsters : associationMonsters;
+
+      return [...targetFactionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
    }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
 
@@ -965,7 +1010,7 @@ export default function BattlegroundPage() {
                 </TabsContent>
               </Tabs>
               {isWanderer && battleStaticData?.status !== 'ended' && !fsParticipantData?.supportedFaction && (
-                  <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button type="button" onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full">支援夜鷺</Button><Button type="button" onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full">支援協會</Button></CardContent></Card>
+                  <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button type="button" onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full" disabled={isProcessingAction}>支援夜鷺</Button><Button type="button" onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full" disabled={isProcessingAction}>支援協會</Button></CardContent></Card>
               )}
               <Card>
                 <CardHeader>
