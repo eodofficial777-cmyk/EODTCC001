@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -224,12 +225,16 @@ export async function getSubmissionsPaginated(params: GetSubmissionsParams): Pro
     const snapshot = await query.get();
     
     // 轉換資料
-    const tasks = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      // 確保時間戳記轉為字串或數字，避免 Client Component 報錯
-      submissionDate: doc.data().submissionDate?.toDate?.().toISOString() || new Date().toISOString()
-    } as Task));
+    const tasks = snapshot.docs.map(doc => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        ...data,
+        // 確保時間戳記轉為字串或數字，避免 Client Component 報錯
+        submissionDate: data.submissionDate?.toDate?.().toISOString() || new Date().toISOString(),
+        revokedAt: data.revokedAt?.toDate?.().toISOString() || null
+      } as Task;
+    });
 
     return {
       tasks,
