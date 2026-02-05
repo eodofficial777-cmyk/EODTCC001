@@ -42,6 +42,21 @@ async function resetUserEquipmentInActiveBattles(userId: string, baseItemId: str
 export async function craftItem(payload: { userId: string; baseItemId: string; materialItemId: string; targetItemId: string; }): Promise<{ success: boolean; error?: string }> {
   const { userId, baseItemId, materialItemId, targetItemId } = payload;
   
+  const db = getAdminDb();
+
+  // 1. Check for system locks and active battles
+  const settingsSnap = await db.collection('system_settings').doc('general').get();
+  if (settingsSnap.exists() && (settingsSnap.data()?.isCraftingLocked || settingsSnap.data()?.isMissionSubmissionLocked)) {
+    return { success: false, error: settingsSnap.data()?.lockReason || '合成系統暫時維護中。' };
+  }
+
+  const activeBattleQuery = db.collection('combatEncounters').where('status', '==', 'active').limit(1);
+  const activeBattleSnap = await activeBattleQuery.get();
+  if (!activeBattleSnap.empty) {
+      return { success: false, error: '⚠️ 共鬥期間，工坊暫停運作！請優先支援戰場！' };
+  }
+  // --- End Lock Check ---
+
   if (!userId || !baseItemId || !materialItemId || !targetItemId) {
     return { success: false, error: '缺少合成所需的所有資訊。' };
   }
@@ -50,7 +65,6 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
     return { success: false, error: '基底與材料不能是同一個物品。' };
   }
 
-  const db = getAdminDb(); // Use Admin SDK
   const userRef = db.collection('users').doc(userId);
   const baseItemRef = db.collection('items').doc(baseItemId);
   const materialItemRef = db.collection('items').doc(materialItemId);
@@ -85,18 +99,31 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
       if (!userItems.includes(baseItemId)) throw new Error(`您沒有「${baseItem.name}」。`);
       if (!userItems.includes(materialItemId)) throw new Error(`您沒有「${materialItem.name}」。`);
       
-      // 3. ✨ New Check: Prevent crafting duplicate equipment
+      // 3. Prevent crafting duplicate equipment
       if (targetItem.itemTypeId === 'equipment' && userItems.includes(targetItemId)) {
         throw new Error(`您已經擁有目標裝備「${targetItem.name}」，無法重複合成。`);
       }
 
       // 4. Perform atomic update
-      const itemsToRemove = [baseItemId, materialItemId];
-      const newItemsArray = userItems.filter(id => !itemsToRemove.includes(id));
+      const newItemsArray = [...userItems];
+      const baseIndex = newItemsArray.indexOf(baseItemId);
+      if (baseIndex > -1) newItemsArray.splice(baseIndex, 1);
+      const materialIndex = newItemsArray.indexOf(materialItemId);
+      if (materialIndex > -1) newItemsArray.splice(materialIndex, 1);
       newItemsArray.push(targetItemId);
+
+      // Ghost Equipment Fix: Also update equipment array
+      let newEquipment = [...(user.equipment || [])];
+      if (newEquipment.includes(baseItemId)) {
+          newEquipment = newEquipment.filter(id => id !== baseItemId);
+      }
+      if (newEquipment.includes(materialItemId)) { // Unlikely but for safety
+          newEquipment = newEquipment.filter(id => id !== materialItemId);
+      }
 
       transaction.update(userRef, {
         items: newItemsArray,
+        equipment: newEquipment,
       });
       
       // 5. Create activity log

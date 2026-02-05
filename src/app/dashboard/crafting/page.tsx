@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -38,7 +39,7 @@ import {
 } from '@/components/ui/form';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { doc, collection, query as firestoreQuery, where, limit, getDocs } from 'firebase/firestore';
 import type { Item, CraftRecipe, AttributeEffect, CombatEffect } from '@/lib/types';
 import { craftItem } from '@/app/actions/craft-item';
 import { getGameData } from '@/app/actions/get-game-data';
@@ -50,6 +51,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 
 const formSchema = z.object({
   baseItemId: z.string({ required_error: '請選擇一個基底裝備' }),
@@ -178,6 +180,34 @@ export default function CraftingPage() {
   const [staticData, setStaticData] = useState<{ items: Item[]; craftRecipes: CraftRecipe[] } | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
   const [activeFactionTab, setActiveFactionTab] = useState('yelu');
+
+  const [isSystemLocked, setIsSystemLocked] = useState(false);
+  const [lockMessage, setLockMessage] = useState('');
+
+  useEffect(() => {
+    async function checkLock() {
+        if (!firestore) return;
+        
+        const q = firestoreQuery(collection(firestore, 'combatEncounters'), where('status', '==', 'active'), limit(1));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+            setIsSystemLocked(true);
+            setLockMessage('⚠️ 共鬥警報：工坊已暫停運作，請全體人員支援戰場！');
+            return;
+        }
+
+        const settingRef = doc(firestore, 'system_settings', 'general');
+        const settingSnap = await getDoc(settingRef);
+        if (settingSnap.exists() && (settingSnap.data().isCraftingLocked || settingSnap.data().isMissionSubmissionLocked)) {
+             setIsSystemLocked(true);
+             setLockMessage(settingSnap.data().lockReason || '系統維護中');
+        } else {
+            setIsSystemLocked(false);
+            setLockMessage('');
+        }
+    }
+    checkLock();
+  }, [firestore]);
 
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),
@@ -341,7 +371,19 @@ export default function CraftingPage() {
 
   return (
     <div className="w-full space-y-6">
-      <Card>
+      {isSystemLocked && (
+          <Card className="border-destructive/50 bg-destructive/10">
+              <CardHeader>
+                  <CardTitle className="text-destructive flex items-center gap-2">
+                      <Hammer className="h-5 w-5" /> 工坊暫停開放
+                  </CardTitle>
+                  <CardDescription className="text-destructive/90 font-bold">
+                      {lockMessage}
+                  </CardDescription>
+              </CardHeader>
+          </Card>
+      )}
+      <Card className={cn(isSystemLocked && "opacity-50 pointer-events-none")}>
         <CardHeader>
           <CardTitle className="font-headline flex items-center gap-2"><Hammer /> 裝備合成</CardTitle>
           <CardDescription>
@@ -430,8 +472,8 @@ export default function CraftingPage() {
                 )}
               />
               
-              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting || !form.getValues('targetItemId')}>
-                {form.formState.isSubmitting ? '合成中...' : '開始合成'}
+              <Button type="submit" className="w-full" disabled={isSystemLocked || form.formState.isSubmitting || !form.getValues('targetItemId')}>
+                {isSystemLocked ? '暫停服務' : form.formState.isSubmitting ? '合成中...' : '開始合成'}
               </Button>
             </form>
           </Form>
