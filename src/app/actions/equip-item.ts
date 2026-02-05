@@ -36,11 +36,13 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
         }
       } else {
         if (firestoreLock) {
-          throw new Error("您的狀態目前處於戰鬥鎖定中，請前往戰場頁面確認。");
+          throw new Error("您的狀態目前處於戰鬥鎖定中，請前往戰場頁面確認或進行一次行動以重置狀態。");
         }
       }
 
-      const itemDoc = await db.collection('items').doc(itemId).get();
+      const itemRef = db.collection('items').doc(itemId);
+      const itemDoc = await t.get(itemRef);
+
       if (!itemDoc.exists) throw new Error("Item not found");
       const itemData = itemDoc.data()!;
 
@@ -65,21 +67,18 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
         return;
       }
 
-      // Battle Lock check (This has been moved up and made smarter)
-
-      // Slot limit check
-      if (validEquipment.length >= 2) {
-        throw new Error("裝備欄位已滿，請先卸下舊裝備。");
-      }
-
-      // Equip new item
+      // Check if item is in inventory before equipping
       if (!userInventory.includes(itemId)) {
         throw new Error("您的背包裡沒有這件裝備！");
       }
 
-      t.update(userRef, {
-        equipment: [...validEquipment, itemId]
-      });
+      // Equip new item with auto-replace logic
+      if (validEquipment.length >= 2) {
+        const newEquip = [validEquipment[1], itemId]; // Replaces the first item
+        t.update(userRef, { equipment: newEquip });
+      } else {
+        t.update(userRef, { equipment: [...validEquipment, itemId] });
+      }
     });
 
     revalidatePath('/dashboard/battleground');
