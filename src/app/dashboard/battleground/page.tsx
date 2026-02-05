@@ -668,6 +668,16 @@ export default function BattlegroundPage() {
       setIsOnCooldown(false);
     }
   }, [cooldownTargetTime, isTimeSynced]);
+
+  useEffect(() => {
+    if (!confirmation.show) {
+        const timer = setTimeout(() => {
+            document.body.style.pointerEvents = '';
+            document.body.style.overflow = '';
+        }, 300);
+        return () => clearTimeout(timer);
+    }
+  }, [confirmation.show]);
   
   const battleEndTime = useMemo(() => {
     if (!battleStaticData) return null;
@@ -988,20 +998,15 @@ export default function BattlegroundPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>確認行動？</AlertDialogTitle>
-            <AlertDialogDescription>
-              首次行動後將鎖定裝備，無法更換。確認繼續嗎？
-            </AlertDialogDescription>
+            <AlertDialogDescription>確認繼續嗎？</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
+              onClick={() => {
                 if (confirmation.action) {
                   confirmation.action();
                 }
-                setConfirmation({ show: false, action: null });
               }}
             >
               確認繼續
