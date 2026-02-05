@@ -923,24 +923,21 @@ export default function BattlegroundPage() {
       const playerFaction = userData.factionId;
       const supportedFaction = fsParticipantData?.supportedFaction;
       
-      let finalTargetFactionType: 'yelu' | 'association' | undefined;
+      let playerTargetFaction: 'yelu' | 'association' | undefined;
       
       if (playerFaction === 'wanderer') {
-          // 流浪者：根據他支援的陣營來決定他「屬於」哪個陣營
-          finalTargetFactionType = supportedFaction;
+          playerTargetFaction = supportedFaction;
       } else {
-          // 正規軍：攻擊敵對陣營
-          finalTargetFactionType = playerFaction === 'yelu' ? 'association' : 'yelu';
+          playerTargetFaction = playerFaction;
       }
 
-      if (!finalTargetFactionType) {
-          // 如果流浪者還沒選，或有其他未知狀況，則不能攻擊任何陣營怪
+      if (!playerTargetFaction) {
           return [...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
       }
       
-      const targetFactionMonsters = finalTargetFactionType === 'yelu' ? yeluMonsters : associationMonsters;
+      const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
 
-      return [...targetFactionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+      return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
    }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
 
@@ -1015,7 +1012,7 @@ export default function BattlegroundPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>行動</CardTitle>
-                  <CardDescription>所有行動皆有20秒的共用冷卻時間。只有「攻擊」會推進回合，用以計算CD冷卻時間。</CardDescription>
+                  <CardDescription>所有行動皆有20秒的共用冷卻時間。只有攻擊算一個回合，使用技能跟道具都不計入回合。</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
@@ -1024,7 +1021,62 @@ export default function BattlegroundPage() {
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
               </Card>
-              <Card><CardHeader className="flex flex-row items-center justify-between"><CardTitle>共鬥紀錄</CardTitle><Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]"><TabsList className="grid w-full grid-cols-2"><TabsTrigger value="all">全部</TabsTrigger><TabsTrigger value="self">只看自己</TabsTrigger></TabsList></Tabs></CardHeader><CardContent><ScrollArea className="h-64"><div className="space-y-3 text-sm font-mono pr-4">{displayedLogs && displayedLogs.length > 0 ? displayedLogs.map(log => (<p key={log.id} className={cn(log.userId === user?.uid && "text-amber-300")}><span className="text-muted-foreground/80 mr-2">[{new Date(log.timestamp).toLocaleTimeString()}]</span><span>{log.logData}</span></p>)) : <p className="text-muted-foreground text-center">戰鬥尚未開始...</p>}{hasFallen && <p className="text-red-500 font-bold">[{new Date().toLocaleTimeString()}] 您的HP已歸零，無法繼續行動。</p>}</div></ScrollArea></CardContent></Card>
+              <Card><CardHeader className="flex flex-row items-center justify-between"><CardTitle>共鬥紀錄</CardTitle><Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]"><TabsList className="grid w-full grid-cols-2"><TabsTrigger value="all">全部</TabsTrigger><TabsTrigger value="self">只看自己</TabsTrigger></TabsList></Tabs></CardHeader><CardContent>
+                <ScrollArea className="h-64">
+                    <div className="space-y-3 text-sm font-mono pr-4">
+                        {displayedLogs && displayedLogs.length > 0 ? (
+                        displayedLogs.map((log) => {
+                            const isSelf = log.userId === user?.uid;
+                            const faction = log.userOriginalFaction || log.userFaction || 'wanderer';
+                            let nameColorClass = 'text-gray-400';
+
+                            switch (faction) {
+                            case 'yelu':
+                                nameColorClass = 'text-red-400';
+                                break;
+                            case 'association':
+                                nameColorClass = 'text-blue-400';
+                                break;
+                            case 'wanderer':
+                                nameColorClass = 'text-lime-400';
+                                break;
+                            }
+
+                            const roleName = log.roleName || '未知玩家';
+                            const startsWithName = log.logData.startsWith(roleName);
+                            const messageContent = startsWithName ? log.logData.substring(roleName.length) : log.logData;
+
+                            return (
+                            <p key={log.id} className={cn(isSelf ? "text-amber-300" : "text-gray-200")}>
+                                <span className="text-muted-foreground/80 mr-2">
+                                [{new Date(log.timestamp).toLocaleTimeString()}]
+                                </span>
+                                
+                                {startsWithName ? (
+                                <>
+                                    <span className={cn("font-bold", nameColorClass)}>
+                                    {roleName}
+                                    </span>
+                                    <span>{messageContent}</span>
+                                </>
+                                ) : (
+                                <span>{log.logData}</span>
+                                )}
+                            </p>
+                            );
+                        })
+                        ) : (
+                        <p className="text-muted-foreground text-center">戰鬥尚未開始...</p>
+                        )}
+                        
+                        {hasFallen && (
+                        <p className="text-red-500 font-bold">
+                            [{new Date().toLocaleTimeString()}] 您的HP已歸零，無法繼續行動。
+                        </p>
+                        )}
+                    </div>
+                </ScrollArea>
+              </CardContent></Card>
             </>
           ) : (
              <Card className="flex flex-col items-center justify-center min-h-[60vh]"><CardHeader className="text-center"><CardTitle className="font-headline text-2xl">共鬥尚未開放</CardTitle><CardDescription>請等待管理員開啟下一場戰鬥。</CardDescription></CardHeader></Card>
