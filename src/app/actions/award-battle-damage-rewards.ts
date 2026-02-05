@@ -96,20 +96,12 @@ export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{
     const battleDoc = await db.collection('combatEncounters').doc(battleId).get();
     if (!battleDoc.exists) throw new Error('找不到指定的戰場資料。');
     const battleData = battleDoc.data()!;
-    const participants = battleData.participants || {};
     
-    const userIdToUserInfo: { [key: string]: { factionId: string, roleName: string } } = {};
-    for (const userId in participants) {
-        userIdToUserInfo[userId] = { 
-            factionId: participants[userId].factionId, 
-            roleName: participants[userId].roleName 
-        };
-    }
-
     const logsSnapshot = await db.collection(`combatEncounters/${battleId}/combatLogs`).get();
     const logs = logsSnapshot.docs.map(d => d.data() as CombatLog);
     
-    const damageByUser = new Map<string, number>();
+    // The Map will now store the full stats object for each user.
+    const damageByUser = new Map<string, { roleName: string; factionId: string; totalDamage: number }>();
 
     for (const log of logs) {
         if (log.userId) {
@@ -121,18 +113,27 @@ export async function awardBattleDamageRewards(payload: AwardPayload): Promise<{
             }
 
             if (damageDealt > 0) {
-                 const currentDamage = damageByUser.get(log.userId) || 0;
-                 damageByUser.set(log.userId, currentDamage + damageDealt);
+                const existingStat = damageByUser.get(log.userId);
+                if (existingStat) {
+                    existingStat.totalDamage += damageDealt;
+                } else {
+                    damageByUser.set(log.userId, {
+                        roleName: log.roleName || '未知玩家',
+                        // Use original faction from the log, then current, then default
+                        factionId: log.userOriginalFaction || log.userFaction || 'wanderer',
+                        totalDamage: damageDealt,
+                    });
+                }
             }
         }
     }
     
-    const damageStats = Array.from(damageByUser.entries()).map(([userId, totalDamage]) => ({
+    const damageStats = Array.from(damageByUser.entries()).map(([userId, data]) => ({
         userId,
-        roleName: userIdToUserInfo[userId]?.roleName || '未知玩家',
-        factionId: userIdToUserInfo[userId]?.factionId || '未知',
-        totalDamage,
-    })).sort((a,b) => b.totalDamage - a.totalDamage);
+        roleName: data.roleName,
+        factionId: data.factionId,
+        totalDamage: data.totalDamage,
+    })).sort((a, b) => b.totalDamage - a.totalDamage);
 
     if (isPreview) {
         return { success: true, damageStats };
