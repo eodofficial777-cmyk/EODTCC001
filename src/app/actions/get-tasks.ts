@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -74,7 +73,7 @@ const getCachedInitialTasks = cache(
       return { tasks, lastDocId, error: null };
     } catch (error: any) {
       console.error('Error fetching initial cached tasks:', error);
-      return { tasks: [], lastDocId: null, error: `無法獲取任務列表：${'\'\'\''}error.message}` };
+      return { tasks: [], lastDocId: null, error: `無法獲取任務列表：${error.message}` };
     }
   },
   ['initial-tasks'],
@@ -158,6 +157,6 @@ export async function getTasks(payload: GetTasksPayload) {
     return { tasks, lastDocId };
   } catch (error: any) {
     console.error('Error fetching tasks with Admin SDK:', error);
-    return { error: `無法獲取任務列表：${'\'\'\''}error.message}` };
+    return { error: `無法獲取任務列表：${error.message}` };
   }
 }
