@@ -151,7 +151,6 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
       };
 
       // If the task does not require approval, award points/items immediately.
-      // Faction scores are only updated upon manual approval.
       if (!taskType.requiresApproval) {
           const categoryKey = `stats.task_type_${taskType.category}_count`;
           userUpdateData[categoryKey] = FieldValue.increment(1);
@@ -180,6 +179,17 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
                 userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
               }
             }
+          }
+          
+          if (taskType.honorPoints > 0 && scoreContributionTarget) {
+            const seasonRef = adminDb.collection('war-seasons').doc('current');
+            const seasonUpdate: { [key: string]: any } = { 
+                [`${scoreContributionTarget}.rawScore`]: FieldValue.increment(taskType.honorPoints),
+            };
+            if (userFactionId !== 'wanderer') {
+                seasonUpdate[`${scoreContributionTarget}.activePlayers`] = FieldValue.arrayUnion(userId);
+            }
+            transaction.update(seasonRef, seasonUpdate);
           }
       }
 
