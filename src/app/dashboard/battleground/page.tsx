@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -978,16 +977,36 @@ export default function BattlegroundPage() {
 
   return (
     <>
-      <AlertDialog open={confirmation.show} onOpenChange={(open) => !open && setConfirmation({show: false, action: null})}>
+      <AlertDialog
+        open={confirmation.show}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmation({ show: false, action: null });
+          }
+        }}
+      >
         <AlertDialogContent>
-            <AlertDialogHeader>
-                <AlertDialogTitle>確認行動？</AlertDialogTitle>
-                <AlertDialogDescription>首次行動後將鎖定裝備，無法更換。確認繼續嗎？</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-                <AlertDialogCancel type="button" onClick={() => setConfirmation({show: false, action: null})}>取消</AlertDialogCancel>
-                <AlertDialogAction type="button" onClick={() => { confirmation.action?.(); setConfirmation({show: false, action: null}); }}>確認繼續</AlertDialogAction>
-            </AlertDialogFooter>
+          <AlertDialogHeader>
+            <AlertDialogTitle>確認行動？</AlertDialogTitle>
+            <AlertDialogDescription>
+              首次行動後將鎖定裝備，無法更換。確認繼續嗎？
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                if (confirmation.action) {
+                  confirmation.action();
+                }
+                setConfirmation({ show: false, action: null });
+              }}
+            >
+              確認繼續
+            </AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
@@ -1201,5 +1220,3 @@ export default function BattlegroundPage() {
     </>
   );
 }
-
-    
