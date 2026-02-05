@@ -73,6 +73,12 @@ const getCachedInitialTasks = cache(
       return { tasks, lastDocId, error: null };
     } catch (error: any) {
       console.error('Error fetching initial cached tasks:', error);
+      if (error.code === 'failed-precondition' || (error.message && error.message.includes('index'))) {
+        const urlMatch = error.message.match(/(https?:\/\/[^\s]+)/);
+        const indexCreationUrl = urlMatch ? urlMatch[0] : '您的 Firebase 控制台';
+        const friendlyError = `查詢失敗：資料庫缺少執行此查詢所需的複合索引。\n\n這通常發生在篩選和排序不同欄位時。請點擊以下連結前往 Firebase Console 自動建立索引，建立過程約需幾分鐘：\n${indexCreationUrl}`;
+        return { tasks: [], lastDocId: null, error: friendlyError };
+      }
       return { tasks: [], lastDocId: null, error: `無法獲取任務列表：${error.message}` };
     }
   },
@@ -157,6 +163,12 @@ export async function getTasks(payload: GetTasksPayload) {
     return { tasks, lastDocId };
   } catch (error: any) {
     console.error('Error fetching tasks with Admin SDK:', error);
+    if (error.code === 'failed-precondition' || (error.message && error.message.includes('index'))) {
+        const urlMatch = error.message.match(/(https?:\/\/[^\s]+)/);
+        const indexCreationUrl = urlMatch ? urlMatch[0] : '您的 Firebase 控制台';
+        const friendlyError = `查詢失敗：資料庫缺少執行此查詢所需的複合索引。\n\n這通常發生在篩選和排序不同欄位時。請點擊以下連結前往 Firebase Console 自動建立索引，建立過程約需幾分鐘：\n${indexCreationUrl}`;
+        return { error: friendlyError };
+    }
     return { error: `無法獲取任務列表：${error.message}` };
   }
 }
