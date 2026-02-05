@@ -182,7 +182,7 @@ interface GetSubmissionsParams {
   limit: number;
   lastVisibleId: string | null;
   userName?: string;
-  status?: 'all' | 'approved' | 'pending' | 'rejected';
+  status?: 'all' | 'approved' | 'pending' | 'rejected' | 'revoked';
 }
 
 export async function getSubmissionsPaginated(params: GetSubmissionsParams): Promise<{ tasks?: Task[]; lastDocId?: string | null; error?: string; }> {

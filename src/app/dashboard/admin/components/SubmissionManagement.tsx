@@ -101,7 +101,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
     const [lastVisibleId, setLastVisibleId] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(false);
     const [userName, setUserName] = useState('');
-    const [status, setStatus] = useState<'all' | 'approved' | 'pending' | 'rejected'>('all');
+    const [status, setStatus] = useState<'all' | 'approved' | 'pending' | 'rejected' | 'revoked'>('all');
 
     const taskTypesMap = new Map(taskTypes.map(t => [t.id, t.name]));
 
@@ -131,10 +131,12 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
     
             if (result.error) throw new Error(result.error);
             
+            const validTasks = (result.tasks || []).filter(t => t.status !== 'revoked');
+
             if (loadMore) {
-                setSubmissions(prev => [...prev, ...(result.tasks || [])]);
+                setSubmissions(prev => [...prev, ...validTasks]);
             } else {
-                setSubmissions(result.tasks || []);
+                setSubmissions(validTasks);
             }
             
             setLastVisibleId(result.lastDocId || null);
@@ -171,6 +173,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             case 'approved': return <Badge variant="secondary" className="bg-green-600 text-white">已通過</Badge>;
             case 'rejected': return <Badge variant="destructive">未通過</Badge>;
             case 'pending': return <Badge variant="outline">審核中</Badge>;
+            case 'revoked': return <Badge variant="destructive" className="bg-zinc-500">已撤回</Badge>;
             default: return <Badge>{status}</Badge>;
         }
     };

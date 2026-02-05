@@ -43,8 +43,9 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
 
       // 1. Update task status and add admin comment
       transaction.update(taskRef, { 
-        status: 'rejected',
-        adminComment: `由管理員撤回，原因：${reason}`
+        status: 'revoked',
+        adminComment: `由管理員撤回，原因：${reason}`,
+        revokedAt: FieldValue.serverTimestamp()
       });
 
       // 2. Prepare user data rollback
