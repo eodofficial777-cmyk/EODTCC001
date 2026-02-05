@@ -38,7 +38,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { useToast } from '@/hooks/use-toast';
 import { resetSeason } from '@/app/actions/reset-season';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
@@ -473,5 +474,7 @@ export default function HistoryPage() {
     </div>
   );
 }
+
+    
 
     
