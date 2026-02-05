@@ -39,6 +39,7 @@ const getCachedInitialTasks = cache(
     try {
       const db = getAdminDb();
       const tasksQuery = db.collection('tasks')
+        .where('status', '==', 'approved')
         .orderBy('submissionDate', 'desc')
         .select(
             'title',
@@ -97,6 +98,9 @@ export async function getTasks(payload: GetTasksPayload) {
   try {
     const db = getAdminDb();
     let tasksQuery: FirebaseFirestore.Query = db.collection('tasks');
+
+    // Only show approved tasks in the public feed
+    tasksQuery = tasksQuery.where('status', '==', 'approved');
 
     if (filters.category) {
         const taskTypeIds = await getTaskTypeIdsForCategory(filters.category);
