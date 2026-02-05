@@ -3,7 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { TaskType } from '@/lib/types';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 
 // We add a `_delete` property to the payload to handle deletion
 export async function updateTaskType(payload: Partial<TaskType> & { id: string; _delete?: boolean }): Promise<{ success?: boolean; error?: string }> {
@@ -23,6 +23,10 @@ export async function updateTaskType(payload: Partial<TaskType> & { id: string; 
         await docRef.set(data, { merge: true });
     }
 
+    // Revalidate the data cache used by getGameData
+    revalidateTag('game-metadata');
+
+    // Revalidate the page cache for the admin dashboard
     revalidatePath('/dashboard/admin');
 
     return { success: true };

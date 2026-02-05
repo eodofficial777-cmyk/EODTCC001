@@ -3,7 +3,7 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { Item } from '@/lib/types';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 
 export async function updateItem(payload: Partial<Item> & { _delete?: boolean }): Promise<{ success?: boolean; error?: string }> {
   const { id, _delete, ...data } = payload;
@@ -22,6 +22,7 @@ export async function updateItem(payload: Partial<Item> & { _delete?: boolean })
         await docRef.set(data, { merge: true });
     }
 
+    revalidateTag('game-metadata');
     revalidatePath('/dashboard/admin');
 
     return { success: true };

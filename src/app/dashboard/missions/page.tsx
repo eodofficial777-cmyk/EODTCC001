@@ -678,11 +678,35 @@ export default function MissionsPage() {
   React.useEffect(() => {
     async function fetchStaticData() {
         setIsStaticDataLoading(true);
+        const CACHE_KEY = 'game_data_cache';
+        const CACHE_TIME_KEY = 'game_data_time';
+        const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
+
+        try {
+            const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+            const cachedData = localStorage.getItem(CACHE_KEY);
+
+            if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
+                setStaticData(JSON.parse(cachedData));
+                setIsStaticDataLoading(false);
+                return;
+            }
+        } catch (e) {
+            console.warn("Could not read from game data cache", e);
+        }
+        
         const { data, error } = await getGameData();
         if (error) {
             toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
         } else if (data) {
-            setStaticData({ taskTypes: data.taskTypes, items: data.items, titles: data.titles });
+            const fetchedData = { taskTypes: data.taskTypes, items: data.items, titles: data.titles };
+            setStaticData(fetchedData);
+            try {
+                localStorage.setItem(CACHE_KEY, JSON.stringify(fetchedData));
+                localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+            } catch (e) {
+                console.warn("Could not write to game data cache", e);
+            }
         }
         setIsStaticDataLoading(false);
     }
