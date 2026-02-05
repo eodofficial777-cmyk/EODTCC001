@@ -1,3 +1,4 @@
+
 'use client';
 
 import * as React from 'react';
@@ -47,7 +48,7 @@ import {
   useDoc,
   useMemoFirebase,
 } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { doc, getDoc, query as firestoreQuery, collection, where, limit, getDocs } from 'firebase/firestore';
 import { FACTIONS } from '@/lib/game-data';
 import { submitTask } from '@/app/actions/submit-task';
 import { getTasks, TaskFilter } from '@/app/actions/get-tasks';
@@ -55,9 +56,10 @@ import { getUserTasks } from '@/app/actions/get-user-tasks';
 import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import Link from 'next/link';
-import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2 } from 'lucide-react';
+import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2, ShieldAlert } from 'lucide-react';
 import type { TaskType, Title, Item, Task } from '@/lib/types';
 import { format } from 'date-fns';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 
 const formSchema = z.object({
@@ -95,6 +97,11 @@ function MissionSubmitForm({
   onTaskSubmitted: () => void;
 }) {
   const { toast } = useToast();
+  const firestore = useFirestore();
+
+  const [isLocked, setIsLocked] = React.useState(false);
+  const [lockMessage, setLockMessage] = React.useState('');
+
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -110,6 +117,33 @@ function MissionSubmitForm({
     if (!userData?.tasks) return [];
     return userData.tasks.map((t: any) => t.taskTypeId);
   }, [userData?.tasks]);
+
+  React.useEffect(() => {
+    if (!firestore) return;
+
+    async function checkLockStatus() {
+        // A. Check manual lock
+        const settingsDocRef = doc(firestore, 'system_settings', 'general');
+        const settingsSnap = await getDoc(settingsDocRef);
+        if (settingsSnap.exists() && settingsSnap.data().isMissionSubmissionLocked) {
+            setIsLocked(true);
+            setLockMessage(settingsSnap.data().lockReason || '任務提交功能目前已關閉。');
+            return;
+        }
+
+        // B. Check for active battles
+        const q = firestoreQuery(collection(firestore, 'combatEncounters'), where('status', '==', 'active'), limit(1));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+            setIsLocked(true);
+            setLockMessage('⚠️ 共鬥進行中，任務中心暫停開放！請前往戰場支援！');
+        } else {
+            setIsLocked(false);
+            setLockMessage('');
+        }
+    }
+    checkLockStatus();
+  }, [firestore]);
 
 
   const taskCategories = React.useMemo(() => {
@@ -215,6 +249,13 @@ function MissionSubmitForm({
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {isLocked && (
+            <Alert variant="destructive" className="mb-4">
+                <ShieldAlert className="h-4 w-4" />
+                <AlertTitle>任務中心已鎖定</AlertTitle>
+                <AlertDescription>{lockMessage}</AlertDescription>
+            </Alert>
+        )}
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
             <div className="grid grid-cols-1 gap-4">
@@ -224,7 +265,7 @@ function MissionSubmitForm({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>任務類型</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value}>
+                    <Select onValueChange={field.onChange} value={field.value} disabled={isLocked}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="選擇任務類型" />
@@ -248,7 +289,7 @@ function MissionSubmitForm({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>任務名稱</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value} disabled={!selectedCategory}>
+                    <Select onValueChange={field.onChange} value={field.value} disabled={!selectedCategory || isLocked}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="選擇任務" />
@@ -297,6 +338,7 @@ function MissionSubmitForm({
                         onValueChange={field.onChange}
                         defaultValue={field.value}
                         className="flex flex-col space-y-1"
+                        disabled={isLocked}
                       >
                         <FormItem className="flex items-center space-x-3 space-y-0">
                           <FormControl>
@@ -330,7 +372,7 @@ function MissionSubmitForm({
                 <FormItem>
                   <FormLabel>任務標題 (選填)</FormLabel>
                   <FormControl>
-                    <Input placeholder="為您的作品取一個標題" {...field} value={field.value ?? ''} />
+                    <Input placeholder="為您的作品取一個標題" {...field} value={field.value ?? ''} disabled={isLocked} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -343,14 +385,14 @@ function MissionSubmitForm({
                 <FormItem>
                   <FormLabel>任務噗浪網址</FormLabel>
                   <FormControl>
-                    <Input placeholder="https://www.plurk.com/p/..." {...field} />
+                    <Input placeholder="https://www.plurk.com/p/..." {...field} disabled={isLocked} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
-              {isSubmitting ? '提交中...' : '提交審核'}
+            <Button type="submit" className="w-full" disabled={isSubmitting || isLocked}>
+              {isLocked ? '暫停提交' : isSubmitting ? '提交中...' : '提交審核'}
             </Button>
           </form>
         </Form>

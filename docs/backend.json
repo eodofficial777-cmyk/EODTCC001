@@ -40,6 +40,8 @@
                 "task_submitted_count": { "type": "number" },
                 "task_type_main_count": { "type": "number" },
                 "task_type_side_count": { "type": "number" },
+                "task_type_special_count": { "type": "number" },
+                "task_type_general_count": { "type": "number" },
                 "combat_total_damage": { "type": "number" },
                 "currency_accumulated": { "type": "number" }
             }
@@ -130,7 +132,7 @@
         "currency": { "type": "number", "description": "Currency awarded for this task type." },
         "titleAwarded": { "type": "string", "description": "The title ID awarded for completing this task type (optional)." },
         "itemAwarded": { "type": "string", "description": "The item ID awarded for completing this task type (optional)." },
-        "category": { "type": "string", "description": "The category of the task.", "enum": ["main", "side", "general"] },
+        "category": { "type": "string", "description": "The category of the task.", "enum": ["main", "side", "special", "general"] },
         "requiresApproval": { "type": "boolean", "description": "Indicates if a task of this type requires admin approval before rewards are given." },
         "singleSubmission": { "type": "boolean", "description": "Indicates if a user can only submit a task of this type once." },
         "exclusiveGroupId": { "type": "string", "description": "Tasks with the same group ID are mutually exclusive." },
@@ -426,6 +428,16 @@
             "read": { "type": "boolean", "default": false }
         },
         "required": ["id", "type", "userId", "userName", "itemId", "itemName", "timestamp", "read"]
+    },
+    "SystemSettings": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "System Settings",
+        "type": "object",
+        "description": "Global system settings for the application.",
+        "properties": {
+            "isMissionSubmissionLocked": { "type": "boolean", "description": "If true, all mission submissions are blocked." },
+            "lockReason": { "type": "string", "description": "The reason for the mission submission lock." }
+        }
     }
   },
   "auth": {
@@ -449,7 +461,8 @@
       { "path": "/globals/maintenance", "definition": { "schema": { "$ref": "#/entities/Maintenance" } } },
       { "path": "/globals/registration", "definition": { "schema": { "$ref": "#/entities/RegistrationStatus" } } },
       { "path": "/globals/counters", "definition": { "schema": { "$ref": "#/entities/Counters" } } },
-      { "path": "/admin-notifications/{notificationId}", "definition": { "schema": { "$ref": "#/entities/AdminNotification" } } }
+      { "path": "/admin-notifications/{notificationId}", "definition": { "schema": { "$ref": "#/entities/AdminNotification" } } },
+      { "path": "/system_settings/{settingId}", "definition": { "schema": { "$ref": "#/entities/SystemSettings" } } }
     ]
   }
 }

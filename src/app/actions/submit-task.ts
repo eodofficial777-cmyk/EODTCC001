@@ -38,6 +38,27 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
   let updatedUserDataForCheck: User | null = null;
 
   try {
+    
+    // --- Manual & Automatic Lock Check ---
+    const settingsSnap = await adminDb.collection('system_settings').doc('general').get();
+    if (settingsSnap.exists() && settingsSnap.data()?.isMissionSubmissionLocked) {
+        return { 
+            success: false, 
+            error: settingsSnap.data()?.lockReason || '目前任務提交功能已關閉。' 
+        };
+    }
+
+    const activeBattleQuery = adminDb.collection('combatEncounters').where('status', '==', 'active').limit(1);
+    const activeBattleSnap = await activeBattleQuery.get();
+    if (!activeBattleSnap.empty) {
+        return { 
+            success: false, 
+            error: '⚠️ 檢測到高強度災獸反應！所有人員請優先前往共鬥戰場，任務中心暫時關閉。' 
+        };
+    }
+    // --- End Lock Check ---
+
+
     // --- Pre-transaction validation ---
     const allGameData = await getGameData();
     if (allGameData.error) throw new Error(allGameData.error);

@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RefreshCw, Trophy, Database, Wrench, UserPlus } from 'lucide-react';
+import { RefreshCw, Trophy, Database, Wrench, UserPlus, ClipboardList } from 'lucide-react';
 import { getArchivedSeasons, getSeasonMvpDetails } from '@/app/actions/get-archived-seasons';
 import { FACTIONS } from '@/lib/game-data';
 import {
@@ -44,11 +44,13 @@ import { useToast } from '@/hooks/use-toast';
 import { resetSeason } from '@/app/actions/reset-season';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
 import { updateRegistrationStatus } from '@/app/actions/update-registration-status';
+import { updateMissionLockStatus } from '@/app/actions/update-mission-lock-status';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import type { MaintenanceStatus, RegistrationStatus, ArchivedSeason } from '@/lib/types';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 
 function ConflictManagement({ onActionComplete }: { onActionComplete: () => void }) {
   const { toast } = useToast();
@@ -117,8 +119,19 @@ function SystemSettingsManagement() {
     
     const registrationDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'globals', 'registration') : null, [firestore]);
     const { data: registrationStatus, isLoading: isRegistrationLoading } = useDoc<RegistrationStatus>(registrationDocRef);
+
+    const missionLockDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'system_settings', 'general') : null, [firestore]);
+    const { data: missionLockStatus, isLoading: isMissionLockLoading } = useDoc<any>(missionLockDocRef);
     
     const [isSaving, setIsSaving] = useState<Record<string, boolean>>({});
+    const [lockReason, setLockReason] = useState('');
+
+    useEffect(() => {
+        if (missionLockStatus) {
+            setLockReason(missionLockStatus.lockReason || '');
+        }
+    }, [missionLockStatus]);
+
 
     const handleStatusToggle = async (type: 'maintenance' | 'registration', enabled: boolean) => {
         setIsSaving(prev => ({ ...prev, [type]: true }));
@@ -142,6 +155,26 @@ function SystemSettingsManagement() {
             });
         } finally {
             setIsSaving(prev => ({ ...prev, [type]: false }));
+        }
+    };
+
+    const handleMissionLockToggle = async (enabled: boolean) => {
+        setIsSaving(prev => ({ ...prev, missionLock: true }));
+        try {
+            const result = await updateMissionLockStatus(enabled, lockReason);
+            if (result.error) throw new Error(result.error);
+            toast({
+                title: '成功',
+                description: `任務提交功能已${enabled ? '鎖定' : '解鎖'}。`,
+            });
+        } catch (error: any) {
+            toast({
+                variant: 'destructive',
+                title: '操作失敗',
+                description: error.message,
+            });
+        } finally {
+            setIsSaving(prev => ({ ...prev, missionLock: false }));
         }
     };
     
@@ -184,6 +217,35 @@ function SystemSettingsManagement() {
                             onCheckedChange={(checked) => handleStatusToggle('registration', checked)}
                             disabled={isSaving['registration']}
                         />
+                    </div>
+                )}
+                 {isMissionLockLoading ? (
+                    <Skeleton className="h-24 w-full" />
+                ) : (
+                    <div className="flex flex-col space-y-4 p-4 border rounded-lg">
+                        <div className="flex items-center space-x-4">
+                            <ClipboardList className="h-6 w-6 text-muted-foreground" />
+                            <div className="flex-1">
+                                <Label htmlFor="mission-lock-mode" className="font-semibold">任務提交鎖定</Label>
+                                <p className="text-xs text-muted-foreground">手動鎖定所有任務提交功能。</p>
+                            </div>
+                            <Switch
+                                id="mission-lock-mode"
+                                checked={missionLockStatus?.isMissionSubmissionLocked || false}
+                                onCheckedChange={(checked) => handleMissionLockToggle(checked)}
+                                disabled={isSaving['missionLock']}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="lock-reason">鎖定原因 (手動鎖定時顯示)</Label>
+                            <Input 
+                                id="lock-reason"
+                                value={lockReason}
+                                onChange={(e) => setLockReason(e.target.value)}
+                                placeholder="例如：劇情鎖、維護中"
+                                disabled={isSaving['missionLock']}
+                            />
+                        </div>
                     </div>
                 )}
             </CardContent>

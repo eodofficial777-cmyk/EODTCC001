@@ -68,6 +68,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     
+    // --- System Settings (Manual Locks) ---
+    match /system_settings/{docId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+    }
+    
     // --- Combat System ---
     match /combatEncounters/{encounterId} {
         allow read: if isSignedIn();
