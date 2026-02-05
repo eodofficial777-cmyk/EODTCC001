@@ -39,7 +39,7 @@ import {
 } from '@/components/ui/form';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
-import { doc, collection, query as firestoreQuery, where, limit, getDocs } from 'firebase/firestore';
+import { doc, collection, query as firestoreQuery, where, limit, getDocs, getDoc } from 'firebase/firestore';
 import type { Item, CraftRecipe, AttributeEffect, CombatEffect } from '@/lib/types';
 import { craftItem } from '@/app/actions/craft-item';
 import { getGameData } from '@/app/actions/get-game-data';
@@ -383,7 +383,7 @@ export default function CraftingPage() {
               </CardHeader>
           </Card>
       )}
-      <Card className={cn(isSystemLocked && "opacity-50 pointer-events-none")}>
+      <Card className={cn(isSystemLocked && "opacity-50 pointer-events-none")}> 
         <CardHeader>
           <CardTitle className="font-headline flex items-center gap-2"><Hammer /> 裝備合成</CardTitle>
           <CardDescription>
