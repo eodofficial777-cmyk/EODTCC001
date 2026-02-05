@@ -484,8 +484,14 @@ export default function BattlegroundPage() {
         const snapshot = await getDocs(q);
         if (!snapshot.empty) {
             const battleDoc = snapshot.docs[0];
-            setBattleStaticData({ id: battleDoc.id, ...battleDoc.data() } as CombatEncounter);
-            setCurrentBattleId(battleDoc.id);
+            const battleData = { id: battleDoc.id, ...battleDoc.data() } as CombatEncounter;
+            if (battleData.status === 'active' || battleData.status === 'preparing') {
+              setBattleStaticData(battleData);
+              setCurrentBattleId(battleDoc.id);
+            } else {
+              setBattleStaticData(null);
+              setCurrentBattleId(null);
+            }
         } else {
             setBattleStaticData(null);
             setCurrentBattleId(null);
@@ -506,7 +512,9 @@ export default function BattlegroundPage() {
 
   // RTDB Listeners
   useEffect(() => {
-    if (!database || !user || !currentBattleId) {
+    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+
+    if (!database || !user || !currentBattleId || isBattleEffectivelyOver) {
       setRtdbParticipantState(null);
       setIsRtdbParticipantLoading(false);
       return;
@@ -533,10 +541,12 @@ export default function BattlegroundPage() {
     );
 
     return () => off(participantRef, 'value', unsubscribe);
-  }, [database, user, currentBattleId, toast]);
+  }, [database, user, currentBattleId, toast, battleStaticData]);
 
   useEffect(() => {
-    if (!database || !currentBattleId) {
+    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+
+    if (!database || !currentBattleId || isBattleEffectivelyOver) {
       setRtdbMonstersState(null);
       return;
     }
@@ -556,7 +566,7 @@ export default function BattlegroundPage() {
       }
     );
     return () => off(monstersRef, 'value', unsubscribe);
-  }, [database, currentBattleId, toast]);
+  }, [database, currentBattleId, toast, battleStaticData]);
   
   useEffect(() => {
     if (isUserDataLoading) return;
@@ -604,7 +614,8 @@ export default function BattlegroundPage() {
   }, [battleLogs, logFilter, user?.uid]);
 
   useEffect(() => {
-    if (!database || !currentBattleId) {
+    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+    if (!database || !currentBattleId || isBattleEffectivelyOver) {
         setBattleLogs([]);
         return;
     }
@@ -626,7 +637,7 @@ export default function BattlegroundPage() {
         }
     );
     return () => off(logsQuery, 'value', unsubscribe);
-  }, [database, currentBattleId, toast]);
+  }, [database, currentBattleId, toast, battleStaticData]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -998,7 +1009,9 @@ export default function BattlegroundPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>確認行動？</AlertDialogTitle>
-            <AlertDialogDescription>確認繼續嗎？</AlertDialogDescription>
+            <AlertDialogDescription>
+              首次行動後將鎖定裝備，無法更換。確認繼續嗎？
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
@@ -1007,6 +1020,7 @@ export default function BattlegroundPage() {
                 if (confirmation.action) {
                   confirmation.action();
                 }
+                setConfirmation({ show: false, action: null });
               }}
             >
               確認繼續
@@ -1106,6 +1120,7 @@ export default function BattlegroundPage() {
                               toast({ description: "您決定不穿裝備直接戰鬥！勇氣可嘉！" });
                               if (pendingActionAfterEquip) setConfirmation({ show: true, action: pendingActionAfterEquip });
                           }
+                          setPendingActionAfterEquip(null);
                       }}
                   >
                       <Sword className="mr-2 h-4 w-4" />

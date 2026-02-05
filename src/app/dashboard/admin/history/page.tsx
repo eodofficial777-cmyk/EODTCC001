@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
@@ -17,7 +16,7 @@ import {
 } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RefreshCw, Trophy, Database, Wrench, UserPlus, ClipboardList, Hammer } from 'lucide-react';
+import { RefreshCw, Trophy, Database, Wrench, UserPlus, ClipboardList, Hammer, Unlock } from 'lucide-react';
 import { getArchivedSeasons, getSeasonMvpDetails } from '@/app/actions/get-archived-seasons';
 import { FACTIONS } from '@/lib/game-data';
 import {
@@ -46,6 +45,7 @@ import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status
 import { updateRegistrationStatus } from '@/app/actions/update-registration-status';
 import { updateMissionLockStatus } from '@/app/actions/update-mission-lock-status';
 import { updateCraftingLockStatus } from '@/app/actions/update-crafting-lock-status';
+import { forceUnlockAllUsers } from '@/app/actions/force-unlock-all-users';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import type { MaintenanceStatus, RegistrationStatus, ArchivedSeason } from '@/lib/types';
@@ -200,6 +200,22 @@ function SystemSettingsManagement() {
             setIsSaving(prev => ({ ...prev, craftingLock: false }));
         }
     };
+
+    const handleForceUnlock = async () => {
+        setIsSaving(prev => ({ ...prev, forceUnlock: true }));
+        try {
+            const result = await forceUnlockAllUsers();
+            if (result.success) {
+                toast({ title: '操作成功', description: result.message });
+            } else {
+                throw new Error(result.message);
+            }
+        } catch (error: any) {
+             toast({ variant: 'destructive', title: '操作失敗', description: error.message });
+        } finally {
+            setIsSaving(prev => ({ ...prev, forceUnlock: false }));
+        }
+    };
     
     return (
         <Card>
@@ -294,6 +310,34 @@ function SystemSettingsManagement() {
                                     placeholder="例如：共鬥期間、系統維護"
                                     disabled={isSaving['craftingLock']}
                                 />
+                            </div>
+                        </div>
+                        <div className="p-4 border rounded-lg border-amber-500/50 bg-amber-500/10">
+                            <div className="flex items-start gap-4">
+                                <Unlock className="h-6 w-6 text-amber-500 mt-1" />
+                                <div className="flex-1">
+                                    <h4 className="font-semibold text-amber-200">緊急修復工具</h4>
+                                    <p className="text-xs text-amber-200/80 mt-1 mb-3">如果玩家因不明原因卡在「戰鬥鎖定」狀態，可使用此按鈕強制清除所有玩家的鎖定標記。請謹慎使用。</p>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button variant="outline" className="bg-amber-950/50 border-amber-500/50 text-amber-200 hover:bg-amber-900 hover:text-amber-100" disabled={isSaving['forceUnlock']}>
+                                                {isSaving['forceUnlock'] ? '處理中...' : '強制解除所有玩家鎖定'}
+                                            </Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle>確認強制解鎖？</AlertDialogTitle>
+                                                <AlertDialogDescription>
+                                                    此操作將會查詢資料庫中所有 battleLock 旗標為 true 的玩家，並將其重設。這可能需要一些時間，且無法復原。
+                                                </AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>取消</AlertDialogCancel>
+                                                <AlertDialogAction onClick={handleForceUnlock}>我了解，確認執行</AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
+                                </div>
                             </div>
                         </div>
                     </>
@@ -474,7 +518,3 @@ export default function HistoryPage() {
     </div>
   );
 }
-
-    
-
-    

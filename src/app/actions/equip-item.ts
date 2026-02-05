@@ -24,18 +24,19 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
       if (!userDoc.exists) throw new Error("User not found");
 
       const userData = userDoc.data()!;
-      
-      const firestoreLock = userData?.battleLock;
+      const firestoreLockId = userData?.battleLock;
 
       if (battleId) {
         if (isActuallyLockedInCurrentBattle) {
           throw new Error("共鬥期間行動後裝備已鎖定，無法更換！");
         }
-        if (firestoreLock && !isActuallyLockedInCurrentBattle) {
+        // Self-healing: If Firestore has a lock but RTDB says no lock in this battle, clear the old lock.
+        if (firestoreLockId && !isActuallyLockedInCurrentBattle) {
           t.update(userRef, { battleLock: FieldValue.delete() });
         }
       } else {
-        if (firestoreLock) {
+        // Outside of battleground page, if there's any lock, block the action.
+        if (firestoreLockId) {
           throw new Error("您的狀態目前處於戰鬥鎖定中，請前往戰場頁面確認或進行一次行動以重置狀態。");
         }
       }
@@ -58,7 +59,7 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
       if (itemData.raceId && itemData.raceId !== 'all' && itemData.raceId !== userData.raceId) {
         throw new Error(`此裝備僅限 ${itemData.raceId} 種族使用，您是 ${userData.raceId}`);
       }
-
+      
       // Unequip logic
       if (validEquipment.includes(itemId)) {
         t.update(userRef, {
@@ -66,7 +67,7 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
         });
         return;
       }
-
+      
       // Check if item is in inventory before equipping
       if (!userInventory.includes(itemId)) {
         throw new Error("您的背包裡沒有這件裝備！");
