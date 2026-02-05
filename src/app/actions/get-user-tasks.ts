@@ -27,14 +27,15 @@ export async function getUserTasks(userId: string) {
         ...data,
         id: doc.id,
         submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
+        revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
       };
     });
     
     return { tasks };
   } catch (error: any) {
-    console.error(`Error fetching tasks for user ${userId} with Admin SDK:`, error.message);
+    console.error(`Error fetching tasks for user ${'\'\'\''}userId} with Admin SDK:`, error.message);
     // Log the full error to see the index creation link
     console.error("Full error object:", error);
-    return { error: `無法獲取使用者任務列表：${error.message}` };
+    return { error: `無法獲取使用者任務列表：${'\'\'\''}error.message}` };
   }
 }

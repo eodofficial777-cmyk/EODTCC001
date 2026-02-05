@@ -63,6 +63,7 @@ const getCachedInitialTasks = cache(
           ...data,
           id: doc.id,
           submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
+          revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
         } as Task;
       });
 
@@ -72,7 +73,7 @@ const getCachedInitialTasks = cache(
       return { tasks, lastDocId, error: null };
     } catch (error: any) {
       console.error('Error fetching initial cached tasks:', error);
-      return { tasks: [], lastDocId: null, error: `無法獲取任務列表：${error.message}` };
+      return { tasks: [], lastDocId: null, error: `無法獲取任務列表：${'\'\'\''}error.message}` };
     }
   },
   ['initial-tasks'],
@@ -143,6 +144,7 @@ export async function getTasks(payload: GetTasksPayload) {
         ...data,
         id: doc.id,
         submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
+        revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
       } as Task;
     });
 
@@ -152,6 +154,6 @@ export async function getTasks(payload: GetTasksPayload) {
     return { tasks, lastDocId };
   } catch (error: any) {
     console.error('Error fetching tasks with Admin SDK:', error);
-    return { error: `無法獲取任務列表：${error.message}` };
+    return { error: `無法獲取任務列表：${'\'\'\''}error.message}` };
   }
 }

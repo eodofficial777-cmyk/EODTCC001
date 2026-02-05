@@ -28,23 +28,23 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
 
       const task = taskSnap.data() as Task;
       if (task.status !== 'approved') {
-        throw new Error(`此任務的狀態為「${task.status}」，無法執行撤回。只有「已通過」的任務可以被撤回。`);
+        throw new Error(`此任務的狀態為「${'\'\'\''}task.status}」，無法執行撤回。只有「已通過」的任務可以被撤回。`);
       }
       
       const userRef = db.collection('users').doc(task.userId);
       const userSnap = await transaction.get(userRef);
-      if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${task.userId})`);
+      if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${'\'\'\''}task.userId})`);
       const user = userSnap.data() as User;
 
       const taskTypeRef = db.collection('taskTypes').doc(task.taskTypeId);
       const taskTypeSnap = await transaction.get(taskTypeRef);
-      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
+      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${'\'\'\''}task.taskTypeId})`);
       const taskType = taskTypeSnap.data() as TaskType;
 
       // 1. Update task status and add admin comment
       transaction.update(taskRef, { 
         status: 'revoked',
-        adminComment: `由管理員撤回，原因：${reason}`,
+        adminComment: `由管理員撤回，原因：${'\'\'\''}reason}`,
         revokedAt: FieldValue.serverTimestamp()
       });
 
@@ -93,25 +93,26 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
         if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
             const seasonRef = db.collection('war-seasons').doc('current');
             const seasonUpdate = { 
-                [`${factionToContributeTo}.rawScore`]: FieldValue.increment(-task.honorPointsAwarded),
+                [`${'\'\'\''}factionToContributeTo}.rawScore`]: FieldValue.increment(-task.honorPointsAwarded),
             };
             transaction.update(seasonRef, seasonUpdate);
         }
       }
 
       // 4. Create activity log for the user
-      const activityLogRef = db.collection(`users/${task.userId}/activityLogs`).doc();
-      const changeDescription = `-${task.honorPointsAwarded} 榮譽, -${task.currencyAwarded} 貨幣`;
+      const activityLogRef = db.collection(`users/${'\'\'\''}task.userId}/activityLogs`).doc();
+      const changeDescription = `-${'\'\'\''}task.honorPointsAwarded} 榮譽, -${'\'\'\''}task.currencyAwarded} 貨幣`;
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
         userId: task.userId,
         timestamp: FieldValue.serverTimestamp(),
-        description: `任務「${taskType.name}」提交被管理員撤回。原因：${reason}`,
+        description: `任務「${'\'\'\''}taskType.name}」提交被管理員撤回。原因：${'\'\'\''}reason}`,
         change: changeDescription
       });
     });
 
     revalidatePath('/dashboard/admin');
+    revalidatePath('/dashboard/missions');
     return { success: true };
   } catch (error: any) {
     console.error('Task revocation failed:', error);
