@@ -282,14 +282,29 @@ export default function CraftingPage() {
   const selectedMaterialId = form.watch('materialItemId');
 
   const { ownedEquipment, ownedSpecialItems } = useMemo(() => {
-    if (!userData?.items || allItems.length === 0) {
+    if (!userData?.items || allItems.length === 0 || !staticData?.craftRecipes) {
       return { ownedEquipment: [], ownedSpecialItems: [] };
     }
+
+    // Get all unique material IDs from published recipes
+    const validMaterialIds = new Set(
+        staticData.craftRecipes
+            .filter(r => r.isPublished)
+            .map(recipe => recipe.materialItemId)
+    );
+
     const inventory = userData.items;
     const equipment = allItems.filter(item => inventory.includes(item.id) && item.itemTypeId === 'equipment' && item.isPublished);
-    const special = allItems.filter(item => inventory.includes(item.id) && item.itemTypeId === 'special');
+    
+    // Filter special items based on whether they are part of a published recipe
+    const special = allItems.filter(item => 
+        inventory.includes(item.id) && 
+        item.itemTypeId === 'special' &&
+        validMaterialIds.has(item.id)
+    );
+
     return { ownedEquipment: equipment, ownedSpecialItems: special };
-  }, [userData, allItems]);
+  }, [userData, allItems, staticData]);
 
   const targettableItems = useMemo(() => {
     if (!staticData || !selectedBaseId || !selectedMaterialId) return [];
