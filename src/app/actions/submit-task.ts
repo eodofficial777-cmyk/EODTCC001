@@ -44,7 +44,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     if (settingsSnap.exists() && settingsSnap.data()?.isMissionSubmissionLocked) {
         return { 
             success: false, 
-            error: settingsSnap.data()?.lockReason || '目前任務提交功能已關閉。' 
+            error: settingsSnap.data()?.missionLockReason || '目前任務提交功能已關閉。' 
         };
     }
 
@@ -224,3 +224,5 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     return { success: false, error: error.message || '任務提交失敗，請稍後再試。' };
   }
 }
+
+    

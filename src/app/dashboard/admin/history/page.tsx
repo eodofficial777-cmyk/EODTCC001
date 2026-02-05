@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RefreshCw, Trophy, Database, Wrench, UserPlus, ClipboardList } from 'lucide-react';
+import { RefreshCw, Trophy, Database, Wrench, UserPlus, ClipboardList, Hammer } from 'lucide-react';
 import { getArchivedSeasons, getSeasonMvpDetails } from '@/app/actions/get-archived-seasons';
 import { FACTIONS } from '@/lib/game-data';
 import {
@@ -38,13 +38,13 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { useToast } from '@/hooks/use-toast';
 import { resetSeason } from '@/app/actions/reset-season';
 import { updateMaintenanceStatus } from '@/app/actions/update-maintenance-status';
 import { updateRegistrationStatus } from '@/app/actions/update-registration-status';
 import { updateMissionLockStatus } from '@/app/actions/update-mission-lock-status';
+import { updateCraftingLockStatus } from '@/app/actions/update-crafting-lock-status';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import type { MaintenanceStatus, RegistrationStatus, ArchivedSeason } from '@/lib/types';
@@ -114,23 +114,25 @@ function SystemSettingsManagement() {
     const { toast } = useToast();
     const firestore = useFirestore();
     
+    const settingsDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'system_settings', 'general') : null, [firestore]);
+    const { data: settingsStatus, isLoading: isSettingsLoading } = useDoc<any>(settingsDocRef);
+    
     const maintenanceDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'globals', 'maintenance') : null, [firestore]);
     const { data: maintenanceStatus, isLoading: isMaintenanceLoading } = useDoc<MaintenanceStatus>(maintenanceDocRef);
     
     const registrationDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'globals', 'registration') : null, [firestore]);
     const { data: registrationStatus, isLoading: isRegistrationLoading } = useDoc<RegistrationStatus>(registrationDocRef);
 
-    const missionLockDocRef = useMemoFirebase(() => firestore ? doc(firestore, 'system_settings', 'general') : null, [firestore]);
-    const { data: missionLockStatus, isLoading: isMissionLockLoading } = useDoc<any>(missionLockDocRef);
-    
     const [isSaving, setIsSaving] = useState<Record<string, boolean>>({});
-    const [lockReason, setLockReason] = useState('');
+    const [missionLockReason, setMissionLockReason] = useState('');
+    const [craftingLockReason, setCraftingLockReason] = useState('');
 
     useEffect(() => {
-        if (missionLockStatus) {
-            setLockReason(missionLockStatus.lockReason || '');
+        if (settingsStatus) {
+            setMissionLockReason(settingsStatus.missionLockReason || '');
+            setCraftingLockReason(settingsStatus.craftingLockReason || '');
         }
-    }, [missionLockStatus]);
+    }, [settingsStatus]);
 
 
     const handleStatusToggle = async (type: 'maintenance' | 'registration', enabled: boolean) => {
@@ -161,7 +163,7 @@ function SystemSettingsManagement() {
     const handleMissionLockToggle = async (enabled: boolean) => {
         setIsSaving(prev => ({ ...prev, missionLock: true }));
         try {
-            const result = await updateMissionLockStatus(enabled, lockReason);
+            const result = await updateMissionLockStatus(enabled, missionLockReason);
             if (result.error) throw new Error(result.error);
             toast({
                 title: '成功',
@@ -178,15 +180,35 @@ function SystemSettingsManagement() {
         }
     };
     
+    const handleCraftingLockToggle = async (enabled: boolean) => {
+        setIsSaving(prev => ({ ...prev, craftingLock: true }));
+        try {
+            const result = await updateCraftingLockStatus(enabled, craftingLockReason);
+            if (result.error) throw new Error(result.error);
+            toast({
+                title: '成功',
+                description: `裝備合成功能已${enabled ? '鎖定' : '解鎖'}。`,
+            });
+        } catch (error: any) {
+            toast({
+                variant: 'destructive',
+                title: '操作失敗',
+                description: error.message,
+            });
+        } finally {
+            setIsSaving(prev => ({ ...prev, craftingLock: false }));
+        }
+    };
+    
     return (
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" /> 伺服器與系統設定</CardTitle>
-                <CardDescription>管理伺服器維護模式與新玩家註冊功能。</CardDescription>
+                <CardDescription>管理伺服器維護模式、新玩家註冊、以及手動功能鎖定。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
                  {isMaintenanceLoading ? (
-                    <Skeleton className="h-10 w-48" />
+                    <Skeleton className="h-24 w-full" />
                 ) : (
                     <div className="flex items-center space-x-4 p-4 border rounded-lg">
                         <Wrench className="h-6 w-6 text-muted-foreground" />
@@ -203,7 +225,7 @@ function SystemSettingsManagement() {
                     </div>
                 )}
                  {isRegistrationLoading ? (
-                    <Skeleton className="h-10 w-48" />
+                    <Skeleton className="h-24 w-full" />
                 ) : (
                     <div className="flex items-center space-x-4 p-4 border rounded-lg">
                         <UserPlus className="h-6 w-6 text-muted-foreground" />
@@ -219,34 +241,61 @@ function SystemSettingsManagement() {
                         />
                     </div>
                 )}
-                 {isMissionLockLoading ? (
-                    <Skeleton className="h-24 w-full" />
+                 {isSettingsLoading ? (
+                    <Skeleton className="h-40 w-full" />
                 ) : (
-                    <div className="flex flex-col space-y-4 p-4 border rounded-lg">
-                        <div className="flex items-center space-x-4">
-                            <ClipboardList className="h-6 w-6 text-muted-foreground" />
-                            <div className="flex-1">
-                                <Label htmlFor="mission-lock-mode" className="font-semibold">任務提交鎖定</Label>
-                                <p className="text-xs text-muted-foreground">手動鎖定所有任務提交功能。</p>
+                    <>
+                        <div className="flex flex-col space-y-4 p-4 border rounded-lg">
+                            <div className="flex items-center space-x-4">
+                                <ClipboardList className="h-6 w-6 text-muted-foreground" />
+                                <div className="flex-1">
+                                    <Label htmlFor="mission-lock-mode" className="font-semibold">任務提交鎖定</Label>
+                                    <p className="text-xs text-muted-foreground">手動鎖定所有任務提交功能。</p>
+                                </div>
+                                <Switch
+                                    id="mission-lock-mode"
+                                    checked={settingsStatus?.isMissionSubmissionLocked || false}
+                                    onCheckedChange={(checked) => handleMissionLockToggle(checked)}
+                                    disabled={isSaving['missionLock']}
+                                />
                             </div>
-                            <Switch
-                                id="mission-lock-mode"
-                                checked={missionLockStatus?.isMissionSubmissionLocked || false}
-                                onCheckedChange={(checked) => handleMissionLockToggle(checked)}
-                                disabled={isSaving['missionLock']}
-                            />
+                            <div className="space-y-2">
+                                <Label htmlFor="mission-lock-reason">任務鎖定原因 (顯示給玩家)</Label>
+                                <Input 
+                                    id="mission-lock-reason"
+                                    value={missionLockReason}
+                                    onChange={(e) => setMissionLockReason(e.target.value)}
+                                    placeholder="例如：劇情鎖、維護中"
+                                    disabled={isSaving['missionLock']}
+                                />
+                            </div>
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="lock-reason">鎖定原因 (手動鎖定時顯示)</Label>
-                            <Input 
-                                id="lock-reason"
-                                value={lockReason}
-                                onChange={(e) => setLockReason(e.target.value)}
-                                placeholder="例如：劇情鎖、維護中"
-                                disabled={isSaving['missionLock']}
-                            />
+                        <div className="flex flex-col space-y-4 p-4 border rounded-lg">
+                            <div className="flex items-center space-x-4">
+                                <Hammer className="h-6 w-6 text-muted-foreground" />
+                                <div className="flex-1">
+                                    <Label htmlFor="crafting-lock-mode" className="font-semibold">裝備合成鎖定</Label>
+                                    <p className="text-xs text-muted-foreground">手動鎖定所有裝備合成功能。</p>
+                                </div>
+                                <Switch
+                                    id="crafting-lock-mode"
+                                    checked={settingsStatus?.isCraftingLocked || false}
+                                    onCheckedChange={(checked) => handleCraftingLockToggle(checked)}
+                                    disabled={isSaving['craftingLock']}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="crafting-lock-reason">合成鎖定原因 (顯示給玩家)</Label>
+                                <Input 
+                                    id="crafting-lock-reason"
+                                    value={craftingLockReason}
+                                    onChange={(e) => setCraftingLockReason(e.target.value)}
+                                    placeholder="例如：共鬥期間、系統維護"
+                                    disabled={isSaving['craftingLock']}
+                                />
+                            </div>
                         </div>
-                    </div>
+                    </>
                 )}
             </CardContent>
         </Card>
@@ -424,3 +473,5 @@ export default function HistoryPage() {
     </div>
   );
 }
+
+    

@@ -46,8 +46,10 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
 
   // 1. Check for system locks and active battles
   const settingsSnap = await db.collection('system_settings').doc('general').get();
-  if (settingsSnap.exists() && (settingsSnap.data()?.isCraftingLocked || settingsSnap.data()?.isMissionSubmissionLocked)) {
-    return { success: false, error: settingsSnap.data()?.lockReason || '合成系統暫時維護中。' };
+  const settings = settingsSnap.data();
+
+  if (settings?.isCraftingLocked) {
+    return { success: false, error: settings.craftingLockReason || '合成系統暫時維護中。' };
   }
 
   const activeBattleQuery = db.collection('combatEncounters').where('status', '==', 'active').limit(1);
@@ -147,3 +149,5 @@ export async function craftItem(payload: { userId: string; baseItemId: string; m
     return { success: false, error: error.message || '合成失敗，請稍後再試。' };
   }
 }
+
+    

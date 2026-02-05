@@ -436,8 +436,9 @@
         "description": "Global system settings for the application.",
         "properties": {
             "isMissionSubmissionLocked": { "type": "boolean", "description": "If true, all mission submissions are blocked." },
-            "lockReason": { "type": "string", "description": "The reason for the mission submission lock." },
-            "isCraftingLocked": { "type": "boolean", "description": "If true, all crafting is blocked." }
+            "missionLockReason": { "type": "string", "description": "The reason for the mission submission lock." },
+            "isCraftingLocked": { "type": "boolean", "description": "If true, all crafting is blocked." },
+            "craftingLockReason": { "type": "string", "description": "The reason for the crafting lock." }
         }
     }
   },
@@ -468,3 +469,4 @@
   }
 }
 
+    

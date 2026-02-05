@@ -8,7 +8,7 @@ export async function updateMissionLockStatus(isLocked: boolean, reason: string)
   try {
     const db = getAdminDb();
     const missionLockRef = db.collection('system_settings').doc('general');
-    await missionLockRef.set({ isMissionSubmissionLocked: isLocked, lockReason: reason }, { merge: true });
+    await missionLockRef.set({ isMissionSubmissionLocked: isLocked, missionLockReason: reason }, { merge: true });
 
     // Revalidate pages that might be affected
     revalidatePath('/dashboard/missions');
@@ -20,3 +20,5 @@ export async function updateMissionLockStatus(isLocked: boolean, reason: string)
     return { success: false, error: error.message || '更新任務鎖定狀態失敗。' };
   }
 }
+
+    
