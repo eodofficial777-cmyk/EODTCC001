@@ -1,18 +1,45 @@
 'use server';
 
-import { getAdminDb } from '@/lib/firebase-admin-config';
+import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
+import { FieldValue } from 'firebase-admin/firestore';
 import { revalidatePath } from 'next/cache';
 
 export async function equipItem(userId: string, itemId: string, battleId?: string | null) {
   const db = getAdminDb();
+  const rtdb = getAdminRtdb();
   const userRef = db.collection('users').doc(userId);
 
   try {
+    let isActuallyLockedInCurrentBattle = false;
+    if (battleId) {
+      const participantRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}/isLocked`);
+      const snapshot = await participantRef.get();
+      if (snapshot.exists() && snapshot.val() === true) {
+        isActuallyLockedInCurrentBattle = true;
+      }
+    }
+
     await db.runTransaction(async (t) => {
       const userDoc = await t.get(userRef);
       if (!userDoc.exists) throw new Error("User not found");
 
       const userData = userDoc.data()!;
+      
+      const firestoreLock = userData?.battleLock;
+
+      if (battleId) {
+        if (isActuallyLockedInCurrentBattle) {
+          throw new Error("共鬥期間行動後裝備已鎖定，無法更換！");
+        }
+        if (firestoreLock && !isActuallyLockedInCurrentBattle) {
+          t.update(userRef, { battleLock: FieldValue.delete() });
+        }
+      } else {
+        if (firestoreLock) {
+          throw new Error("您的狀態目前處於戰鬥鎖定中，請前往戰場頁面確認。");
+        }
+      }
+
       const itemDoc = await db.collection('items').doc(itemId).get();
       if (!itemDoc.exists) throw new Error("Item not found");
       const itemData = itemDoc.data()!;
@@ -38,10 +65,7 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
         return;
       }
 
-      // Battle Lock check
-      if (userData?.battleLock) {
-        throw new Error("共鬥期間裝備已鎖定，無法更換！");
-      }
+      // Battle Lock check (This has been moved up and made smarter)
 
       // Slot limit check
       if (validEquipment.length >= 2) {
