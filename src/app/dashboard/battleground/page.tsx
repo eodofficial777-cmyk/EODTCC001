@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -30,7 +31,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { getGameData } from '@/app/actions/get-game-data';
 import { getServerTime } from '@/app/actions/system-actions';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { equipItem } from '@/app/actions/equip-item';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
@@ -640,6 +641,9 @@ export default function BattlegroundPage() {
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [itemMenuOpen, setItemMenuOpen] = useState(false);
   
+  const [showEquipWarning, setShowEquipWarning] = useState(false);
+  const [pendingActionAfterEquip, setPendingActionAfterEquip] = useState<(() => void) | null>(null);
+
   const fsParticipantData = useMemo(() => battleStaticData?.participants?.[user?.uid ?? ''], [battleStaticData, user]);
 
   useEffect(() => {
@@ -833,6 +837,13 @@ export default function BattlegroundPage() {
 
   const handleActionAttempt = (actionFn: () => void) => {
     if (isOnCooldown || isProcessingAction || hasFallen || isBattleTimeOver) return;
+
+    if (currentEquippedItems.length === 0 && !isEquipmentLocked) {
+        setPendingActionAfterEquip(() => actionFn);
+        setShowEquipWarning(true);
+        return;
+    }
+
     if (isEquipmentLocked) {
       actionFn();
     } else {
@@ -927,17 +938,17 @@ export default function BattlegroundPage() {
       
       if (playerFaction === 'wanderer') {
           playerTargetFaction = supportedFaction;
+          if (supportedFaction === 'yelu') return yeluMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+          if (supportedFaction === 'association') return associationMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+          // If wanderer hasn't chosen, they can only attack common monsters
+          return commonMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
       } else {
+          // Regular faction members attack the other faction
           playerTargetFaction = playerFaction;
-      }
-
-      if (!playerTargetFaction) {
-          return [...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+          const opposingMonsters = playerTargetFaction === 'yelu' ? associationMonsters : yeluMonsters;
+          return [...opposingMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
       }
       
-      const factionMonsters = playerTargetFaction === 'yelu' ? yeluMonsters : associationMonsters;
-
-      return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
    }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
 
 
@@ -988,6 +999,97 @@ export default function BattlegroundPage() {
         onSelectTarget={handleTargetSelected} 
         actionContext={actionContext} 
       />
+
+      <Dialog open={showEquipWarning} onOpenChange={setShowEquipWarning}>
+          <DialogContent className="max-w-md">
+              <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-amber-500">
+                      <Shield className="h-5 w-5" /> 
+                      您尚未裝備任何物品！
+                  </DialogTitle>
+                  <DialogDescription>
+                      裸體出戰非常危險。請先選擇要穿戴的裝備，完成後點擊下方按鈕繼續。
+                  </DialogDescription>
+              </DialogHeader>
+
+              <ScrollArea className="h-[300px] border rounded-md p-2 mt-2">
+                  <div className="space-y-2">
+                      {inventoryEquipment.length > 0 ? (
+                          inventoryEquipment.map(item => {
+                              const isEquipped = currentEquippedItems.includes(item.id);
+                              const isRaceMismatch = item.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId;
+                              
+                              return (
+                                  <div 
+                                      key={item.id}
+                                      onClick={() => !isRaceMismatch && handleToggleEquip(item.id)}
+                                      className={cn(
+                                          'flex items-center justify-between p-3 border rounded-md cursor-pointer transition-all',
+                                          isEquipped ? 'bg-primary/10 border-primary shadow-[0_0_10px_rgba(var(--primary),0.3)]' : 'hover:bg-muted',
+                                          isRaceMismatch && 'opacity-50 cursor-not-allowed grayscale'
+                                      )}
+                                  >
+                                      <div className="flex items-center gap-3">
+                                          <div className="relative w-10 h-10 rounded-sm overflow-hidden bg-background">
+                                              {item.imageUrl ? (
+                                                  <Image src={item.imageUrl} alt={item.name} fill className="object-cover" />
+                                              ) : <div className="w-full h-full bg-muted" />}
+                                          </div>
+                                          <div className="flex flex-col">
+                                              <span className="font-bold text-sm">{item.name}</span>
+                                              <span className="text-xs text-muted-foreground">
+                                                  {item.effects?.map(e => formatEffect(e)).join(' ')}
+                                              </span>
+                                          </div>
+                                      </div>
+                                      
+                                      {isEquipped ? (
+                                          <CheckCircle2 className="h-5 w-5 text-primary" />
+                                      ) : isRaceMismatch ? (
+                                          <Badge variant="destructive" className="text-[10px]">限{item.raceId}</Badge>
+                                      ) : (
+                                          <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30" />
+                                      )}
+                                  </div>
+                              );
+                          })
+                      ) : (
+                          <div className="text-center py-10 text-muted-foreground">
+                              您的背包裡沒有可用的裝備...
+                          </div>
+                      )}
+                  </div>
+              </ScrollArea>
+
+              <div className="flex gap-3 mt-4">
+                  <Button 
+                      variant="outline" 
+                      className="flex-1"
+                      onClick={() => {
+                          setShowEquipWarning(false);
+                          setPendingActionAfterEquip(null);
+                      }}
+                  >
+                      稍後再說
+                  </Button>
+                  <Button 
+                      className="flex-1 bg-amber-600 hover:bg-amber-700 text-white"
+                      onClick={() => {
+                          setShowEquipWarning(false);
+                          if (currentEquippedItems.length > 0 && pendingActionAfterEquip) {
+                              setConfirmation({ show: true, action: pendingActionAfterEquip });
+                          } else if (currentEquippedItems.length === 0) {
+                              toast({ description: "您決定不穿裝備直接戰鬥！勇氣可嘉！" });
+                              if (pendingActionAfterEquip) setConfirmation({ show: true, action: pendingActionAfterEquip });
+                          }
+                      }}
+                  >
+                      <Sword className="mr-2 h-4 w-4" />
+                      穿好了，繼續行動
+                  </Button>
+              </div>
+          </DialogContent>
+      </Dialog>
 
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
@@ -1099,3 +1201,5 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
