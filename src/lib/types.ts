@@ -64,6 +64,8 @@ export interface User {
   lastParticipatedBattleId?: string;
   lastBattleActionTime?: any; // Firestore Timestamp
   battleLock?: string; // ID of the battle the user is locked into
+  customSkillNames?: Record<string, string>;
+  customItemNotes?: Record<string, string>;
 }
 
 export interface Task {
@@ -240,6 +242,7 @@ export interface CombatLog {
   type: 'player_attack' | 'monster_attack' | 'skill_used' | 'item_used' | 'system';
   itemId?: string;
   damage?: number;
+  userOriginalFaction?: string;
 }
 
 export interface AdminNotification {
