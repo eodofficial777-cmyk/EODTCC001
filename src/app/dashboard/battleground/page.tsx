@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles } from 'lucide-react';
+import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore'; // 👈 新增 getDoc
@@ -32,6 +32,8 @@ import { getGameData } from '@/app/actions/get-game-data';
 import { getServerTime } from '@/app/actions/system-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { equipItem } from '@/app/actions/equip-item';
+import { updateSkillCustomName } from '@/app/actions/settings/update-custom-names';
+import { Input } from '@/components/ui/input';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -471,6 +473,9 @@ export default function BattlegroundPage() {
   const [rtdbParticipantState, setRtdbParticipantState] = useState<RtdbParticipant | null>(null);
   const [isRtdbParticipantLoading, setIsRtdbParticipantLoading] = useState(true);
   const [rtdbMonstersState, setRtdbMonstersState] = useState<Record<string, number> | null>(null);
+
+  const [editingSkillId, setEditingSkillId] = useState<string | null>(null);
+  const [editingSkillName, setEditingSkillName] = useState('');
 
   const refreshBattleData = useCallback(async () => {
     if (!firestore) {
@@ -1016,7 +1021,9 @@ export default function BattlegroundPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => {
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
                 if (confirmation.action) {
                   confirmation.action();
                 }
@@ -1157,7 +1164,7 @@ export default function BattlegroundPage() {
                 </CardHeader>
                 <CardContent className="flex items-center gap-4">
                     <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
-                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇技能</DropdownMenuLabel><DropdownMenuSeparator />{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent>{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const customName = userData?.customSkillNames?.[skill.id]; const displayName = customName && customName.trim() !== '' ? customName : skill.name; const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{displayName}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{displayName} {customName && `(${skill.name})`}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
                     <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
@@ -1230,10 +1237,105 @@ export default function BattlegroundPage() {
                 <TabsContent value="equipment" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>裝備欄</CardTitle><CardDescription className='text-xs'>點擊以裝備或卸下，最多兩件。</CardDescription></CardHeader><CardContent className="p-4 space-y-2"><TooltipProvider>{inventoryEquipment.length > 0 ? inventoryEquipment.map(item => {
                     const isEquipped = currentEquippedItems.includes(item.id);
                     const isRaceMismatch = item.raceId && item.raceId !== 'all' && item.raceId !== userData?.raceId;
-                    return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-2 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/20 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{isRaceMismatch && <p className={cn("text-xs mt-1 text-red-500 font-bold")}>種族限制: {item.raceId}</p>}<div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)
+                    return (<Tooltip key={item.id} delayDuration={100}><TooltipTrigger asChild><div className={cn('flex items-center justify-between p-3 border rounded-md cursor-pointer transition-colors', isEquipped ? 'bg-primary/10 border-primary' : 'hover:bg-muted', (isEquipmentLocked || isRaceMismatch) && 'cursor-not-allowed opacity-60')} onClick={() => handleToggleEquip(item.id)}><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span>{isRaceMismatch && <Badge variant="destructive" className="text-[10px] h-5 ml-2">限{item.raceId}</Badge>}</div>{isEquipped && <CheckCircle2 className="h-5 w-5 text-primary" />}</div></TooltipTrigger><TooltipContent side="left"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground">{item.description}</p>{isRaceMismatch && <p className={cn("text-xs mt-1 text-red-500 font-bold")}>種族限制: {item.raceId}</p>}<div className="mt-2 text-xs">{item.effects?.map((effect, i) => <div key={i}>{formatEffect(effect)}</div>)}</div></TooltipContent></Tooltip>)
                 }) : <p className="text-muted-foreground text-sm text-center py-4">沒有可裝備的物品。</p>}</TooltipProvider></CardContent></Card></TabsContent>
                 <TabsContent value="items" className="mt-4"><Card><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : inventoryConsumables.size > 0 ? Array.from(inventoryConsumables.values()).map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><div className="flex items-center gap-2">{item.imageUrl && <Image src={item.imageUrl} alt={item.name} width={32} height={32} className="rounded-sm object-cover"/>}<span>{item.name}</span></div><span className="text-sm text-muted-foreground font-mono">x{count}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的戰鬥道具。</p>}</CardContent></Card></TabsContent>
-                <TabsContent value="skills" className="mt-4"><Card><CardHeader><CardTitle className='text-base'>技能列表</CardTitle></CardHeader><CardContent className="p-4 space-y-2">{isStaticDataLoading ? <Skeleton className="h-20 w-full" /> : availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><div className="flex items-center justify-between p-2 border rounded-md"><span>{skill.name}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></div></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{skill.name}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <p className="text-muted-foreground text-sm text-center py-4">沒有可用的技能。</p>}</CardContent></Card></TabsContent>
+                <TabsContent value="skills" className="mt-4">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">技能列表</CardTitle>
+                    </CardHeader>
+                    <CardContent className="p-4 space-y-2">
+                      {isStaticDataLoading ? (
+                        <Skeleton className="h-20 w-full" />
+                      ) : availableSkills && availableSkills.length > 0 ? (
+                        availableSkills.map((skill) => {
+                          const customName = userData?.customSkillNames?.[skill.id];
+                          const displayName = customName && customName.trim() !== '' ? customName : skill.name;
+                          const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0;
+                          const isCoolingDown = cooldownTurns > 0;
+                          const isBattleLocked = !!userData?.battleLock;
+                
+                          const handleStartEditing = () => {
+                            if (isBattleLocked) {
+                              toast({ variant: 'destructive', title: '戰鬥中無法修改', description: '您已在戰鬥鎖定狀態，無法修改技能名稱。'});
+                              return;
+                            }
+                            setEditingSkillId(skill.id);
+                            setEditingSkillName(displayName);
+                          };
+                
+                          const handleCancelEditing = () => {
+                            setEditingSkillId(null);
+                            setEditingSkillName('');
+                          };
+                
+                          const handleSaveSkillName = async () => {
+                            if (!user || editingSkillId === null) return;
+                            setIsProcessingAction(true);
+                            try {
+                              const result = await updateSkillCustomName({ userId: user.uid, skillId: editingSkillId, customName: editingSkillName });
+                              if (result.error) throw new Error(result.error);
+                              toast({ title: '成功', description: '技能名稱已更新。' });
+                              mutateUser();
+                              handleCancelEditing();
+                            } catch (e: any) {
+                              toast({ variant: 'destructive', title: '更新失敗', description: e.message });
+                            } finally {
+                              setIsProcessingAction(false);
+                            }
+                          };
+                
+                          return (
+                            <TooltipProvider key={skill.id}>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <div className="flex items-center justify-between p-2 border rounded-md">
+                                    {editingSkillId === skill.id ? (
+                                      <div className="flex-1 flex items-center gap-2">
+                                        <Input value={editingSkillName} onChange={(e) => setEditingSkillName(e.target.value)} className="h-8" maxLength={12} />
+                                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleSaveSkillName} disabled={isProcessingAction}>
+                                          <Check className="h-4 w-4" />
+                                        </Button>
+                                        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleCancelEditing}>
+                                          <X className="h-4 w-4" />
+                                        </Button>
+                                      </div>
+                                    ) : (
+                                      <>
+                                        <span className="font-medium">{displayName}</span>
+                                        <div className="flex items-center gap-2">
+                                          <Tooltip>
+                                            <TooltipTrigger asChild>
+                                              <div> {/* Wrapper for disabled button */}
+                                                <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleStartEditing} disabled={isBattleLocked}>
+                                                  <Edit className="h-4 w-4" />
+                                                </Button>
+                                              </div>
+                                            </TooltipTrigger>
+                                            {isBattleLocked && <TooltipContent><p>戰鬥中無法修改</p></TooltipContent>}
+                                          </Tooltip>
+                                          <span className="text-xs text-muted-foreground w-28 text-right">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span>
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                </TooltipTrigger>
+                                <TooltipContent side="left" className="max-w-xs">
+                                  <p className="font-bold">{displayName} {customName && `(${skill.name})`}</p>
+                                  <p className="text-xs text-muted-foreground mb-2">{skill.description}</p>
+                                  <div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          );
+                        })
+                      ) : (
+                        <p className="text-muted-foreground text-sm text-center py-4">沒有可用的技能。</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </TabsContent>
             </Tabs>
         </div>
     </div>

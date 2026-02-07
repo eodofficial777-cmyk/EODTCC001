@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -149,7 +148,11 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     let newHp = rtdbParticipant.currentHp;
     const newBuffs: ActiveBuff[] = [...(rtdbParticipant.buffs || [])];
     const newCooldowns: Record<string, number> = { ...(rtdbParticipant.cooldowns || {}) };
-    let logMessages: string[] = [`${finalRoleName} 使用了「${skill.name}」。`];
+    
+    const customName = user.customSkillNames?.[skill.id];
+    const finalSkillName = customName && customName.trim() !== '' ? customName : skill.name;
+    let logMessages: string[] = [`${finalRoleName} 使用了「${finalSkillName}」。`];
+
     let totalDamageDealtThisAction = 0;
     
     let currentTotalAtk = finalSnapshotStats.atk;
