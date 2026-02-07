@@ -13,7 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
-import { Shield, Gem, ScrollText, Package } from 'lucide-react';
+import { Shield, Gem, ScrollText, Package, Edit } from 'lucide-react';
 import { useDoc, useFirestore, useUser, useMemoFirebase } from '@/firebase';
 import { doc, collection, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { FACTIONS, RACES } from '@/lib/game-data';
@@ -41,6 +41,9 @@ import { ChangeTitleDialog } from '@/components/game/change-title-dialog';
 import { EditProfileDialog } from '@/components/game/edit-profile-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { updateItemCustomNote } from '@/app/actions/settings/update-custom-names';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
@@ -123,6 +126,12 @@ export default function DashboardPage() {
   const [isLogsLoading, setIsLogsLoading] = useState(true);
   
   const [secretContent, setSecretContent] = useState<{title: string, content: string} | null>(null);
+
+  // --- State for editing item note ---
+  const [editingItem, setEditingItem] = useState<{ id: string; name: string; currentNote: string } | null>(null);
+  const [noteInput, setNoteInput] = useState('');
+  const [isNoteSaving, setIsNoteSaving] = useState(false);
+  // ---
 
   // Keep user data real-time
   const userDocRef = useMemoFirebase(
@@ -212,23 +221,6 @@ export default function DashboardPage() {
   
   const processedInventory = useMemo(() => {
     if (!userData?.items || !gameMetadata?.items) return [];
-
-    // --- 🕵️‍♂️ Debugging Log ---
-    console.log("=== Inventory Debug Start ===");
-    console.log("1. User's raw item IDs:", userData.items);
-    console.log("2. All item types in game metadata:", [...new Set(gameMetadata.items.map(i => i.itemTypeId))]);
-    const allMetaItemIds = new Set(gameMetadata.items.map(i => i.id));
-    const missingInMeta = userData.items.filter(id => !allMetaItemIds.has(id));
-    if (missingInMeta.length > 0) {
-        console.warn("--> WARNING: Items in user inventory but NOT found in game metadata (CACHE ISSUE?):", missingInMeta);
-    }
-    const statBoostItemsInUserInv = userData.items.filter(id => {
-        const item = gameMetadata.items.find(i => i.id === id);
-        return item?.itemTypeId === 'stat_boost';
-    });
-    console.log("3. 'stat_boost' items found in user inventory (after matching):", statBoostItemsInUserInv);
-    console.log("=== Inventory Debug End ===");
-    // -------------------------
     
     const itemCounts: { [id: string]: number } = userData.items.reduce((acc, id) => {
         acc[id] = (acc[id] || 0) + 1;
@@ -296,6 +288,38 @@ export default function DashboardPage() {
       setIsUsingItem(null);
     }
   };
+  
+  const handleOpenNoteDialog = (itemData: Item) => {
+    const currentNote = userData?.customItemNotes?.[itemData.id] || '';
+    setEditingItem({
+        id: itemData.id,
+        name: itemData.name,
+        currentNote: currentNote
+    });
+    setNoteInput(currentNote);
+  };
+  
+  const handleSaveNote = async () => {
+    if (!editingItem || !user) return;
+    
+    setIsNoteSaving(true);
+    try {
+        const result = await updateItemCustomNote({
+            userId: user.uid,
+            itemId: editingItem.id,
+            customNote: noteInput,
+        });
+        if (result.error) throw new Error(result.error);
+        
+        toast({ title: '成功', description: '物品備註已更新。'});
+        mutate();
+        setEditingItem(null);
+    } catch (error: any) {
+        toast({ variant: 'destructive', title: '更新失敗', description: error.message });
+    } finally {
+        setIsNoteSaving(false);
+    }
+  };
 
   const isLoading = isUserLoading || isUserDataLoading || isMetadataLoading;
   
@@ -324,6 +348,8 @@ export default function DashboardPage() {
             {items.map(({ id, count, data }) => {
                 if (!data) return null;
                 const isUsable = data.itemTypeId === 'stat_boost' || (data.itemTypeId === 'special' && data.isUsable === true);
+                const customNote = userData?.customItemNotes?.[data.id];
+                const displayName = customNote || data.name;
                 
                 return (
                     <TooltipProvider key={id}>
@@ -336,7 +362,7 @@ export default function DashboardPage() {
                                         ) : <Package className="w-full h-full text-muted-foreground/30 p-4"/> }
                                     </div>
                                     <div className="absolute bottom-0 left-0 right-0 bg-black/60 p-2 text-white backdrop-blur-sm">
-                                        <p className="font-semibold truncate text-xs">{data.name}</p>
+                                        <p className="font-semibold truncate text-xs">{displayName}</p>
                                     </div>
                                     {count > 1 && (
                                         <Badge variant="secondary" className="absolute top-1 right-1">{count}</Badge>
@@ -351,8 +377,14 @@ export default function DashboardPage() {
                                 </div>
                             </TooltipTrigger>
                             <TooltipContent className="max-w-xs">
-                                <p className="font-bold">{data.name}</p>
-                                <p className="text-xs text-muted-foreground mb-2">{data.description}</p>
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <p className="font-bold">{displayName}</p>
+                                        {customNote && <p className="text-xs text-muted-foreground">(原名: {data.name})</p>}
+                                    </div>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenNoteDialog(data)}><Edit className="h-4 w-4"/></Button>
+                                </div>
+                                <p className="text-xs text-muted-foreground my-2">{data.description}</p>
                                 <Separator/>
                                 <div className="mt-2 text-primary-foreground/80 bg-primary/20 p-2 rounded-md space-y-1">
                                 <span className="font-semibold text-foreground">效果：</span>
@@ -385,6 +417,29 @@ export default function DashboardPage() {
           <DialogFooter>
              <DialogClose asChild><Button>關閉</Button></DialogClose>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      
+      <Dialog open={!!editingItem} onOpenChange={(open) => !open && setEditingItem(null)}>
+        <DialogContent>
+            <DialogHeader>
+                <DialogTitle>編輯「{editingItem?.name}」的備註</DialogTitle>
+            </DialogHeader>
+            <div className="py-4 space-y-2">
+                <Label htmlFor="item-note">自定義備註 (最多10個字)</Label>
+                <Input 
+                    id="item-note"
+                    value={noteInput}
+                    onChange={e => setNoteInput(e.target.value)}
+                    maxLength={10}
+                />
+            </div>
+            <DialogFooter>
+                <DialogClose asChild><Button variant="ghost">取消</Button></DialogClose>
+                <Button onClick={handleSaveNote} disabled={isNoteSaving}>
+                    {isNoteSaving ? '儲存中...' : '儲存'}
+                </Button>
+            </DialogFooter>
         </DialogContent>
       </Dialog>
       
@@ -511,7 +566,7 @@ export default function DashboardPage() {
                 <Tabs defaultValue="equipment" className="w-full">
                     <TabsList className="grid w-full grid-cols-4">
                        {itemTabs.map(tab => (
-                         <TabsTrigger key={tab.type} value={tab.type}>{tab.label}</TabsTrigger>
+                         <TabsTrigger key={tab.type} value={tab.type} disabled={tab.items.length === 0}>{tab.label}</TabsTrigger>
                        ))}
                     </TabsList>
                      {itemTabs.map(tab => (
