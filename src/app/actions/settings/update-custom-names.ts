@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import type { User } from '@/lib/types';
 
 // 可自行擴充的敏感詞列表
-const CHINESE_BAD_WORDS = ["髒話1", "不雅詞2", "敏感詞"];
+const CHINESE_BAD_WORDS = ["幹", "淦", "肏", "他媽的", "操你媽", "屄", "雞掰"];
 
 interface UpdateSkillNamePayload {
   userId: string;
@@ -13,7 +13,7 @@ interface UpdateSkillNamePayload {
   customName: string;
 }
 
-export async function updateSkillCustomName(payload: UpdateSkillName-Payload): Promise<{ success: boolean; error?: string }> {
+export async function updateSkillCustomName(payload: UpdateSkillNamePayload): Promise<{ success: boolean; error?: string }> {
   const { userId, skillId, customName } = payload;
   if (!userId) {
     return { success: false, error: '未提供使用者 ID。' };
