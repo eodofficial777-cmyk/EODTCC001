@@ -1,9 +1,11 @@
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { revalidatePath } from 'next/cache';
 import type { User } from '@/lib/types';
+
+// 可自行擴充的敏感詞列表
+const CHINESE_BAD_WORDS = ["髒話1", "不雅詞2", "敏感詞"];
 
 interface UpdateSkillNamePayload {
   userId: string;
@@ -11,7 +13,7 @@ interface UpdateSkillNamePayload {
   customName: string;
 }
 
-export async function updateSkillCustomName(payload: UpdateSkillNamePayload): Promise<{ success: boolean; error?: string }> {
+export async function updateSkillCustomName(payload: UpdateSkillName-Payload): Promise<{ success: boolean; error?: string }> {
   const { userId, skillId, customName } = payload;
   if (!userId) {
     return { success: false, error: '未提供使用者 ID。' };
@@ -21,8 +23,14 @@ export async function updateSkillCustomName(payload: UpdateSkillNamePayload): Pr
   const userRef = db.collection('users').doc(userId);
   const trimmedName = customName.trim();
 
+  // 1. Input Validation: Length
   if (trimmedName.length > 12) {
     return { success: false, error: '技能自定義名稱最多只能 12 個字。' };
+  }
+  
+  // 2. Profanity Filter
+  if (CHINESE_BAD_WORDS.some(word => trimmedName.includes(word))) {
+      return { success: false, error: '名稱包含禁止使用的詞彙。' };
   }
 
   try {
@@ -32,12 +40,12 @@ export async function updateSkillCustomName(payload: UpdateSkillNamePayload): Pr
     }
     const userData = userDoc.data() as User;
 
-    // Check for battle lock
+    // 3. Logic Check: Battle Lock
     if (userData.battleLock) {
       throw new Error('戰鬥中無法修改技能名稱。');
     }
 
-    // Update the custom skill name using dot notation for the map field
+    // 4. Database Update
     await userRef.update({
       [`customSkillNames.${skillId}`]: trimmedName,
     });
