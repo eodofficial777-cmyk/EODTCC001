@@ -518,7 +518,8 @@ export default function BattlegroundPage() {
 
   // RTDB Listeners
   useEffect(() => {
-    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+    const battleStatus = battleStaticData?.status;
+    const isBattleEffectivelyOver = !battleStatus || ['ended', 'closed'].includes(battleStatus);
 
     if (!database || !user || !currentBattleId || isBattleEffectivelyOver) {
       setRtdbParticipantState(null);
@@ -547,10 +548,11 @@ export default function BattlegroundPage() {
     );
 
     return () => off(participantRef, 'value', unsubscribe);
-  }, [database, user, currentBattleId, toast, battleStaticData]);
+  }, [database, user, currentBattleId, toast, battleStaticData?.status]);
 
   useEffect(() => {
-    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+    const battleStatus = battleStaticData?.status;
+    const isBattleEffectivelyOver = !battleStatus || ['ended', 'closed'].includes(battleStatus);
 
     if (!database || !currentBattleId || isBattleEffectivelyOver) {
       setRtdbMonstersState(null);
@@ -572,7 +574,7 @@ export default function BattlegroundPage() {
       }
     );
     return () => off(monstersRef, 'value', unsubscribe);
-  }, [database, currentBattleId, toast, battleStaticData]);
+  }, [database, currentBattleId, toast, battleStaticData?.status]);
   
   useEffect(() => {
     if (isUserDataLoading) return;
@@ -628,7 +630,9 @@ export default function BattlegroundPage() {
   }, [battleLogs, logFilter, user?.uid]);
 
   useEffect(() => {
-    const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status);
+    const battleStatus = battleStaticData?.status;
+    const isBattleEffectivelyOver = !battleStatus || ['ended', 'closed'].includes(battleStatus);
+
     if (!database || !currentBattleId || isBattleEffectivelyOver) {
         setBattleLogs([]);
         return;
@@ -651,7 +655,7 @@ export default function BattlegroundPage() {
         }
     );
     return () => off(logsQuery, 'value', unsubscribe);
-  }, [database, currentBattleId, toast, battleStaticData]);
+  }, [database, currentBattleId, toast, battleStaticData?.status]);
 
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
@@ -1351,5 +1355,3 @@ export default function BattlegroundPage() {
     </>
   );
 }
-
-    
