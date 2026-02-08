@@ -605,7 +605,7 @@ export default function BattlegroundPage() {
     }
 
     fetchStaticData();
-  }, [userData, isUserDataLoading, toast]);
+  }, [userData?.factionId, userData?.raceId, isUserDataLoading, toast]);
 
 
   const allItems = staticData?.items;
@@ -1178,7 +1178,7 @@ export default function BattlegroundPage() {
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
               </Card>
-              <Card><CardHeader className="flex flex-row items-center justify-between"><CardTitle>共鬥紀錄</CardTitle><Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]"><TabsList className="grid w-full grid-cols-2"><TabsTrigger value="all">全部</TabsTrigger><TabsTrigger value="self">只看自己</TabsTrigger></TabsList></Tabs></CardHeader><CardContent>
+              <Card><CardHeader className="flex flex-row items-center justify-between"><CardTitle>共鬥紀錄</CardTitle><Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]"><TabsList className="grid w-full grid-cols-2"><TabsTrigger value="all">全部</TabsTrigger><TabsTrigger value="self">只看自己</TabsTrigger></TabsList></CardHeader><CardContent>
                 <ScrollArea className="h-64">
                     <div className="space-y-3 text-sm font-mono pr-4">
                         {displayedLogs && displayedLogs.length > 0 ? (
@@ -1351,3 +1351,5 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
