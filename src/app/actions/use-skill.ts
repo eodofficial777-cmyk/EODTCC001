@@ -149,7 +149,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     const newBuffs: ActiveBuff[] = [...(rtdbParticipant.buffs || [])];
     const newCooldowns: Record<string, number> = { ...(rtdbParticipant.cooldowns || {}) };
     
-    const customName = user.customSkillNames?.[skill.id];
+    const customName = user.customSkillNames?.[skillId];
     const finalSkillName = customName && customName.trim() !== '' ? customName : skill.name;
     let logMessages: string[] = [`${finalRoleName} 使用了「${finalSkillName}」。`];
 
