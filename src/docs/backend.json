@@ -43,13 +43,16 @@
                 "task_type_special_count": { "type": "number" },
                 "task_type_general_count": { "type": "number" },
                 "combat_total_damage": { "type": "number" },
+                "combat_naked_damage": { "type": "number" },
                 "currency_accumulated": { "type": "number" }
             }
         },
         "hiddenCounters": { "type": "object", "description": "Hidden counters for secret achievements.", "additionalProperties": { "type": "number" } },
         "lastParticipatedBattleId": { "type": "string" },
         "lastBattleActionTime": { "type": "string", "format": "date-time", "description": "Timestamp of the user's last action in a battle to enforce cooldowns." },
-        "battleLock": { "type": "string", "description": "The ID of the combat encounter the user is currently locked into." }
+        "battleLock": { "type": "string", "description": "The ID of the combat encounter the user is currently locked into." },
+        "customSkillNames": { "type": "object", "description": "A map of skill IDs to user-defined custom names.", "additionalProperties": { "type": "string" } },
+        "customItemNotes": { "type": "object", "description": "A map of item IDs to user-defined custom notes.", "additionalProperties": { "type": "string" } }
       },
       "required": [ "id", "characterId", "roleName", "plurkInfo", "registrationDate", "approved", "honorPoints", "currency", "factionId", "raceId", "attributes" ]
     },
@@ -114,8 +117,10 @@
         "honorPointsAwarded": { "type": "number", "description": "Honor points awarded for the task." },
         "currencyAwarded": { "type": "number", "description": "Currency awarded for the task." },
         "submissionDate": { "type": "string", "description": "Date and time the task was submitted.", "format": "date-time" },
-        "status": { "type": "string", "description": "The review status of the task.", "enum": [ "pending", "approved", "rejected" ] },
-        "factionContribution": { "type": "string", "description": "For Wanderers, which faction this task contributed to." }
+        "status": { "type": "string", "description": "The review status of the task.", "enum": [ "pending", "approved", "rejected", "revoked" ] },
+        "factionContribution": { "type": "string", "description": "For Wanderers, which faction this task contributed to." },
+        "adminComment": { "type": "string" },
+        "revokedAt": { "type": "string", "format": "date-time" }
       },
       "required": [ "id", "userId", "userName", "userFactionId", "taskTypeId", "title", "submissionUrl", "honorPointsAwarded", "currencyAwarded", "submissionDate", "status" ]
     },
@@ -428,6 +433,18 @@
             "read": { "type": "boolean", "default": false }
         },
         "required": ["id", "type", "userId", "userName", "itemId", "itemName", "timestamp", "read"]
+    },
+    "SystemSettings": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "System Settings",
+        "type": "object",
+        "description": "Global system settings for the application.",
+        "properties": {
+            "isMissionSubmissionLocked": { "type": "boolean", "description": "If true, all mission submissions are blocked." },
+            "missionLockReason": { "type": "string", "description": "The reason for the mission submission lock." },
+            "isCraftingLocked": { "type": "boolean", "description": "If true, all crafting is blocked." },
+            "craftingLockReason": { "type": "string", "description": "The reason for the crafting lock." }
+        }
     }
   },
   "auth": {
@@ -451,7 +468,8 @@
       { "path": "/globals/maintenance", "definition": { "schema": { "$ref": "#/entities/Maintenance" } } },
       { "path": "/globals/registration", "definition": { "schema": { "$ref": "#/entities/RegistrationStatus" } } },
       { "path": "/globals/counters", "definition": { "schema": { "$ref": "#/entities/Counters" } } },
-      { "path": "/admin-notifications/{notificationId}", "definition": { "schema": { "$ref": "#/entities/AdminNotification" } } }
+      { "path": "/admin-notifications/{notificationId}", "definition": { "schema": { "$ref": "#/entities/AdminNotification" } } },
+      { "path": "/system_settings/{settingId}", "definition": { "schema": { "$ref": "#/entities/SystemSettings" } } }
     ]
   }
 }

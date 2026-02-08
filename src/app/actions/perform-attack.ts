@@ -220,6 +220,20 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     if (hpBeforeAttack > 0 && newPlayerHp <= 0) { 
       userUpdateData['stats.combat_death_count'] = FieldValue.increment(1);
     }
+    
+    let naturalistUnlocked = false;
+    const isNaked = !user.equipment || user.equipment.length === 0;
+
+    if (isNaked) {
+      userUpdateData['stats.combat_naked_damage'] = FieldValue.increment(finalPlayerDamage);
+      const currentNakedDmg = (user.stats?.combat_naked_damage || 0) + finalPlayerDamage;
+
+      if (currentNakedDmg >= 10000 && !user.titles?.includes('title_naturalist')) {
+        userUpdateData.titles = FieldValue.arrayUnion('title_naturalist');
+        naturalistUnlocked = true;
+      }
+    }
+
     await db.collection('users').doc(userId).update(userUpdateData);
     
     // Prepare data for achievement check
@@ -233,10 +247,23 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
      if (hpBeforeAttack > 0 && newPlayerHp <= 0) {
       updatedUserDataForCheck.stats.combat_death_count = (user.stats?.combat_death_count || 0) + 1;
     }
+    if (isNaked) {
+        updatedUserDataForCheck.stats.combat_naked_damage = (user.stats?.combat_naked_damage || 0) + finalPlayerDamage;
+    }
+    if (naturalistUnlocked) {
+        if (!updatedUserDataForCheck.titles) {
+            updatedUserDataForCheck.titles = [];
+        }
+        updatedUserDataForCheck.titles.push('title_naturalist');
+    }
     
     let unlockedTitles: string[] = [];
     if (updatedUserDataForCheck) {
       unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+    
+    if (naturalistUnlocked && !unlockedTitles.includes('自然主義者')) {
+        unlockedTitles.push('自然主義者');
     }
     
     return { success: true, logMessage, playerDamage: finalMonsterDamage, monsterDamage: finalPlayerDamage, unlockedTitles };
