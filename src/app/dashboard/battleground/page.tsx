@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -608,7 +609,15 @@ export default function BattlegroundPage() {
 
 
   const allItems = staticData?.items;
-  const availableSkills = staticData?.skills;
+  const availableSkills = useMemo(() => {
+    if (!staticData?.skills) return [];
+    // Admins can see all skills for testing purposes on the battleground
+    if (userData?.isAdmin) {
+      return staticData.skills;
+    }
+    // Regular players only see skills that are not hidden
+    return staticData.skills.filter(skill => !skill.isHidden);
+  }, [staticData?.skills, userData?.isAdmin]);
 
   const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
   const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');

@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useMemo } from 'react';
@@ -10,6 +11,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/componen
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -39,6 +41,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Edit, Plus, X, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 
 
 const combatEffectOptions: { value: CombatEffectType; label: string }[] = [
@@ -203,6 +206,14 @@ function SkillEditor({
                         )
                     })}
                 </div>
+                 <div className="md:col-span-2 flex items-center space-x-2 pt-4">
+                    <Checkbox 
+                        id="skill-hidden" 
+                        checked={editedSkill.isHidden} 
+                        onCheckedChange={checked => setEditedSkill({...editedSkill, isHidden: !!checked})}
+                    />
+                    <Label htmlFor="skill-hidden">隱藏此技能 (玩家將無法在戰鬥中看到或使用)</Label>
+                </div>
             </CardContent>
             <CardFooter className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={onCancel}>取消</Button>
@@ -297,16 +308,19 @@ export default function SkillManagement({
 
             <div className="border rounded-md mt-4">
                 <Table>
-                    <TableHeader><TableRow><TableHead>名稱</TableHead><TableHead>效果</TableHead><TableHead>冷卻</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead>名稱</TableHead><TableHead>效果</TableHead><TableHead>冷卻</TableHead><TableHead>狀態</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
                     <TableBody>
                         {isLoading ? (
-                            <TableRow><TableCell colSpan={4}><Skeleton className="h-8 w-full"/></TableCell></TableRow>
+                            <TableRow><TableCell colSpan={5}><Skeleton className="h-8 w-full"/></TableCell></TableRow>
                         ) : currentSkills.length > 0 ? (
                             currentSkills.map(skill => (
                                 <TableRow key={skill.id}>
                                     <TableCell>{skill.name}</TableCell>
                                     <TableCell className="text-xs truncate max-w-xs">{formatSkillEffects(skill.effects)}</TableCell>
                                     <TableCell>{skill.cooldown}</TableCell>
+                                    <TableCell>
+                                        <Badge variant={skill.isHidden ? 'outline' : 'secondary'}>{skill.isHidden ? '隱藏' : '公開'}</Badge>
+                                    </TableCell>
                                     <TableCell>
                                         <Button variant="ghost" size="icon" onClick={() => setEditingSkill(skill)}><Edit className="h-4 w-4"/></Button>
                                         <AlertDialog>
@@ -320,7 +334,7 @@ export default function SkillManagement({
                                 </TableRow>
                             ))
                         ) : (
-                            <TableRow><TableCell colSpan={4} className="h-24 text-center">此分類尚無技能</TableCell></TableRow>
+                            <TableRow><TableCell colSpan={5} className="h-24 text-center">此分類尚無技能</TableCell></TableRow>
                         )}
                     </TableBody>
                 </Table>

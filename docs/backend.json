@@ -361,6 +361,7 @@
         "factionId": { "type": "string" },
         "raceId": { "type": "string" },
         "cooldown": { "type": "number", "description": "The number of turns before the skill can be used again." },
+        "isHidden": { "type": "boolean", "description": "If true, this skill is hidden from players until unlocked." },
         "effects": {
             "type": "array", "description": "Structured description of the skill's effects.",
             "items": { "type": "object", "properties": {

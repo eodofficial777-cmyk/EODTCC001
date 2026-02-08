@@ -161,6 +161,7 @@ export interface Skill {
     factionId?: string;
     raceId?: string;
     effects: SkillEffect[];
+    isHidden?: boolean;
 }
 
 export interface Title {
