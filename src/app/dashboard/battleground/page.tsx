@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X } from 'lucide-react';
+import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X, ImageOff } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore'; // 👈 新增 getDoc
@@ -318,10 +318,15 @@ const MonsterCard = ({ monster, rtdbHp }: { monster: Monster; rtdbHp: number | u
             isDefeated && "grayscale opacity-50"
         )}
     >
-       <div className="relative aspect-square w-full">
+       <div className="relative w-full aspect-square">
         {monster.imageUrl ? (
-          <Image src={monster.imageUrl} alt={monster.name} width={400} height={400} className="object-cover w-full h-full" />
-        ) : <div className="bg-muted w-full h-full"/>}
+          <Image src={monster.imageUrl} alt={monster.name} fill className="object-cover" />
+        ) : (
+          <div className="w-full h-full bg-muted flex flex-col items-center justify-center text-muted-foreground">
+            <ImageOff className="h-12 w-12" />
+            <p className="mt-2 text-xs">No Image</p>
+          </div>
+        )}
         <div className="absolute inset-x-0 bottom-0 bg-black/60 p-2 text-white">
           <h4 className="font-bold">{monster.name}</h4>
         </div>
@@ -1182,7 +1187,8 @@ export default function BattlegroundPage() {
                 </CardContent>
               </Card>
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
+                <CardHeader>
+                  <div className="flex flex-row items-center justify-between">
                     <CardTitle>共鬥紀錄</CardTitle>
                     <Tabs value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')}>
                         <TabsList className="grid w-full grid-cols-2">
@@ -1190,6 +1196,7 @@ export default function BattlegroundPage() {
                             <TabsTrigger value="self">只看自己</TabsTrigger>
                         </TabsList>
                     </Tabs>
+                  </div>
                 </CardHeader>
                 <CardContent>
                 <ScrollArea className="h-64">
