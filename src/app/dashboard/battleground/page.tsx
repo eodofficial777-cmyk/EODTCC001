@@ -320,7 +320,7 @@ const MonsterCard = ({ monster, rtdbHp }: { monster: Monster; rtdbHp: number | u
     >
        <div className="relative aspect-square w-full">
         {monster.imageUrl ? (
-          <Image src={monster.imageUrl} alt={monster.name} fill className="object-cover" />
+          <Image src={monster.imageUrl} alt={monster.name} width={400} height={400} className="object-cover w-full h-full" />
         ) : <div className="bg-muted w-full h-full"/>}
         <div className="absolute inset-x-0 bottom-0 bg-black/60 p-2 text-white">
           <h4 className="font-bold">{monster.name}</h4>
@@ -577,59 +577,6 @@ export default function BattlegroundPage() {
   }, [database, currentBattleId, toast, battleStaticData?.status]);
   
   useEffect(() => {
-    if (isUserDataLoading) return;
-
-    if (!userData?.factionId || !userData?.raceId) {
-        setIsStaticDataLoading(false);
-        return;
-    }
-
-    async function fetchStaticData() {
-        setIsStaticDataLoading(true);
-        
-        const fid = userData?.factionId;
-        const rid = userData?.raceId;
-
-        if (fid && rid) {
-             const { data, error } = await getGameData({ 
-                factionId: fid, 
-                raceId: rid 
-            });
-            
-            if (error) {
-                toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
-            } else if (data) {
-                setStaticData({ items: data.items, skills: data.skills });
-            }
-        }
-        
-        setIsStaticDataLoading(false);
-    }
-
-    fetchStaticData();
-  }, [userData?.factionId, userData?.raceId, isUserDataLoading, toast]);
-
-
-  const allItems = staticData?.items;
-  const availableSkills = useMemo(() => {
-    if (!staticData?.skills) return [];
-    // Admins can see all skills for testing purposes on the battleground
-    if (userData?.isAdmin) {
-      return staticData.skills;
-    }
-    // Regular players only see skills that are not hidden
-    return staticData.skills.filter(skill => !skill.isHidden);
-  }, [staticData?.skills, userData?.isAdmin]);
-
-  const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
-  const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
-
-  const displayedLogs = useMemo(() => {
-    if (logFilter === 'self') return battleLogs.filter(log => log.userId === user?.uid);
-    return battleLogs;
-  }, [battleLogs, logFilter, user?.uid]);
-
-  useEffect(() => {
     const battleStatus = battleStaticData?.status;
     const isBattleEffectivelyOver = !battleStatus || ['ended', 'closed'].includes(battleStatus);
 
@@ -657,6 +604,58 @@ export default function BattlegroundPage() {
     return () => off(logsQuery, 'value', unsubscribe);
   }, [database, currentBattleId, toast, battleStaticData?.status]);
 
+  useEffect(() => {
+    if (isUserDataLoading) return;
+
+    // This now only depends on factionId and raceId, not the whole userData object.
+    const fid = userData?.factionId;
+    const rid = userData?.raceId;
+
+    if (!fid || !rid) {
+        setIsStaticDataLoading(false);
+        return;
+    }
+
+    async function fetchStaticData() {
+        setIsStaticDataLoading(true);
+        
+        const { data, error } = await getGameData({ 
+            factionId: fid, 
+            raceId: rid 
+        });
+        
+        if (error) {
+            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+        } else if (data) {
+            setStaticData({ items: data.items, skills: data.skills });
+        }
+        
+        setIsStaticDataLoading(false);
+    }
+
+    fetchStaticData();
+  }, [userData?.factionId, userData?.raceId, isUserDataLoading, toast]);
+
+
+  const allItems = staticData?.items;
+  const availableSkills = useMemo(() => {
+    if (!staticData?.skills) return [];
+    // Admins can see all skills for testing purposes on the battleground
+    if (userData?.isAdmin) {
+      return staticData.skills;
+    }
+    // Regular players only see skills that are not hidden
+    return staticData.skills.filter(skill => !skill.isHidden);
+  }, [staticData?.skills, userData?.isAdmin]);
+
+  const [battleLogs, setBattleLogs] = useState<CombatLog[]>([]);
+  const [logFilter, setLogFilter] = useState<'all' | 'self'>('all');
+
+  const displayedLogs = useMemo(() => {
+    if (logFilter === 'self') return battleLogs.filter(log => log.userId === user?.uid);
+    return battleLogs;
+  }, [battleLogs, logFilter, user?.uid]);
+  
   const [actionContext, setActionContext] = useState<{type: string, skillId?: string, itemId?: string} | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
   const [confirmation, setConfirmation] = useState<{show: boolean, action: (() => void) | null}>({show: false, action: null});
@@ -1185,7 +1184,7 @@ export default function BattlegroundPage() {
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between">
                     <CardTitle>共鬥紀錄</CardTitle>
-                    <Tabs defaultValue="all" value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')} className="w-[200px]">
+                    <Tabs value={logFilter} onValueChange={(value) => setLogFilter(value as 'all' | 'self')}>
                         <TabsList className="grid w-full grid-cols-2">
                             <TabsTrigger value="all">全部</TabsTrigger>
                             <TabsTrigger value="self">只看自己</TabsTrigger>
