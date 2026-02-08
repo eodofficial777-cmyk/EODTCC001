@@ -36,6 +36,7 @@
                 "item_zero_damage_count": { "type": "object", "description": "A map of item IDs to the number of times an item dealt zero damage.", "additionalProperties": { "type": "number" } },
                 "skill_usage_count": { "type": "object", "description": "A map of skill IDs to the number of times the user has used them.", "additionalProperties": { "type": "number" } },
                 "combat_participation_count": { "type": "number" },
+                "combat_action_count": { "type": "number" },
                 "combat_death_count": { "type": "number" },
                 "task_submitted_count": { "type": "number" },
                 "task_type_main_count": { "type": "number" },
@@ -43,6 +44,7 @@
                 "task_type_special_count": { "type": "number" },
                 "task_type_general_count": { "type": "number" },
                 "combat_total_damage": { "type": "number" },
+                "combat_naked_damage": { "type": "number" },
                 "currency_accumulated": { "type": "number" }
             }
         },
