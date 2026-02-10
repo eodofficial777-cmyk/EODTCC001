@@ -3,13 +3,14 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { User, Item, AttributeEffect } from '@/lib/types';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 interface UseItemPayload {
   userId: string;
   itemId: string;
 }
 
-export async function useItem(payload: UseItemPayload): Promise<{ success: boolean; message: string; error?: string; type?: 'secret_text' }> {
+export async function useItem(payload: UseItemPayload): Promise<{ success: boolean; message: string; error?: string; type?: 'secret_text', unlockedTitles?: string[] }> {
   const { userId, itemId } = payload;
   if (!userId || !itemId) {
     return { success: false, error: '缺少使用者或道具資訊。', message: '' };
@@ -18,6 +19,8 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
   const db = getAdminDb();
   const userRef = db.collection('users').doc(userId);
   const itemRef = db.collection('items').doc(itemId);
+  
+  let updatedUserDataForCheck: User | null = null;
 
   try {
     const result = await db.runTransaction(async (transaction) => {
@@ -36,7 +39,7 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
 
       // --- 1. Handle "Reveal Message" Secret Trigger ---
       if (trigger && trigger.type === 'reveal_message') {
-        let shouldConsume = trigger.consumeOnTrigger === true; // Default: don't consume, unless explicitly set to true
+        let shouldConsume = trigger.consumeOnTrigger === true;
 
         if (shouldConsume) {
           const itemIndex = userItems.indexOf(itemId);
@@ -79,7 +82,6 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
       let logChanges: string[] = [];
       let finalMessage = `成功使用「${item.name}」。`;
 
-      // Apply stat boost effects
       if (isStatBoost && item.effects) {
         item.effects.forEach(effect => {
           if ('attribute' in effect && (effect as AttributeEffect).operator === '+') {
@@ -97,7 +99,10 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
         }
       }
 
-      // --- 3. Handle "Usage Count" Secret Trigger ---
+      // --- Always increment generic item usage stat for achievement tracking ---
+      const currentUsageCount = (user.stats?.item_usage_count?.[itemId] || 0) + 1;
+      userUpdate[`stats.item_usage_count.${itemId}`] = currentUsageCount;
+      
       if (trigger && trigger.type === 'usage_count') {
           const counterKey = trigger.counterKey || itemId;
           const newCount = (user.hiddenCounters?.[counterKey] || 0) + 1;
@@ -111,14 +116,12 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
           }
       }
 
-      // Consume item from inventory
       const newItems = [...userItems];
       newItems.splice(itemIndexInInventory, 1);
       userUpdate.items = newItems;
 
       transaction.update(userRef, userUpdate);
 
-      // Create Activity Log
       const activityLogRef = db.collection(`users/${userId}/activityLogs`).doc();
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
@@ -128,7 +131,6 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
         change: logChanges.length > 0 ? logChanges.join(', ') : '消耗 1 個',
       });
       
-      // Create Admin Notification for usable special items
       if (isUsableSpecial) {
         const adminNotificationRef = db.collection('admin-notifications').doc();
         transaction.set(adminNotificationRef, {
@@ -142,11 +144,30 @@ export async function useItem(payload: UseItemPayload): Promise<{ success: boole
           read: false,
         });
       }
+      
+      // Prepare data for achievement check after transaction
+      updatedUserDataForCheck = { ...user, stats: { ...user.stats } };
+      if (!updatedUserDataForCheck.stats.item_usage_count) updatedUserDataForCheck.stats.item_usage_count = {};
+      updatedUserDataForCheck.stats.item_usage_count[itemId] = currentUsageCount;
+
 
       return { success: true, message: finalMessage };
     });
 
-    return result;
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck) {
+      unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+
+    if (result.type === 'secret_text') {
+      return { ...result, unlockedTitles };
+    }
+
+    if (unlockedTitles.length > 0) {
+      result.message += ` 你解鎖了稱號：${unlockedTitles.join(', ')}！`;
+    }
+
+    return { ...result, unlockedTitles };
 
   } catch (error: any) {
     console.error('Item usage failed with Admin SDK:', error);
