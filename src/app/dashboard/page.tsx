@@ -44,6 +44,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { updateItemCustomNote } from '@/app/actions/settings/update-custom-names';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
@@ -409,11 +410,13 @@ export default function DashboardPage() {
   return (
     <>
       <Dialog open={!!secretContent} onOpenChange={(open) => !open && setSecretContent(null)}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl md:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{secretContent?.title}</DialogTitle>
           </DialogHeader>
-          <div className="py-4 whitespace-pre-wrap">{secretContent?.content}</div>
+          <ScrollArea className="max-h-[60vh] rounded-md border p-4">
+            <div className="whitespace-pre-wrap">{secretContent?.content}</div>
+          </ScrollArea>
           <DialogFooter>
              <DialogClose asChild><Button>關閉</Button></DialogClose>
           </DialogFooter>
