@@ -88,10 +88,14 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
         }
       }
 
-      transaction.update(userRef, userUpdateData);
+      // Prepare a deep copy for achievement checking
+      updatedUserDataForCheck = {
+        ...userData,
+        titles: [...(userData.titles || [])],
+        items: [...(userData.items || [])],
+        stats: { ...(userData.stats || {}) }
+      };
 
-      updatedUserDataForCheck = { ...userData };
-      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
       updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + task.honorPointsAwarded;
       
       const userCategoryKey = `task_type_${taskType.category}_count`;
@@ -99,8 +103,19 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
           updatedUserDataForCheck.stats[userCategoryKey] = (updatedUserDataForCheck.stats[userCategoryKey] || 0) + 1;
       }
       
-      if (task.currencyAwarded > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + task.currencyAwarded;
-      if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
+      if (task.currencyAwarded > 0) {
+        if (!updatedUserDataForCheck.stats.currency_accumulated) updatedUserDataForCheck.stats.currency_accumulated = 0;
+        updatedUserDataForCheck.stats.currency_accumulated += task.currencyAwarded;
+      }
+
+      if (taskType.titleAwarded) {
+        updatedUserDataForCheck.titles.push(taskType.titleAwarded);
+      }
+      if (taskType.itemAwarded) {
+        updatedUserDataForCheck.items.push(taskType.itemAwarded);
+      }
+
+      transaction.update(userRef, userUpdateData);
 
       if (task.honorPointsAwarded > 0 && task.scoreContributionTo) {
         const seasonRef = adminDb.collection('war-seasons').doc('current');

@@ -41,7 +41,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     
     // --- Manual & Automatic Lock Check ---
     const settingsSnap = await adminDb.collection('system_settings').doc('general').get();
-    if (settingsSnap.exists && settingsSnap.data()?.isMissionSubmissionLocked) {
+    if (settingsSnap.exists() && settingsSnap.data()?.isMissionSubmissionLocked) {
         return { 
             success: false, 
             error: settingsSnap.data()?.missionLockReason || '目前任務提交功能已關閉。' 
@@ -150,6 +150,14 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
         'stats.task_submitted_count': FieldValue.increment(1),
       };
 
+      // Prepare a deep copy for achievement checking.
+      updatedUserDataForCheck = {
+        ...userData,
+        titles: [...(userData.titles || [])],
+        items: [...(userData.items || [])],
+        stats: { ...(userData.stats || {}) }
+      };
+
       // If the task does not require approval, award points/items immediately.
       if (!taskType.requiresApproval) {
           const categoryKey = `stats.task_type_${taskType.category}_count`;
@@ -191,23 +199,26 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
             }
             transaction.update(seasonRef, seasonUpdate);
           }
+
+          // Also update the object for the achievement check
+          updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + taskType.honorPoints;
+          updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
+          const checkCategoryKey = `task_type_${taskType.category}_count`;
+          if(updatedUserDataForCheck.stats) {
+            updatedUserDataForCheck.stats[checkCategoryKey] = (updatedUserDataForCheck.stats[checkCategoryKey] || 0) + 1;
+          }
+          if (taskType.currency > 0) {
+            updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + taskType.currency;
+          }
+          if (taskType.titleAwarded) {
+            updatedUserDataForCheck.titles.push(taskType.titleAwarded);
+          }
+          if (taskType.itemAwarded) {
+            updatedUserDataForCheck.items.push(taskType.itemAwarded);
+          }
       }
 
       transaction.update(userRef, userUpdateData);
-      
-      updatedUserDataForCheck = { ...userData };
-      if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
-      updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + (taskType.requiresApproval ? 0 : taskType.honorPoints);
-      updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
-      
-      if (!taskType.requiresApproval) {
-          const categoryKey = `task_type_${taskType.category}_count`;
-          if (updatedUserDataForCheck.stats) {
-            updatedUserDataForCheck.stats[categoryKey] = (updatedUserDataForCheck.stats[categoryKey] || 0) + 1;
-          }
-          if (taskType.currency > 0) updatedUserDataForCheck.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + taskType.currency;
-          if (taskType.titleAwarded) updatedUserDataForCheck.titles.push(taskType.titleAwarded);
-      }
       
       const activityLogRef = adminDb.collection(`users/${userId}/activityLogs`).doc();
       const changeDescription = taskType.requiresApproval 
