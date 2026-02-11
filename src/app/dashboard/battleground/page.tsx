@@ -356,6 +356,7 @@ const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onC
     useEffect(() => {
         if (!targetTime || targetTime <= Date.now()) {
             setRemainingTime(0);
+            onCooldownEnd();
             return;
         }
         let animationFrameId: number;
@@ -714,11 +715,8 @@ export default function BattlegroundPage() {
 
   useEffect(() => {
     if (!confirmation.show) {
-        const timer = setTimeout(() => {
-            document.body.style.pointerEvents = '';
-            document.body.style.overflow = '';
-        }, 300);
-        return () => clearTimeout(timer);
+      document.body.style.pointerEvents = 'auto';
+      document.body.style.overflow = '';
     }
   }, [confirmation.show]);
   
@@ -1381,5 +1379,3 @@ export default function BattlegroundPage() {
     </>
   );
 }
-
-    
