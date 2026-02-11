@@ -58,6 +58,7 @@ const statKeyOptions: { label: string; value: StatKey }[] = [
     { label: "使用特定道具次數", value: 'item_usage_count' },
     { label: "特定道具造成0傷害次數", value: 'item_zero_damage_count' },
     { label: "使用特定技能次數", value: 'skill_usage_count' },
+    { label: "擁有特殊道具數量", value: 'owned_special_item_count' },
 ];
 
 function formatUnlockCondition(title: Title, items: Item[], skills: Skill[]): string {

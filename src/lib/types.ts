@@ -17,7 +17,7 @@ export interface AttributeEffect {
 };
 
 // New Type for Global Achievement Stats
-export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_action_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'task_type_special_count' | 'task_type_general_count' | 'combat_total_damage' | 'item_usage_count' | 'item_zero_damage_count' | 'skill_usage_count' | 'combat_naked_damage';
+export type StatKey = 'task_submitted_count' | 'honor_points' | 'currency_accumulated' | 'combat_participation_count' | 'combat_action_count' | 'combat_death_count' | 'task_type_main_count' | 'task_type_side_count' | 'task_type_special_count' | 'task_type_general_count' | 'combat_total_damage' | 'item_usage_count' | 'item_zero_damage_count' | 'skill_usage_count' | 'combat_naked_damage' | 'owned_special_item_count';
 
 export interface User {
   id: string;

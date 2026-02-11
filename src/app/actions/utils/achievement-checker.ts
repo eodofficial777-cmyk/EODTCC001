@@ -3,8 +3,9 @@
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { getCachedAutoTitles } from '@/lib/get-cached-titles';
-import type { User, Title, StatKey } from '@/lib/types';
+import type { User, Title, StatKey, Item } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
+import { getGameData } from '../get-game-data';
 
 export async function checkAndAwardAchievements(
   userId: string,
@@ -14,6 +15,23 @@ export async function checkAndAwardAchievements(
     const autoUnlockRules: Title[] = await getCachedAutoTitles();
     if (!autoUnlockRules || autoUnlockRules.length === 0) {
       return [];
+    }
+
+    const needsItemData = autoUnlockRules.some(
+      rule => rule.unlockCondition?.statKey === 'owned_special_item_count'
+    );
+    let allItems: Item[] = [];
+    let ownedSpecialItemCount: number | undefined;
+
+    if (needsItemData) {
+        const gameDataResult = await getGameData();
+        if (gameDataResult.data) {
+            allItems = gameDataResult.data.items;
+            const userItemIds = new Set(updatedUserData.items || []);
+            ownedSpecialItemCount = allItems.filter(
+                item => item.itemTypeId === 'special' && userItemIds.has(item.id)
+            ).length;
+        }
     }
 
     const unlockedTitlesToAward: Title[] = [];
@@ -29,7 +47,9 @@ export async function checkAndAwardAchievements(
       
       // Determine the value from the in-memory user data
       let currentValue = 0;
-      if (statKey === 'honor_points') {
+      if (statKey === 'owned_special_item_count') {
+        currentValue = ownedSpecialItemCount ?? 0;
+      } else if (statKey === 'honor_points') {
         currentValue = updatedUserData.honorPoints || 0;
       } else if (statKey === 'currency_accumulated') {
         currentValue = updatedUserData.stats?.currency_accumulated || 0;
