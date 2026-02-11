@@ -233,6 +233,14 @@ export default function StorePage() {
         throw new Error(result.error);
       }
       toast({ title: '購買成功！', description: `「${item.name}」已加入您的背包。`});
+      
+      if (result.unlockedTitles && result.unlockedTitles.length > 0) {
+        toast({
+          title: '稱號解鎖！',
+          description: `獲得稱號：${result.unlockedTitles.join(', ')}`,
+        });
+      }
+      
       mutate();
     } catch(error: any) {
       toast({ variant: 'destructive', title: '購買失敗', description: error.message });

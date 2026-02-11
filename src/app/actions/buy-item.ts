@@ -4,13 +4,14 @@
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { User, Item } from '@/lib/types';
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 
 interface BuyItemPayload {
   userId: string;
   itemId: string;
 }
 
-export async function buyItem(payload: BuyItemPayload): Promise<{ success: boolean; error?: string }> {
+export async function buyItem(payload: BuyItemPayload): Promise<{ success: boolean; error?: string; unlockedTitles?: string[] }> {
   const { userId, itemId } = payload;
   if (!userId || !itemId) {
     return { success: false, error: '缺少使用者或道具資訊。' };
@@ -19,6 +20,8 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
   const db = getAdminDb();
   const userRef = db.collection('users').doc(userId);
   const itemRef = db.collection('items').doc(itemId);
+
+  let updatedUserDataForCheck: User | null = null;
 
   try {
     await db.runTransaction(async (transaction) => {
@@ -55,6 +58,12 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
       if (item.itemTypeId === 'equipment' && userItems.includes(item.id)) {
         throw new Error('您已經擁有此裝備，無法重複購買。');
       }
+      
+      // Prepare data for achievement check
+      updatedUserDataForCheck = {
+          ...user,
+          items: [...userItems, itemId],
+      };
 
       // All checks passed, perform the updates
       // We manually construct the new array to allow for duplicates (stacking)
@@ -78,7 +87,12 @@ export async function buyItem(payload: BuyItemPayload): Promise<{ success: boole
        });
     });
 
-    return { success: true };
+    let unlockedTitles: string[] = [];
+    if (updatedUserDataForCheck) {
+      unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
+    }
+
+    return { success: true, unlockedTitles };
   } catch (error: any) {
     console.error('Item purchase failed with Admin SDK:', error);
     return { success: false, error: error.message || '購買失敗，請稍後再試。' };
