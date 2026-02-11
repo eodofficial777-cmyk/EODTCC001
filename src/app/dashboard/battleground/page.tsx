@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -313,13 +314,19 @@ const MonsterCard = ({ monster, rtdbHp }: { monster: Monster; rtdbHp: number | u
   
   return (
     <Card 
-        className={cn("overflow-hidden transition-all duration-300 flex flex-col relative md:min-w-0 min-w-[75%] shrink-0", 
+        className={cn("overflow-hidden transition-all duration-300 flex flex-col relative md:min-w-0 min-w-[160px] shrink-0", 
             isDefeated && "grayscale opacity-50"
         )}
     >
        <div className="relative w-full aspect-square">
         {monster.imageUrl ? (
-          <Image src={monster.imageUrl} alt={monster.name} fill className="object-cover" />
+          <Image
+            src={monster.imageUrl}
+            alt={monster.name}
+            fill
+            className="object-cover"
+            sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
+          />
         ) : (
           <div className="w-full h-full bg-muted flex flex-col items-center justify-center text-muted-foreground">
             <ImageOff className="h-12 w-12" />
@@ -350,8 +357,6 @@ const MonsterCard = ({ monster, rtdbHp }: { monster: Monster; rtdbHp: number | u
 const ActionCooldown = ({ targetTime, onCooldownEnd }: { targetTime: number, onCooldownEnd: () => void }) => {
     const [remainingTime, setRemainingTime] = useState(0);
     const totalDuration = BATTLE_COOLDOWN_SECONDS * 1000;
-
-    if (!Number.isFinite(targetTime)) return null;
 
     useEffect(() => {
         if (!targetTime || targetTime <= Date.now()) {
@@ -1165,7 +1170,11 @@ export default function BattlegroundPage() {
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
          {isBattleActive ? (
-            <>
+            <Card>
+                <CardHeader>
+                    <CardTitle className='font-headline'>戰場</CardTitle>
+                </CardHeader>
+                <CardContent>
               <Tabs defaultValue={defaultTab} className="w-full">
                 <TabsList className="grid w-full grid-cols-2"><TabsTrigger value="yelu">夜鷺戰場</TabsTrigger><TabsTrigger value="association">協會戰場</TabsTrigger></TabsList>
                 <TabsContent value="yelu" className="mt-4">
@@ -1262,7 +1271,8 @@ export default function BattlegroundPage() {
                     </div>
                 </ScrollArea>
               </CardContent></Card>
-            </>
+                </CardContent>
+            </Card>
           ) : (
              <Card className="flex flex-col items-center justify-center min-h-[60vh]"><CardHeader className="text-center"><CardTitle className="font-headline text-2xl">共鬥尚未開放</CardTitle><CardDescription>請等待管理員開啟下一場戰鬥。</CardDescription></CardHeader></Card>
           )}
