@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useDatabase } from '@/firebase';
-import { ref, onValue, off } from 'firebase/database';
+import { ref, onChildAdded, onChildChanged, onChildRemoved, off } from 'firebase/database';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -21,21 +21,49 @@ export default function RtdbBattleMonitor({ battleId }: RtdbBattleMonitorProps) 
   useEffect(() => {
     if (!database || !battleId) return;
 
-    // 1. 監聽玩家狀態
+    // --- 玩家狀態監聽 (優化後) ---
     const playersRef = ref(database, `battle_state/${battleId}/participants`);
-    const unsubPlayers = onValue(playersRef, (snapshot) => {
-      setParticipants(snapshot.val() || {});
+
+    const onPlayerAdded = onChildAdded(playersRef, (snapshot) => {
+      setParticipants((prev: any) => ({ ...prev, [snapshot.key as string]: snapshot.val() }));
     });
 
-    // 2. 監聽怪物狀態
-    const monstersRef = ref(database, `battle_state/${battleId}/monsters`);
-    const unsubMonsters = onValue(monstersRef, (snapshot) => {
-      setMonsters(snapshot.val() || {});
+    const onPlayerChanged = onChildChanged(playersRef, (snapshot) => {
+      setParticipants((prev: any) => ({ ...prev, [snapshot.key as string]: snapshot.val() }));
     });
+
+    const onPlayerRemoved = onChildRemoved(playersRef, (snapshot) => {
+      setParticipants((prev: any) => {
+        const newState = { ...prev };
+        delete newState[snapshot.key as string];
+        return newState;
+      });
+    });
+
+    // --- 怪物狀態監聽 (優化後) ---
+    const monstersRef = ref(database, `battle_state/${battleId}/monsters`);
+
+    const onMonsterAdded = onChildAdded(monstersRef, (snapshot) => {
+      setMonsters((prev: any) => ({ ...prev, [snapshot.key as string]: snapshot.val() }));
+    });
+
+    const onMonsterChanged = onChildChanged(monstersRef, (snapshot) => {
+      setMonsters((prev: any) => ({ ...prev, [snapshot.key as string]: snapshot.val() }));
+    });
+
+    const onMonsterRemoved = onChildRemoved(monstersRef, (snapshot) => {
+      setMonsters((prev: any) => {
+        const newState = { ...prev };
+        delete newState[snapshot.key as string];
+        return newState;
+      });
+    });
+
 
     return () => {
-      off(playersRef, 'value', unsubPlayers);
-      off(monstersRef, 'value', unsubMonsters);
+      // 移除所有監聽器
+      off(playersRef);
+      off(monstersRef);
     };
   }, [database, battleId]);
 
