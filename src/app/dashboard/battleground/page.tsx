@@ -1,4 +1,3 @@
-
 'use client';
 
 import Image from 'next/image';
@@ -17,7 +16,7 @@ import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edi
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUser, useFirestore, useDoc, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore'; // 👈 新增 getDoc
-import { ref, onValue, off, query, limitToLast, orderByChild } from 'firebase/database';
+import { ref, onValue, off, query, limitToLast, orderByChild, onChildAdded, onChildChanged, DataSnapshot } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, CombatEffect, RtdbParticipant, ActiveBuff } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -560,26 +559,36 @@ export default function BattlegroundPage() {
     const isBattleEffectivelyOver = !battleStatus || ['ended', 'closed'].includes(battleStatus);
 
     if (!database || !currentBattleId || isBattleEffectivelyOver) {
-      setRtdbMonstersState(null);
-      return;
+        setRtdbMonstersState(null);
+        return;
     }
+
     const monstersRef = ref(database, `battle_state/${currentBattleId}/monsters`);
-    const unsubscribe = onValue(
-      monstersRef,
-      (snapshot) => {
-        setRtdbMonstersState(snapshot.exists() ? snapshot.val() : {});
-      },
-      (error) => {
+    setRtdbMonstersState({}); // Initialize as empty object to prevent null checks
+
+    const handleError = (error: Error) => {
         console.error("RTDB Read Error (Monsters):", error);
         toast({
             title: "讀取災獸狀態失敗",
             description: "無法獲取即時災獸狀態，可能是權限或網路問題。",
             variant: "destructive"
         });
-      }
-    );
-    return () => off(monstersRef, 'value', unsubscribe);
-  }, [database, currentBattleId, toast, battleStaticData?.status]);
+    };
+
+    const handleChildAddedOrChanged = (snapshot: DataSnapshot) => {
+        if (snapshot.key) {
+            setRtdbMonstersState(prev => prev ? { ...prev, [snapshot.key!]: snapshot.val() } : { [snapshot.key!]: snapshot.val() });
+        }
+    };
+
+    const addedListener = onChildAdded(monstersRef, handleChildAddedOrChanged, handleError);
+    const changedListener = onChildChanged(monstersRef, handleChildAddedOrChanged, handleError);
+
+    return () => {
+        off(monstersRef, 'child_added', addedListener);
+        off(monstersRef, 'child_changed', changedListener);
+    };
+}, [database, currentBattleId, toast, battleStaticData?.status]);
   
   useEffect(() => {
     const battleStatus = battleStaticData?.status;
@@ -589,24 +598,25 @@ export default function BattlegroundPage() {
         setBattleLogs([]);
         return;
     }
+    
+    setBattleLogs([]); // Reset logs when battle changes
+
     const logsQuery = query(ref(database, `battle_buffer/${currentBattleId}`), orderByChild('timestamp'), limitToLast(100));
-    const unsubscribe = onValue(
-        logsQuery, 
-        (snapshot) => {
-            const logsArray: CombatLog[] = [];
-            snapshot.forEach((child) => { logsArray.push({ id: child.key!, ...child.val() } as CombatLog); });
-            setBattleLogs(logsArray.reverse());
-        },
-        (error) => {
-            console.error("RTDB Read Error (Logs):", error);
-            toast({
-                title: "讀取戰鬥紀錄失敗",
-                description: "無法獲取即時戰鬥紀錄，可能是權限或網路問題。",
-                variant: "destructive"
-            });
-        }
-    );
-    return () => off(logsQuery, 'value', unsubscribe);
+    
+    const unsubscribe = onChildAdded(logsQuery, (snapshot) => {
+      const newLog = { id: snapshot.key!, ...snapshot.val() } as CombatLog;
+      // Prepend new log to show newest first, and cap at 100
+      setBattleLogs(prevLogs => [newLog, ...prevLogs].slice(0, 100));
+    }, (error) => {
+        console.error("RTDB Read Error (Logs):", error);
+        toast({
+            title: "讀取戰鬥紀錄失敗",
+            description: "無法獲取即時戰鬥紀錄，可能是權限或網路問題。",
+            variant: "destructive"
+        });
+    });
+
+    return () => off(logsQuery, 'child_added', unsubscribe);
   }, [database, currentBattleId, toast, battleStaticData?.status]);
 
   useEffect(() => {
@@ -1221,7 +1231,7 @@ export default function BattlegroundPage() {
 
                             const roleName = log.roleName || '未知玩家';
                             const startsWithName = log.logData.startsWith(roleName);
-                            const messageContent = startsWithName ? log.logData.substring(roleName.length) : log.logData;
+                            const messageContent = startsWithName ? log.logData.substring(roleName) : log.logData;
 
                             return (
                             <p key={log.id} className={cn(isSelf ? "text-amber-300" : "text-gray-200")}>
@@ -1371,3 +1381,5 @@ export default function BattlegroundPage() {
     </>
   );
 }
+
+    
