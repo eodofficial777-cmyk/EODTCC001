@@ -16,7 +16,7 @@ import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edi
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useUser, useFirestore, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore';
-import { ref, onValue, off, query, limitToLast, orderByChild, onChildAdded, onChildChanged, DataSnapshot } from 'firebase/database';
+import { ref, onValue, off, query, limitToLast, orderByChild, onChildAdded, onChildChanged, DataSnapshot, get, startAfter } from 'firebase/database';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { CombatEncounter, User, Item, Skill, Monster, CombatLog, AttributeEffect, CombatEffect, RtdbParticipant, ActiveBuff } from '@/lib/types';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -623,26 +623,58 @@ export default function BattlegroundPage() {
         setBattleLogs([]);
         return;
     }
-    
-    setBattleLogs([]); // Reset logs when battle changes
 
-    const logsQuery = query(ref(database, `battle_buffer/${currentBattleId}`), orderByChild('timestamp'), limitToLast(100));
-    
-    const unsubscribe = onChildAdded(logsQuery, (snapshot) => {
-      const newLog = { id: snapshot.key!, ...snapshot.val() } as CombatLog;
-      // Prepend new log to show newest first, and cap at 100
-      setBattleLogs(prevLogs => [newLog, ...prevLogs].slice(0, 100));
-    }, (error) => {
-        console.error("RTDB Read Error (Logs):", error);
+    setBattleLogs([]);
+    let unsubscribe: (() => void) | null = null;
+
+    const initLogs = async () => {
+        // 階段一：一次性載入既有紀錄
+        const initialQuery = query(
+            ref(database, `battle_buffer/${currentBattleId}`),
+            orderByChild('timestamp'),
+            limitToLast(100)
+        );
+        
+        const snapshot = await get(initialQuery);
+        const initialLogs: CombatLog[] = [];
+        snapshot.forEach((child) => {
+            initialLogs.push({ id: child.key!, ...child.val() } as CombatLog);
+        });
+        
+        // 最新的在前面
+        setBattleLogs(initialLogs.reverse());
+
+        // 階段二：只監聽「比最新一筆更新」的紀錄
+        const lastTimestamp = initialLogs.length > 0 ? initialLogs[0].timestamp : 0;
+        const newLogsQuery = query(
+            ref(database, `battle_buffer/${currentBattleId}`),
+            orderByChild('timestamp'),
+            startAfter(lastTimestamp)
+        );
+
+        const listener = onChildAdded(newLogsQuery, (childSnapshot) => {
+            const newLog = { id: childSnapshot.key!, ...childSnapshot.val() } as CombatLog;
+            setBattleLogs(prevLogs => [newLog, ...prevLogs].slice(0, 100));
+        }, (error) => {
+            console.error("RTDB Read Error (New Logs):", error);
+        });
+
+        unsubscribe = () => off(newLogsQuery, 'child_added', listener);
+    };
+
+    initLogs().catch((error) => {
+        console.error("RTDB Read Error (Initial Logs):", error);
         toast({
             title: "讀取戰鬥紀錄失敗",
-            description: "無法獲取即時戰鬥紀錄，可能是權限或網路問題。",
+            description: "無法獲取戰鬥紀錄，可能是權限或網路問題。",
             variant: "destructive"
         });
     });
 
-    return () => off(logsQuery, 'child_added', unsubscribe);
-  }, [database, currentBattleId, toast, battleStaticData?.status]);
+    return () => {
+        if (unsubscribe) unsubscribe();
+    };
+}, [database, currentBattleId, toast, battleStaticData?.status]);
 
   useEffect(() => {
     if (isUserDataLoading) return;
@@ -1002,28 +1034,20 @@ export default function BattlegroundPage() {
     }
   }, [battleStaticData]);
 
-   const attackableMonsters = useMemo(() => {
-      if (!battleStaticData || !userData) return [];
+  const attackableMonsters = useMemo(() => {
+    if (!battleStaticData || !userData) return [];
 
-      const playerFaction = userData.factionId;
-      const supportedFaction = fsParticipantData?.supportedFaction;
-      
-      let playerTargetFaction: 'yelu' | 'association' | undefined;
-      
-      if (playerFaction === 'wanderer') {
-          playerTargetFaction = supportedFaction;
-          if (supportedFaction === 'yelu') return yeluMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
-          if (supportedFaction === 'association') return associationMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
-          // If wanderer hasn't chosen, they can only attack common monsters
-          return commonMonsters.filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
-      } else {
-          // Regular faction members attack the other faction
-          playerTargetFaction = playerFaction;
-          const opposingMonsters = playerTargetFaction === 'yelu' ? associationMonsters : yeluMonsters;
-          return [...opposingMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
-      }
-      
-   }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]);
+    const playerFaction = userData.factionId;
+    const effectiveFaction = playerFaction === 'wanderer' 
+        ? fsParticipantData?.supportedFaction 
+        : playerFaction;
+
+    if (!effectiveFaction) return []; // 流浪者尚未選擇陣營，不可行動
+
+    const factionMonsters = effectiveFaction === 'yelu' ? yeluMonsters : associationMonsters;
+
+    return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
+  }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]); 
 
 
   const isInitialLoading = 
