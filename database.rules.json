@@ -17,8 +17,8 @@
     "battle_buffer": {
       "$battleId": {
         ".read": "auth != null",
-        // Only server can write logs
-        ".write": false
+        ".write": false,
+        ".indexOn": "timestamp"
       }
     },
     ".read": false,
