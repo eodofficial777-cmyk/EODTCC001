@@ -6,7 +6,7 @@ import type { User, CombatEncounter, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
-import { getGameData } from './get-game-data';
+import { getGameData } from '../get-game-data';
 
 interface PerformAttackPayload {
   userId: string;
@@ -74,10 +74,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     const monsterRtdbRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
-    // 1. Initialize & get RTDB state
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
-
-    // 2. Read other necessary docs
+    // Read necessary docs
     const [userSnap, battleSnap, monsterHpSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
         db.collection('combatEncounters').doc(battleId).get(),
@@ -88,7 +85,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
 
     const user = userSnap.data() as User;
+    const battle = battleSnap.data() as CombatEncounter;
     
+    // Initialize & get RTDB state
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const originalFactionId = user.factionId || 'wanderer';
@@ -103,10 +104,9 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         rtdbParticipant.factionId = finalFactionId;
     }
 
-    const battle = battleSnap.data() as CombatEncounter;
     const now = new Date();
     
-    // 3. Pre-action checks
+    // Pre-action checks
     if (user.lastBattleActionTime) {
       const lastActionDate = user.lastBattleActionTime.toDate();
       const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
@@ -127,7 +127,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     
     const hpBeforeAttack = rtdbParticipant.currentHp;
     
-    // 4. First Action Logic & Stat Snapshot
+    // First Action Logic & Stat Snapshot
     let finalSnapshotStats = rtdbParticipant.snapshotStats;
     const isFirstAction = !rtdbParticipant.isLocked;
 
@@ -145,7 +145,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         throw new Error("Participant stats snapshot not found. This indicates an error in the first action logic.");
     }
 
-    // 5. Damage Calculation using Snapshot Stats
+    // Damage Calculation using Snapshot Stats
     let atkMultiplier = 1.0;
     (rtdbParticipant.buffs || []).forEach(buff => {
         if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
@@ -157,7 +157,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     const newMonsterHP = Math.max(0, currentMonsterHp - finalPlayerDamage);
 
-    // 6. Incoming Damage Calculation
+    // Incoming Damage Calculation
     let incomingDamageMultiplier = 1.0;
     (rtdbParticipant.buffs || []).forEach(buff => {
         if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
@@ -170,7 +170,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     
     let newPlayerHp = rtdbParticipant.currentHp - finalMonsterDamage;
 
-    // 7. Update Buffs and Cooldowns
+    // Update Buffs and Cooldowns
     const updatedBuffs = (rtdbParticipant.buffs || [])
         .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
         .filter(buff => buff.turnsLeft > 0);
@@ -180,7 +180,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
         updatedCooldowns[skillId] = Math.max(0, updatedCooldowns[skillId] - 1);
     }
     
-    // 8. Prepare updates
+    // Prepare updates
     const logMessage = `${finalRoleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
 
     const updates: Record<string, any> = {

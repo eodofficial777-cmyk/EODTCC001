@@ -6,7 +6,7 @@ import type { User, Item, CombatEncounter, CombatEffect, RtdbParticipant, Active
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
-import { getGameData } from './get-game-data';
+import { getGameData } from '../get-game-data';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -93,8 +93,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
-    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
-
     const [userSnap, itemSnap, battleSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
         db.collection('items').doc(itemId).get(),
@@ -106,7 +104,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
 
     const user = userSnap.data() as User;
-    
+    const item = itemSnap.data() as Item;
+    const battle = battleSnap.data() as CombatEncounter;
+
+    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
     const originalFactionId = user.factionId || 'wanderer';
@@ -119,8 +121,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         });
     }
 
-    const item = itemSnap.data() as Item;
-    const battle = battleSnap.data() as CombatEncounter;
     const now = new Date();
 
     if (user.lastBattleActionTime) {

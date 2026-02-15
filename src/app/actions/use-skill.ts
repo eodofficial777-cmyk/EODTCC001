@@ -6,7 +6,7 @@ import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect, RtdbPartic
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
-import { getGameData } from './get-game-data';
+import { getGameData } from '../get-game-data';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -93,8 +93,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
-    
     const [userSnap, battleSnap, skillSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
         db.collection('combatEncounters').doc(battleId).get(),
@@ -106,6 +104,10 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     if (!skillSnap.exists) throw new Error('找不到指定的技能。');
 
     const user = userSnap.data() as User;
+    const battle = battleSnap.data() as CombatEncounter;
+    const skill = skillSnap.data() as Skill;
+    
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
     
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';
@@ -119,8 +121,6 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
         });
     }
 
-    const battle = battleSnap.data() as CombatEncounter;
-    const skill = skillSnap.data() as Skill;
     const now = new Date();
 
     if (user.lastBattleActionTime) {
