@@ -6,7 +6,7 @@ import type { User, CombatEncounter, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
-import { getGameData } from '../get-game-data';
+import { getGameData } from './get-game-data';
 
 interface PerformAttackPayload {
   userId: string;
@@ -71,8 +71,8 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   let updatedUserDataForCheck: User | null = null;
 
   try {
-    const participantRtdbRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/participants/${'\'\'\''}userId}`);
-    const monsterRtdbRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/monsters/${'\'\'\''}targetMonsterId}`);
+    const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
+    const monsterRtdbRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
     // Read necessary docs
     const [userSnap, battleSnap, monsterHpSnap] = await Promise.all([
@@ -95,7 +95,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
-        console.log(`[Auto-Fix] 修復玩家 ${'\'\'\''}userId} 的 RTDB 資料: ${'\'\'\''}finalRoleName} / ${'\'\'\''}finalFactionId}`);
+        console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
         await participantRtdbRef.update({
             roleName: finalRoleName,
             factionId: finalFactionId
@@ -112,7 +112,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
       const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
       if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
         const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
-        throw new Error(`行動冷卻中... 請等待 ${'\'\'\''}remaining} 秒。`);
+        throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
       }
     }
     
@@ -181,7 +181,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     }
     
     // Prepare updates
-    const logMessage = `${'\'\'\''}finalRoleName} 對 ${'\'\'\''}targetMonster.name} 造成 ${'\'\'\''}finalPlayerDamage} 點傷害，並受到 ${'\'\'\''}finalMonsterDamage} 點反擊傷害。`;
+    const logMessage = `${finalRoleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
 
     const updates: Record<string, any> = {
       'currentHp': newPlayerHp,
@@ -210,7 +210,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
        type: 'player_attack',
        damage: finalPlayerDamage,
     };
-    await rtdb.ref(`battle_buffer/${'\'\'\''}battleId}`).push(logEntry);
+    await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
     
     // Update user stats in Firestore (non-blocking is fine here)
     const userUpdateData: { [key: string]: any } = {
