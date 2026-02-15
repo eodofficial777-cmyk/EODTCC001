@@ -63,10 +63,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   const db = getAdminDb();
   const rtdb = getAdminRtdb();
   
-  const { data: gameData, error: gameDataError } = await getGameData();
-  if (gameDataError) throw new Error(gameDataError);
-  const allItems = gameData?.items || [];
-
   let updatedUserDataForCheck: User | null = null;
 
   try {
@@ -85,9 +81,14 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     const user = userSnap.data() as User;
     const battle = battleSnap.data() as CombatEncounter;
+
+    const { data: gameData, error: gameDataError } = await getGameData({ factionId: user.factionId, raceId: user.raceId });
+    if (gameDataError) throw new Error(gameDataError);
+    const allItems = gameData?.items || [];
+    const playerSkills = gameData?.skills || [];
     
     // Initialize & get RTDB state
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems, playerSkills);
     console.log('[DEBUG] rtdbParticipant.currentHp:', rtdbParticipant.currentHp, 'isLocked:', rtdbParticipant.isLocked);
 
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';

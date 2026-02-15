@@ -82,11 +82,6 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
   const db = getAdminDb();
   const rtdb = getAdminRtdb();
-
-  const { data: gameData, error: gameDataError } = await getGameData();
-  if (gameDataError) throw new Error(gameDataError);
-  if (!gameData) throw new Error("Game data could not be loaded for item usage.");
-  const allItems = gameData.items;
   
   let updatedUserDataForCheck: User | null = null;
   
@@ -107,7 +102,12 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const item = itemSnap.data() as Item;
     const battle = battleSnap.data() as CombatEncounter;
 
-    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+    const { data: gameData, error: gameDataError } = await getGameData({ factionId: user.factionId, raceId: user.raceId });
+    if (gameDataError) throw new Error(gameDataError);
+    const allItems = gameData?.items || [];
+    const playerSkills = gameData?.skills || [];
+
+    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems, playerSkills);
     console.log('[DEBUG] rtdbParticipant.currentHp:', rtdbParticipant.currentHp, 'isLocked:', rtdbParticipant.isLocked);
 
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';

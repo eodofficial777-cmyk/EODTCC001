@@ -1,7 +1,7 @@
 
 'use server';
 import { getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter } from '@/lib/types';
+import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter, Skill } from '@/lib/types';
 
 /**
  * 從裝備計算數值 (包含固定值與骰子)
@@ -62,7 +62,8 @@ export async function initializeParticipantInRtdb(
     userId: string, 
     user: User, 
     battleData: CombatEncounter, 
-    allItems: Item[]
+    allItems: Item[],
+    playerSkills: Skill[]
 ): Promise<RtdbParticipant> {
     const rtdb = getAdminRtdb();
     const participantRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
@@ -80,11 +81,18 @@ export async function initializeParticipantInRtdb(
     
     const initialStats = await calculateStatsFromEquipment(user, equippedItemIds, allItems);
 
+    const initialCooldowns: Record<string, number> = {};
+    playerSkills.forEach(skill => {
+        if (skill.cooldown > 0) {
+            initialCooldowns[skill.id] = skill.cooldown;
+        }
+    });
+
     const initialParticipantState: RtdbParticipant = {
         isLocked: true,
         currentHp: initialStats.maxHp,
         buffs: [],
-        cooldowns: {},
+        cooldowns: initialCooldowns,
         roleName: user.roleName || '未知玩家',
         factionId: effectiveFaction,
         snapshotStats: {
