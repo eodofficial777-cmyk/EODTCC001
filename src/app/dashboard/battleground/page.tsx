@@ -472,6 +472,7 @@ export default function BattlegroundPage() {
 
   const [userData, setUserData] = useState<User | null>(null);
   const [isUserDataLoading, setIsUserDataLoading] = useState(true);
+  const [localCooldownTarget, setLocalCooldownTarget] = useState(0);
 
   const fetchUserData = useCallback(async () => {
     if (!user || !firestore) return;
@@ -753,11 +754,14 @@ export default function BattlegroundPage() {
   }, []);
   
   const cooldownTargetTime = useMemo(() => {
-    if (!isTimeSynced || !userData?.lastBattleActionTime) return 0;
-    const lastActionTime = userData.lastBattleActionTime.toDate().getTime();
-    const serverEndTime = lastActionTime + (BATTLE_COOLDOWN_SECONDS * 1000);
-    return serverEndTime - serverTimeOffset;
-  }, [isTimeSynced, userData?.lastBattleActionTime, serverTimeOffset]);
+    let serverTarget = 0;
+    if (isTimeSynced && userData?.lastBattleActionTime) {
+        const lastActionTime = userData.lastBattleActionTime.toDate().getTime();
+        const serverEndTime = lastActionTime + (BATTLE_COOLDOWN_SECONDS * 1000);
+        serverTarget = serverEndTime - serverTimeOffset;
+    }
+    return Math.max(serverTarget, localCooldownTarget);
+  }, [isTimeSynced, userData?.lastBattleActionTime, serverTimeOffset, localCooldownTarget]);
 
   const handleCooldownEnd = useCallback(() => setIsOnCooldown(false), []);
 
@@ -849,6 +853,7 @@ export default function BattlegroundPage() {
         }
         
         fetchUserData();
+        setLocalCooldownTarget(Date.now() + BATTLE_COOLDOWN_SECONDS * 1000);
         setIsOnCooldown(true);
     } catch (error: any) {
         console.error("Execute Attack Failed:", error);
@@ -876,6 +881,7 @@ export default function BattlegroundPage() {
       }
       toast({ title: '技能已使用', description: logMessage });
       fetchUserData();
+      setLocalCooldownTarget(Date.now() + BATTLE_COOLDOWN_SECONDS * 1000);
       setIsOnCooldown(true);
     } catch (error: any) {
       console.error("Handle Use Skill Failed:", error);
@@ -917,6 +923,7 @@ export default function BattlegroundPage() {
       }
       toast({ title: '道具已使用', description: logMessage });
       fetchUserData();
+      setLocalCooldownTarget(Date.now() + BATTLE_COOLDOWN_SECONDS * 1000);
       setIsOnCooldown(true);
     } catch (error: any) {
       console.error("Handle Use Item Failed:", error);
