@@ -65,8 +65,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   
   const { data: gameData, error: gameDataError } = await getGameData();
   if (gameDataError) throw new Error(gameDataError);
-  if (!gameData) throw new Error("Game data could not be loaded for attack calculation.");
-  const allItems = gameData.items;
+  const allItems = gameData?.items || [];
 
   let updatedUserDataForCheck: User | null = null;
 
@@ -89,6 +88,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     
     // Initialize & get RTDB state
     const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+    console.log('[DEBUG] rtdbParticipant.currentHp:', rtdbParticipant.currentHp, 'isLocked:', rtdbParticipant.isLocked);
 
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';

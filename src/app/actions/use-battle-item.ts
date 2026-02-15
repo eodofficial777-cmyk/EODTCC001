@@ -108,6 +108,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const battle = battleSnap.data() as CombatEncounter;
 
     let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, user, battle, allItems);
+    console.log('[DEBUG] rtdbParticipant.currentHp:', rtdbParticipant.currentHp, 'isLocked:', rtdbParticipant.isLocked);
 
     const finalRoleName = rtdbParticipant.roleName || user.roleName || '未知玩家';
     const finalFactionId = rtdbParticipant.factionId || user.factionId || 'wanderer';

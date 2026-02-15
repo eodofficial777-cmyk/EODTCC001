@@ -1,3 +1,4 @@
+
 'use server';
 import { getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter } from '@/lib/types';
@@ -26,7 +27,7 @@ export async function calculateStatsFromEquipment(user: User, equippedItemIds: s
                     if ('attribute' in effect) {
                         const attrEffect = effect as AttributeEffect;
                         if (attrEffect.operator === 'd') {
-                            const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${'\'\'\''}attrEffect.value}`;
+                            const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${attrEffect.value}`;
                             if (attrEffect.attribute === 'atk') diceAtk.push(diceStr);
                             if (attrEffect.attribute === 'def') diceDef.push(diceStr);
                         }
@@ -64,18 +65,19 @@ export async function initializeParticipantInRtdb(
     allItems: Item[]
 ): Promise<RtdbParticipant> {
     const rtdb = getAdminRtdb();
-    const participantRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/participants/${'\'\'\''}userId}`);
+    const participantRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
+    // 1. 先檢查是否已存在，已存在就直接回傳，不做任何寫入
     const snapshot = await participantRef.get();
     if (snapshot.exists()) {
         return snapshot.val() as RtdbParticipant;
     }
 
+    // 2. 不存在才初始化
     const supportedFaction = battleData.participants?.[userId]?.supportedFaction;
     const effectiveFaction = supportedFaction || user.factionId || 'wanderer';
     const equippedItemIds = battleData.participants?.[userId]?.equippedItems || user.equipment || [];
     
-    // 使用純計算函式，不讀 DB
     const initialStats = await calculateStatsFromEquipment(user, equippedItemIds, allItems);
 
     const initialParticipantState: RtdbParticipant = {
@@ -95,15 +97,17 @@ export async function initializeParticipantInRtdb(
         }
     };
 
+    // 3. 用 transaction 確保只有第一個寫入成功
     const result = await participantRef.transaction((currentData) => {
         if (currentData === null) return initialParticipantState;
-        return;
+        return undefined; // 已有資料，放棄寫入
     });
 
     if (result.committed) {
         return initialParticipantState;
     } else {
+        // transaction 被放棄表示已有資料，重新讀取並回傳
         const finalSnapshot = await participantRef.get();
-        return finalSnapshot.val();
+        return finalSnapshot.val() as RtdbParticipant;
     }
 }
