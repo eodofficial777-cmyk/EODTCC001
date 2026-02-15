@@ -6,86 +6,58 @@ import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter } fr
 /**
  * 從裝備計算數值 (包含固定值與骰子)
  */
-export async function calculateStatsFromEquipment(db: FirebaseFirestore.Firestore, user: User, equippedItemIds: string[]) {
-    // 1. 基礎數值
+export function calculateStatsFromEquipment(user: User, equippedItemIds: string[], allItems: Item[]) {
     const baseStats = {
         maxHp: Number(user.attributes?.hp || 100),
         atk: Number(user.attributes?.atk || 10),
         def: Number(user.attributes?.def || 0),
     };
 
-    let equipHp = 0;
-    let equipAtk = 0;
-    let equipDef = 0;
+    let equipHp = 0, equipAtk = 0, equipDef = 0;
     const diceAtk: string[] = [];
     const diceDef: string[] = [];
 
-    // Debug Log: 檢查傳入的 ID
-    console.log(`[StatsCalc] 計算玩家 ${user.id} 裝備, IDs:`, equippedItemIds);
-
-    // 2. 實際讀取裝備資料
     if (equippedItemIds && equippedItemIds.length > 0) {
-        try {
-            const itemRefs = equippedItemIds.map(id => db.collection('items').doc(id).get());
-            const itemSnaps = await Promise.all(itemRefs);
-
-            itemSnaps.forEach(snap => {
-                if (snap.exists) {
-                    const item = snap.data() as Item;
-                    console.log(`[StatsCalc] 讀取到裝備: ${item.name}`); // Debug Log
-
-                    if (item.effects) {
-                        item.effects.forEach(effect => {
-                            if ('attribute' in effect) {
-                                const attrEffect = effect as AttributeEffect;
-                                
-                                // 處理 A. 骰子 (d)
-                                if (attrEffect.operator === 'd') {
-                                    // 確保格式為 "1D30"
-                                    // 如果 value 本身就是數字 (例如 30)，補上 "1D"
-                                    const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${attrEffect.value}`;
-                                    
-                                    if (attrEffect.attribute === 'atk') diceAtk.push(diceStr);
-                                    if (attrEffect.attribute === 'def') diceDef.push(diceStr);
-                                }
-
-                                // 處理 B. 固定數值 (+)
-                                if (attrEffect.operator === '+') {
-                                    const val = Number(attrEffect.value);
-                                    if (attrEffect.attribute === 'atk') equipAtk += val;
-                                    if (attrEffect.attribute === 'def') equipDef += val;
-                                    if (attrEffect.attribute === 'hp') equipHp += val;
-                                }
-                            }
-                        });
+        equippedItemIds.forEach(id => {
+            const item = allItems.find(i => i.id === id);
+            if (!item) return;
+            
+            if (item.effects) {
+                item.effects.forEach(effect => {
+                    if ('attribute' in effect) {
+                        const attrEffect = effect as AttributeEffect;
+                        if (attrEffect.operator === 'd') {
+                            const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${attrEffect.value}`;
+                            if (attrEffect.attribute === 'atk') diceAtk.push(diceStr);
+                            if (attrEffect.attribute === 'def') diceDef.push(diceStr);
+                        }
+                        if (attrEffect.operator === '+') {
+                            const val = Number(attrEffect.value);
+                            if (attrEffect.attribute === 'atk') equipAtk += val;
+                            if (attrEffect.attribute === 'def') equipDef += val;
+                            if (attrEffect.attribute === 'hp') equipHp += val;
+                        }
                     }
-                } else {
-                    console.log(`[StatsCalc] 找不到裝備 ID: ${snap.id}`);
-                }
-            });
-        } catch (error) {
-            console.error("[StatsCalc] Error calculating stats:", error);
-        }
+                });
+            }
+        });
     }
 
-    // 3. 回傳完整結構
     return {
         maxHp: baseStats.maxHp + equipHp,
         atk: baseStats.atk + equipAtk,
         def: baseStats.def + equipDef,
-        baseAtk: baseStats.atk,
-        equipAtk: equipAtk,
-        baseDef: baseStats.def,
-        equipDef: equipDef,
-        diceAtk, // 這兩個陣列很重要
-        diceDef,
+        baseAtk: baseStats.atk, equipAtk,
+        baseDef: baseStats.def, equipDef,
+        diceAtk, diceDef,
     };
 }
+
 
 /**
  * 初始化 RTDB 玩家狀態 (鎖定數值)
  */
-export async function initializeParticipantInRtdb(battleId: string, userId: string): Promise<RtdbParticipant> {
+export async function initializeParticipantInRtdb(battleId: string, userId: string, allItems: Item[]): Promise<RtdbParticipant> {
     const db = getAdminDb();
     const rtdb = getAdminRtdb();
     const participantRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
@@ -112,7 +84,7 @@ export async function initializeParticipantInRtdb(battleId: string, userId: stri
     const equippedItemIds = battleData?.participants?.[userId]?.equippedItems || user.equipment || [];
     
     // 3. 計算數值 (包含骰子)
-    const initialStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+    const initialStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
     
     // 4. 建構 RTDB 物件
     const initialParticipantState: RtdbParticipant = {

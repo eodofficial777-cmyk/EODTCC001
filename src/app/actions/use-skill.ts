@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -5,6 +6,7 @@ import type { User, CombatEncounter, Skill, ActiveBuff, CombatEffect, RtdbPartic
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
+import { getGameData } from './get-game-data';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -80,13 +82,18 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
 
   const db = getAdminDb();
   const rtdb = getAdminRtdb();
+
+  const { data: gameData, error: gameDataError } = await getGameData();
+  if (gameDataError) throw new Error(gameDataError);
+  if (!gameData) throw new Error("Game data could not be loaded for skill usage.");
+  const allItems = gameData.items;
   
   let updatedUserDataForCheck: User | null = null;
 
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
     
     const [userSnap, battleSnap, skillSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
@@ -133,7 +140,7 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     
     if (isFirstAction) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
-        const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+        const snapshotStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
         
         finalSnapshotStats = snapshotStats;
         if (rtdbParticipant.currentHp === undefined) {

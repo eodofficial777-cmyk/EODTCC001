@@ -6,6 +6,7 @@ import type { User, CombatEncounter, Monster } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
+import { getGameData } from './get-game-data';
 
 interface PerformAttackPayload {
   userId: string;
@@ -62,6 +63,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
   const db = getAdminDb();
   const rtdb = getAdminRtdb();
   
+  const { data: gameData, error: gameDataError } = await getGameData();
+  if (gameDataError) throw new Error(gameDataError);
+  if (!gameData) throw new Error("Game data could not be loaded for attack calculation.");
+  const allItems = gameData.items;
+
   let updatedUserDataForCheck: User | null = null;
 
   try {
@@ -69,7 +75,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const monsterRtdbRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
 
     // 1. Initialize & get RTDB state
-    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    const rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
 
     // 2. Read other necessary docs
     const [userSnap, battleSnap, monsterHpSnap] = await Promise.all([
@@ -127,7 +133,7 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
 
     if (isFirstAction) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
-        const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+        const snapshotStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
         
         finalSnapshotStats = snapshotStats;
         if (rtdbParticipant.currentHp === undefined) {

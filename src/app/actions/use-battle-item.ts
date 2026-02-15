@@ -6,7 +6,7 @@ import type { User, Item, CombatEncounter, CombatEffect, RtdbParticipant, Active
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
-
+import { getGameData } from './get-game-data';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -82,13 +82,18 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
   const db = getAdminDb();
   const rtdb = getAdminRtdb();
+
+  const { data: gameData, error: gameDataError } = await getGameData();
+  if (gameDataError) throw new Error(gameDataError);
+  if (!gameData) throw new Error("Game data could not be loaded for item usage.");
+  const allItems = gameData.items;
   
   let updatedUserDataForCheck: User | null = null;
   
   try {
     const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
     
-    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId);
+    let rtdbParticipant = await initializeParticipantInRtdb(battleId, userId, allItems);
 
     const [userSnap, itemSnap, battleSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
@@ -135,7 +140,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     
     if (!rtdbParticipant.isLocked) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
-        const snapshotStats = await calculateStatsFromEquipment(db, user, equippedItemIds);
+        const snapshotStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
         
         rtdbParticipant.snapshotStats = snapshotStats;
         if (rtdbParticipant.currentHp === undefined) {
