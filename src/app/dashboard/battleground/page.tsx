@@ -13,7 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X, ImageOff } from 'lucide-react';
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useUser, useFirestore, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore';
 import { ref, onValue, off, query, limitToLast, orderByChild, onChildAdded, onChildChanged, DataSnapshot, get, startAfter } from 'firebase/database';
@@ -467,6 +467,9 @@ export default function BattlegroundPage() {
   const database = useDatabase();
   const { toast } = useToast();
   
+  const battleLockClearedRef = useRef(false);
+  const lastGameDataKeyRef = useRef<string>('');
+
   const [userData, setUserData] = useState<User | null>(null);
   const [isUserDataLoading, setIsUserDataLoading] = useState(true);
 
@@ -489,7 +492,7 @@ export default function BattlegroundPage() {
     if (user && firestore) {
       fetchUserData();
     }
-  }, [fetchUserData, user, firestore]);
+  }, [fetchUserData]);
 
   const [staticData, setStaticData] = useState<{items: Item[], skills: Skill[]} | null>(null);
   const [isStaticDataLoading, setIsStaticDataLoading] = useState(true);
@@ -679,7 +682,6 @@ export default function BattlegroundPage() {
   useEffect(() => {
     if (isUserDataLoading) return;
 
-    // This now only depends on factionId and raceId, not the whole userData object.
     const fid = userData?.factionId;
     const rid = userData?.raceId;
 
@@ -688,20 +690,18 @@ export default function BattlegroundPage() {
         return;
     }
 
+    const cacheKey = `${fid}_${rid}`;
+    if (cacheKey === lastGameDataKeyRef.current) return; // 已經載入過，跳過
+
     async function fetchStaticData() {
         setIsStaticDataLoading(true);
-        
-        const { data, error } = await getGameData({ 
-            factionId: fid, 
-            raceId: rid 
-        });
-        
+        const { data, error } = await getGameData({ factionId: fid, raceId: rid });
         if (error) {
-            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}`});
+            toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}` });
         } else if (data) {
             setStaticData({ items: data.items, skills: data.skills });
+            lastGameDataKeyRef.current = cacheKey; // 成功後才更新快取
         }
-        
         setIsStaticDataLoading(false);
     }
 
@@ -1062,11 +1062,19 @@ export default function BattlegroundPage() {
   useEffect(() => {
     if (isInitialLoading || !user || !userData || !firestore) return;
     const isBattleEffectivelyOver = !battleStaticData || ['ended', 'closed'].includes(battleStaticData.status) || isBattleTimeOver;
-    if (isBattleEffectivelyOver && userData.battleLock) {
-      const userRef = doc(firestore, 'users', user.uid);
-      updateDoc(userRef, { battleLock: deleteField() }).then(() => fetchUserData()).catch(console.error);
+    
+    if (isBattleEffectivelyOver && userData.battleLock && !battleLockClearedRef.current) {
+        battleLockClearedRef.current = true;
+        const userRef = doc(firestore, 'users', user.uid);
+        updateDoc(userRef, { battleLock: deleteField() })
+            .then(() => fetchUserData())
+            .catch(console.error);
     }
   }, [isInitialLoading, user, userData, firestore, battleStaticData, isBattleTimeOver, fetchUserData]);
+
+  useEffect(() => {
+    battleLockClearedRef.current = false;
+  }, [currentBattleId]);
 
   if (isInitialLoading) {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
