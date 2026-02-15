@@ -1,4 +1,3 @@
-
 'use server';
 import { getAdminRtdb } from '@/lib/firebase-admin-config';
 import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter } from '@/lib/types';
@@ -6,7 +5,7 @@ import type { User, RtdbParticipant, Item, AttributeEffect, CombatEncounter } fr
 /**
  * 從裝備計算數值 (包含固定值與骰子)
  */
-export function calculateStatsFromEquipment(user: User, equippedItemIds: string[], allItems: Item[]) {
+export async function calculateStatsFromEquipment(user: User, equippedItemIds: string[], allItems: Item[]) {
     const baseStats = {
         maxHp: Number(user.attributes?.hp || 100),
         atk: Number(user.attributes?.atk || 10),
@@ -27,7 +26,7 @@ export function calculateStatsFromEquipment(user: User, equippedItemIds: string[
                     if ('attribute' in effect) {
                         const attrEffect = effect as AttributeEffect;
                         if (attrEffect.operator === 'd') {
-                            const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${attrEffect.value}`;
+                            const diceStr = isNaN(Number(attrEffect.value)) ? String(attrEffect.value) : `1D${'\'\'\''}attrEffect.value}`;
                             if (attrEffect.attribute === 'atk') diceAtk.push(diceStr);
                             if (attrEffect.attribute === 'def') diceDef.push(diceStr);
                         }
@@ -65,7 +64,7 @@ export async function initializeParticipantInRtdb(
     allItems: Item[]
 ): Promise<RtdbParticipant> {
     const rtdb = getAdminRtdb();
-    const participantRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
+    const participantRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/participants/${'\'\'\''}userId}`);
     
     const snapshot = await participantRef.get();
     if (snapshot.exists()) {
@@ -77,7 +76,7 @@ export async function initializeParticipantInRtdb(
     const equippedItemIds = battleData.participants?.[userId]?.equippedItems || user.equipment || [];
     
     // 使用純計算函式，不讀 DB
-    const initialStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
+    const initialStats = await calculateStatsFromEquipment(user, equippedItemIds, allItems);
 
     const initialParticipantState: RtdbParticipant = {
         isLocked: true,

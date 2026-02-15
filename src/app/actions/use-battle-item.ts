@@ -32,10 +32,10 @@ function formatEffectLog(effect: CombatEffect): string {
 
     switch (effectType) {
         case 'HEAL':
-            description = `恢復了 ${value} 點 HP`;
+            description = `恢復了 ${'\'\'\''}value} 點 HP`;
             break;
         case 'COST':
-            description = `消耗了 ${value} 點 HP`;
+            description = `消耗了 ${'\'\'\''}value} 點 HP`;
             break;
         case 'ATK_BUFF':
             description = `攻擊力提升了 ${Number(value) * 100}%`;
@@ -54,7 +54,7 @@ function formatEffectLog(effect: CombatEffect): string {
     }
 
     if (duration) {
-        description += `，持續 ${duration} 回合。`;
+        description += `，持續 ${'\'\'\''}duration} 回合。`;
     }
 
     return description;
@@ -91,7 +91,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
   let updatedUserDataForCheck: User | null = null;
   
   try {
-    const participantRtdbRef = rtdb.ref(`battle_state/${battleId}/participants/${userId}`);
+    const participantRtdbRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/participants/${'\'\'\''}userId}`);
     
     const [userSnap, itemSnap, battleSnap] = await Promise.all([
         db.collection('users').doc(userId).get(),
@@ -114,7 +114,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     const originalFactionId = user.factionId || 'wanderer';
 
     if (!rtdbParticipant.roleName || !rtdbParticipant.factionId) {
-        console.log(`[Auto-Fix] 修復玩家 ${userId} 的 RTDB 資料: ${finalRoleName} / ${finalFactionId}`);
+        console.log(`[Auto-Fix] 修復玩家 ${'\'\'\''}userId} 的 RTDB 資料: ${'\'\'\''}finalRoleName} / ${'\'\'\''}finalFactionId}`);
         await participantRtdbRef.update({
             roleName: finalRoleName,
             factionId: finalFactionId
@@ -128,7 +128,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         const secondsSinceLastAction = (now.getTime() - lastActionDate.getTime()) / 1000;
         if (secondsSinceLastAction < BATTLE_COOLDOWN_SECONDS) {
             const remaining = Math.ceil(BATTLE_COOLDOWN_SECONDS - secondsSinceLastAction);
-            throw new Error(`行動冷卻中... 請等待 ${remaining} 秒。`);
+            throw new Error(`行動冷卻中... 請等待 ${'\'\'\''}remaining} 秒。`);
         }
     }
     if (battle.status !== 'active') throw new Error('戰場目前不是戰鬥狀態。');
@@ -136,11 +136,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     
     const userItems = [...(user.items || [])];
     const itemIndex = userItems.indexOf(itemId);
-    if (itemIndex === -1) throw new Error(`您的背包中沒有「${item.name}」。`);
+    if (itemIndex === -1) throw new Error(`您的背包中沒有「${'\'\'\''}item.name}」。`);
     
     if (!rtdbParticipant.isLocked) {
         const equippedItemIds = battle.participants?.[userId]?.equippedItems || [];
-        const snapshotStats = calculateStatsFromEquipment(user, equippedItemIds, allItems);
+        const snapshotStats = await calculateStatsFromEquipment(user, equippedItemIds, allItems);
         
         rtdbParticipant.snapshotStats = snapshotStats;
         if (rtdbParticipant.currentHp === undefined) {
@@ -148,14 +148,14 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         }
         rtdbParticipant.isLocked = true;
         
-        const fsParticipantUpdate = { [`participants.${userId}.isEquipmentLocked`]: true };
+        const fsParticipantUpdate = { [`participants.${'\'\'\''}userId}.isEquipmentLocked`]: true };
         await db.collection('combatEncounters').doc(battleId).update(fsParticipantUpdate);
     }
     
     const snapshotStats = rtdbParticipant.snapshotStats;
     if (!snapshotStats) throw new Error("Participant stats snapshot not found.");
 
-    let logMessages: string[] = [`${finalRoleName} 使用了「${item.name}」。`];
+    let logMessages: string[] = [`${'\'\'\''}finalRoleName} 使用了「${'\'\'\''}item.name}」。`];
     let totalDamageDealtThisAction = 0;
     let zeroDamageOccurred = false;
     let currentHp = rtdbParticipant.currentHp;
@@ -191,11 +191,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
                 if (dmg === 0) zeroDamageOccurred = true;
 
                 if (dmg > 0) {
-                    const monsterRef = rtdb.ref(`battle_state/${battleId}/monsters/${targetMonsterId}`);
+                    const monsterRef = rtdb.ref(`battle_state/${'\'\'\''}battleId}/monsters/${'\'\'\''}targetMonsterId}`);
                     await monsterRef.transaction((currentMonsterHp) => (currentMonsterHp || 0) - dmg < 0 ? 0 : (currentMonsterHp || 0) - dmg);
                     totalDamageDealtThisAction += dmg;
                 }
-                logMessages.push(`對災獸造成了 ${dmg} 點傷害。`);
+                logMessages.push(`對災獸造成了 ${'\'\'\''}dmg} 點傷害。`);
                 break;
             }
             case 'ATK_BUFF':
@@ -226,11 +226,11 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
 
     const userUpdateData: {[key: string]: any} = {
         items: userItems,
-        [`stats.item_usage_count.${itemId}`]: currentUsageCount,
+        [`stats.item_usage_count.${'\'\'\''}itemId}`]: currentUsageCount,
         battleLock: battle.id,
         lastBattleActionTime: FieldValue.serverTimestamp(),
     };
-    if (zeroDamageOccurred) userUpdateData[`stats.item_zero_damage_count.${itemId}`] = currentZeroDmgCount;
+    if (zeroDamageOccurred) userUpdateData[`stats.item_zero_damage_count.${'\'\'\''}itemId}`] = currentZeroDmgCount;
 
     await db.collection('users').doc(userId).update(userUpdateData);
     
@@ -244,7 +244,7 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         timestamp: new Date().toISOString(), turn: battle.turn, type: 'item_used', itemId,
         damage: totalDamageDealtThisAction > 0 ? totalDamageDealtThisAction : null
     };
-    await rtdb.ref(`battle_buffer/${battleId}`).push(logEntry);
+    await rtdb.ref(`battle_buffer/${'\'\'\''}battleId}`).push(logEntry);
 
     updatedUserDataForCheck = { ...user, stats: { ...user.stats } };
     if (!updatedUserDataForCheck.stats!.item_usage_count) updatedUserDataForCheck.stats!.item_usage_count = {};
