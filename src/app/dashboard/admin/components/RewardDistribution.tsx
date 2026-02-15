@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { distributeRewards, FilterCriteria } from '@/app/actions/distribute-rewards';
-import type { Item, Title } from '@/lib/types';
+import type { Item, Title, User } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
 import { UserSearchComboBox } from '@/components/admin/UserSearchComboBox';
@@ -38,9 +38,10 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RotateCcw, X } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
 
 
-export default function RewardDistribution({ items, titles, isLoading, onRefreshUsers }: { items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void }) {
+export default function RewardDistribution({ items, titles, isLoading, onRefreshUsers, allUsers }: { items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void, allUsers: User[] }) {
     const { toast } = useToast();
     const [mode, setMode] = useState<'filter' | 'list'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
@@ -48,6 +49,50 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
     const [selectedUsers, setSelectedUsers] = useState<{ id: string; roleName: string }[]>([]);
     const [preview, setPreview] = useState<{ count: number; users: { id: string; roleName: string }[] } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
+    const [bulkInput, setBulkInput] = useState('');
+
+    const handleBulkAdd = () => {
+        if (!bulkInput.trim()) return;
+
+        const namesToFind = bulkInput.split(',').map(name => name.trim()).filter(name => name);
+        if (namesToFind.length === 0) return;
+
+        const usersByName = new Map(allUsers.map(u => [u.roleName, u]));
+        
+        const newlyFoundUsers: { id: string; roleName: string }[] = [];
+        const notFoundNames: string[] = [];
+
+        namesToFind.forEach(name => {
+            const user = usersByName.get(name);
+            if (user) {
+                newlyFoundUsers.push({ id: user.id, roleName: user.roleName });
+            } else {
+                notFoundNames.push(name);
+            }
+        });
+
+        const existingIds = new Set(selectedUsers.map(u => u.id));
+        const uniqueNewUsers = newlyFoundUsers.filter(u => !existingIds.has(u.id));
+
+        if (uniqueNewUsers.length > 0) {
+            setSelectedUsers(prev => [...prev, ...uniqueNewUsers]);
+            toast({
+                title: '加入成功',
+                description: `已將 ${uniqueNewUsers.length} 位玩家加入列表。`,
+            });
+        }
+
+        if (notFoundNames.length > 0) {
+            toast({
+                variant: 'destructive',
+                title: '部分玩家未找到',
+                description: `找不到以下玩家：${notFoundNames.join(', ')}`,
+                duration: 8000,
+            });
+        }
+        
+        setBulkInput('');
+    };
 
     const handleAddUser = (userId: string, roleName: string) => {
         setSelectedUsers((prev) => {
@@ -252,6 +297,28 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                     )}
                     {mode === 'list' && (
                         <div className="p-4 border rounded-md bg-muted/30 space-y-4">
+                            <div className="space-y-2">
+                                <Label>批量新增玩家</Label>
+                                <Textarea
+                                    placeholder="以逗號分隔玩家名稱，例如：玩家A, 玩家B, 玩家C"
+                                    value={bulkInput}
+                                    onChange={(e) => setBulkInput(e.target.value)}
+                                    rows={3}
+                                />
+                                <Button onClick={handleBulkAdd} className="w-full" disabled={isProcessing}>批量加入</Button>
+                            </div>
+
+                            <div className="relative">
+                                <div className="absolute inset-0 flex items-center">
+                                    <span className="w-full border-t" />
+                                </div>
+                                <div className="relative flex justify-center text-xs uppercase">
+                                    <span className="bg-muted/30 px-2 text-muted-foreground">
+                                        或逐一搜尋
+                                    </span>
+                                </div>
+                            </div>
+
                             <div className="space-y-2">
                                 <Label>新增玩家</Label>
                                 <UserSearchComboBox onSelect={handleAddUser} selectedUserId={''} />

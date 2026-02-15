@@ -21,7 +21,8 @@ import {
     getAdminTitles,
     getAdminTaskTypes,
     getAdminCraftRecipes,
-    getAdminSkills
+    getAdminSkills,
+    getUsersPaginated
 } from '@/app/actions/get-admin-data-paginated';
 import Link from 'next/link';
 import type { User, TaskType, Item, CraftRecipe, Skill, Title, AdminNotification } from '@/lib/types';
@@ -49,6 +50,7 @@ export default function AdminPage() {
   const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
   const [craftRecipes, setCraftRecipes] = useState<CraftRecipe[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const firestore = useFirestore();
@@ -95,18 +97,29 @@ export default function AdminPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getAdminStaticData();
+      const [data, userResult] = await Promise.all([
+          getAdminStaticData(),
+          getUsersPaginated({ limit: 10000 })
+      ]);
+
       setItems(data.items || []);
       setTitles(data.titles || []);
       setTaskTypes(data.taskTypes || []);
       setCraftRecipes(data.craftRecipes || []);
       setSkills(data.skills || []);
+
+      if (userResult.error) {
+          console.error("Failed to fetch all users:", userResult.error);
+          toast({ variant: 'destructive', title: '獲取使用者列表失敗', description: userResult.error });
+      } else {
+          setAllUsers(userResult.users);
+      }
     } catch(e: any) {
       setError(e.message);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     fetchAllStaticData();
@@ -244,6 +257,7 @@ export default function AdminPage() {
                   <RewardDistribution
                     items={items}
                     titles={titles}
+                    allUsers={allUsers}
                     isLoading={isLoading}
                     onRefreshUsers={() => fetchAllStaticData()}
                   />
