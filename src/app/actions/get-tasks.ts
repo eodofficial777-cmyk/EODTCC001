@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -64,6 +65,7 @@ const getCachedInitialTasks = cache(
           id: doc.id,
           submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
           revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
+          rejectedAt: data.rejectedAt?.toDate ? data.rejectedAt.toDate().toISOString() : null,
         } as Task;
       });
 
@@ -154,6 +156,7 @@ export async function getTasks(payload: GetTasksPayload) {
         id: doc.id,
         submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
         revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
+        rejectedAt: data.rejectedAt?.toDate ? data.rejectedAt.toDate().toISOString() : null,
       } as Task;
     });
 

@@ -1,3 +1,4 @@
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -22,18 +23,23 @@ export async function getUserTasks(userId: string) {
 
     const allUserTasks = tasksSnapshot.docs.map((doc) => {
       const data = doc.data();
-      // 保留 date 物件用於排序
+      // Convert all timestamps to ISO strings for serialization
       return {
         ...data,
         id: doc.id,
-        submissionDateObj: data.submissionDate?.toDate ? data.submissionDate.toDate() : new Date(0),
         submissionDate: data.submissionDate?.toDate ? data.submissionDate.toDate().toISOString() : null,
         revokedAt: data.revokedAt?.toDate ? data.revokedAt.toDate().toISOString() : null,
+        rejectedAt: data.rejectedAt?.toDate ? data.rejectedAt.toDate().toISOString() : null,
       };
     });
     
     // 在 Server-side 進行排序
-    allUserTasks.sort((a, b) => b.submissionDateObj.getTime() - a.submissionDateObj.getTime());
+    allUserTasks.sort((a, b) => {
+        // Treat null dates as oldest
+        if (!b.submissionDate) return -1;
+        if (!a.submissionDate) return 1;
+        return b.submissionDate.localeCompare(a.submissionDate);
+    });
 
     // 只取回最近的 20 筆
     const recentTasks = allUserTasks.slice(0, 20);

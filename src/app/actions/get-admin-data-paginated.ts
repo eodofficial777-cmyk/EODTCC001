@@ -231,8 +231,9 @@ export async function getSubmissionsPaginated(params: GetSubmissionsParams): Pro
         id: doc.id,
         ...data,
         // 確保時間戳記轉為字串或數字，避免 Client Component 報錯
-        submissionDate: data.submissionDate?.toDate?.().toISOString() || new Date().toISOString(),
-        revokedAt: data.revokedAt?.toDate?.().toISOString() || null
+        submissionDate: data.submissionDate?.toDate?.().toISOString() || null,
+        revokedAt: data.revokedAt?.toDate?.().toISOString() || null,
+        rejectedAt: data.rejectedAt?.toDate?.().toISOString() || null
       } as Task;
     });
 
