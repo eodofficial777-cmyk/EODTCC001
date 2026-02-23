@@ -160,8 +160,17 @@ function MissionSubmitForm({
 
   const filteredTasks = React.useMemo(() => {
     if (!selectedCategory || !taskTypes) return [];
-    return taskTypes.filter(t => t.category === selectedCategory);
-  }, [selectedCategory, taskTypes]);
+    const userFaction = userData?.factionId;
+    
+    return taskTypes.filter(t => {
+        // 先篩分類
+        if (t.category !== selectedCategory) return false;
+        // 再篩陣營：通用(all/undefined) 或與玩家相同陣營
+        const taskFaction = t.factionId || 'all';
+        if (taskFaction === 'all') return true;
+        return taskFaction === userFaction;
+    });
+  }, [selectedCategory, taskTypes, userData?.factionId]);
 
   const selectedTaskTypeId = useWatch({
     control: form.control,

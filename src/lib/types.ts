@@ -104,6 +104,7 @@ export interface TaskType {
   exclusiveGroupId?: string;
   hideTitleAward?: boolean;
   hideItemAward?: boolean;
+  factionId?: 'yelu' | 'association' | 'wanderer' | 'all';
 }
 
 export type TriggeredEffect = {

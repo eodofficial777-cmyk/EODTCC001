@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getPendingTasksPaginated } from '@/app/actions/get-admin-data-paginated';
 import { updateTaskType } from '@/app/actions/update-task-type';
 import { updateTaskStatus } from '@/app/actions/update-task-status';
+import { FACTIONS } from '@/lib/game-data';
 
 import type { Task, TaskType, Item, Title } from '@/lib/types';
 
@@ -171,6 +172,24 @@ function TaskTypeEditor({
                     ))}
                 </SelectContent>
              </Select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="task-faction">所屬陣營</Label>
+          <Select 
+              onValueChange={(value) => setEditedTask({ ...editedTask, factionId: value as TaskType['factionId'] })} 
+              value={editedTask.factionId || 'all'}
+          >
+              <SelectTrigger id="task-faction">
+                  <SelectValue placeholder="選擇陣營"/>
+              </SelectTrigger>
+              <SelectContent>
+                  <SelectItem value="all">通用（所有陣營）</SelectItem>
+                  <SelectItem value="yelu">夜鷺</SelectItem>
+                  <SelectItem value="association">協會</SelectItem>
+                  <SelectItem value="wanderer">流浪者</SelectItem>
+              </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">玩家只能看到自己陣營和通用的任務。</p>
         </div>
         <div className="space-y-2">
             <Label htmlFor="task-exclusive-group">互斥群組 ID (選填)</Label>
@@ -436,14 +455,15 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
           )}
           <div className="border rounded-md mt-4">
               <Table>
-                  <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>名稱</TableHead><TableHead>分類</TableHead><TableHead>榮譽</TableHead><TableHead>貨幣</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>名稱</TableHead><TableHead>分類</TableHead><TableHead>所屬陣營</TableHead><TableHead>榮譽</TableHead><TableHead>貨幣</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
                   <TableBody>
-                   {isLoading ? Array.from({ length: 3 }).map((_, i) => <TableRow key={i}><TableCell colSpan={6}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
+                   {isLoading ? Array.from({ length: 3 }).map((_, i) => <TableRow key={i}><TableCell colSpan={7}><Skeleton className="h-8 w-full" /></TableCell></TableRow>)
                   : taskTypes.map(task => (
                       <TableRow key={task.id}>
                           <TableCell className="font-mono">{task.id}</TableCell>
                           <TableCell className="font-medium">{task.name}</TableCell>
                           <TableCell>{categories.find(c => c.value === task.category)?.label || task.category}</TableCell>
+                          <TableCell>{task.factionId === 'all' || !task.factionId ? '通用' : (FACTIONS[task.factionId as keyof typeof FACTIONS]?.name || task.factionId)}</TableCell>
                           <TableCell>{task.honorPoints}</TableCell>
                           <TableCell>{task.currency}</TableCell>
                           <TableCell className="space-x-2">

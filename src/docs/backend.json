@@ -36,6 +36,7 @@
                 "item_zero_damage_count": { "type": "object", "description": "A map of item IDs to the number of times an item dealt zero damage.", "additionalProperties": { "type": "number" } },
                 "skill_usage_count": { "type": "object", "description": "A map of skill IDs to the number of times the user has used them.", "additionalProperties": { "type": "number" } },
                 "combat_participation_count": { "type": "number" },
+                "combat_action_count": { "type": "number" },
                 "combat_death_count": { "type": "number" },
                 "task_submitted_count": { "type": "number" },
                 "task_type_main_count": { "type": "number" },
@@ -120,7 +121,8 @@
         "status": { "type": "string", "description": "The review status of the task.", "enum": [ "pending", "approved", "rejected", "revoked" ] },
         "factionContribution": { "type": "string", "description": "For Wanderers, which faction this task contributed to." },
         "adminComment": { "type": "string" },
-        "revokedAt": { "type": "string", "format": "date-time" }
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "rejectedAt": { "type": "string", "format": "date-time" }
       },
       "required": [ "id", "userId", "userName", "userFactionId", "taskTypeId", "title", "submissionUrl", "honorPointsAwarded", "currencyAwarded", "submissionDate", "status" ]
     },
@@ -137,12 +139,14 @@
         "currency": { "type": "number", "description": "Currency awarded for this task type." },
         "titleAwarded": { "type": "string", "description": "The title ID awarded for completing this task type (optional)." },
         "itemAwarded": { "type": "string", "description": "The item ID awarded for completing this task type (optional)." },
+        "itemsAwarded": { "type": "array", "description": "A list of item IDs awarded for completing this task type (optional).", "items": { "type": "string" } },
         "category": { "type": "string", "description": "The category of the task.", "enum": ["main", "side", "special", "general"] },
         "requiresApproval": { "type": "boolean", "description": "Indicates if a task of this type requires admin approval before rewards are given." },
         "singleSubmission": { "type": "boolean", "description": "Indicates if a user can only submit a task of this type once." },
         "exclusiveGroupId": { "type": "string", "description": "Tasks with the same group ID are mutually exclusive." },
         "hideTitleAward": { "type": "boolean", "description": "If true, the title reward is hidden before completion." },
-        "hideItemAward": { "type": "boolean", "description": "If true, the item reward is hidden before completion." }
+        "hideItemAward": { "type": "boolean", "description": "If true, the item reward is hidden before completion." },
+        "factionId": { "type": "string", "description": "The faction this task is available to. 'all' is for everyone.", "enum": ["yelu", "association", "wanderer", "all"] }
       },
       "required": [ "id", "name", "description", "honorPoints", "currency", "category", "requiresApproval", "singleSubmission" ]
     },
@@ -360,6 +364,7 @@
         "factionId": { "type": "string" },
         "raceId": { "type": "string" },
         "cooldown": { "type": "number", "description": "The number of turns before the skill can be used again." },
+        "isHidden": { "type": "boolean", "description": "If true, this skill is hidden from players until unlocked." },
         "effects": {
             "type": "array", "description": "Structured description of the skill's effects.",
             "items": { "type": "object", "properties": {
