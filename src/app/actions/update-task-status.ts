@@ -12,7 +12,7 @@ import { checkAndAwardAchievements } from './utils/achievement-checker';
 interface UpdateTaskStatusPayload {
   taskId: string;
   status: 'approved' | 'rejected';
-  rejectionReason?: string; // 新增
+  rejectionReason?: string;
 }
 
 export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promise<{ success: boolean; error?: string; unlockedTitles?: string[] }> {
@@ -88,18 +88,27 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
         userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
       }
       
-      if (taskType.itemAwarded) {
-        const itemInfo = allItems.find(i => i.id === taskType.itemAwarded);
-        const userItems = userData.items || [];
-        const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+      const allItemsToAward: string[] = [
+          ...(taskType.itemsAwarded || []),
+          ...(taskType.itemAwarded && !taskType.itemsAwarded?.includes(taskType.itemAwarded) ? [taskType.itemAwarded] : []),
+      ];
 
-        if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
-          userUpdateData.items = [...userItems, taskType.itemAwarded];
-        } else {
-          if (!userItems.includes(taskType.itemAwarded)) {
-              userUpdateData.items = FieldValue.arrayUnion(taskType.itemAwarded);
-          }
-        }
+      if (allItemsToAward.length > 0) {
+          let currentItems = [...(userData.items || [])];
+          const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+          
+          allItemsToAward.forEach(itemToAdd => {
+              const itemInfo = allItems.find(i => i.id === itemToAdd);
+              if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+                  currentItems.push(itemToAdd);
+              } else {
+                  if (!currentItems.includes(itemToAdd)) {
+                      currentItems.push(itemToAdd);
+                  }
+              }
+          });
+          
+          userUpdateData.items = currentItems;
       }
 
       // Prepare a deep copy for achievement checking
@@ -125,8 +134,22 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (taskType.titleAwarded) {
         updatedUserDataForCheck.titles.push(taskType.titleAwarded);
       }
-      if (taskType.itemAwarded) {
-        updatedUserDataForCheck.items.push(taskType.itemAwarded);
+      
+      if (allItemsToAward.length > 0) {
+          let currentItems = [...(updatedUserDataForCheck.items || [])];
+          const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+          
+          allItemsToAward.forEach(itemToAdd => {
+              const itemInfo = allItems.find(i => i.id === itemToAdd);
+              if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+                  currentItems.push(itemToAdd);
+              } else {
+                  if (!currentItems.includes(itemToAdd)) {
+                      currentItems.push(itemToAdd);
+                  }
+              }
+          });
+          updatedUserDataForCheck.items = currentItems;
       }
 
       transaction.update(userRef, userUpdateData);

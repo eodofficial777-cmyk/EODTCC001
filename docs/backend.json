@@ -139,6 +139,7 @@
         "currency": { "type": "number", "description": "Currency awarded for this task type." },
         "titleAwarded": { "type": "string", "description": "The title ID awarded for completing this task type (optional)." },
         "itemAwarded": { "type": "string", "description": "The item ID awarded for completing this task type (optional)." },
+        "itemsAwarded": { "type": "array", "description": "A list of item IDs awarded for completing this task type (optional).", "items": { "type": "string" } },
         "category": { "type": "string", "description": "The category of the task.", "enum": ["main", "side", "special", "general"] },
         "requiresApproval": { "type": "boolean", "description": "Indicates if a task of this type requires admin approval before rewards are given." },
         "singleSubmission": { "type": "boolean", "description": "Indicates if a user can only submit a task of this type once." },

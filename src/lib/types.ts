@@ -98,6 +98,7 @@ export interface TaskType {
   currency: number;
   titleAwarded?: string;
   itemAwarded?: string;
+  itemsAwarded?: string[];
   requiresApproval?: boolean;
   singleSubmission?: boolean;
   exclusiveGroupId?: string;

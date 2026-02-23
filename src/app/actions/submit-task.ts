@@ -176,19 +176,28 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           if (taskType.titleAwarded) {
               userUpdateData.titles = FieldValue.arrayUnion(taskType.titleAwarded);
           }
-          if (taskType.itemAwarded) {
-            const itemToAdd = taskType.itemAwarded;
-            const itemInfo = allItems.find(i => i.id === itemToAdd);
-            const userItems = userData.items || [];
-            const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
 
-            if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
-              userUpdateData.items = [...userItems, itemToAdd];
-            } else {
-              if (!userItems.includes(itemToAdd)) {
-                userUpdateData.items = FieldValue.arrayUnion(itemToAdd);
-              }
-            }
+          const allItemsToAward: string[] = [
+              ...(taskType.itemsAwarded || []),
+              ...(taskType.itemAwarded && !taskType.itemsAwarded?.includes(taskType.itemAwarded) ? [taskType.itemAwarded] : []),
+          ];
+
+          if (allItemsToAward.length > 0) {
+              let currentItems = [...(userData.items || [])];
+              const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+              
+              allItemsToAward.forEach(itemToAdd => {
+                  const itemInfo = allItems.find(i => i.id === itemToAdd);
+                  if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+                      currentItems.push(itemToAdd); // 可堆疊，直接加
+                  } else {
+                      if (!currentItems.includes(itemToAdd)) {
+                          currentItems.push(itemToAdd); // 不可堆疊，只加一次
+                      }
+                  }
+              });
+              
+              userUpdateData.items = currentItems;
           }
           
           if (taskType.honorPoints > 0 && scoreContributionTarget) {
@@ -215,8 +224,22 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           if (taskType.titleAwarded) {
             updatedUserDataForCheck.titles.push(taskType.titleAwarded);
           }
-          if (taskType.itemAwarded) {
-            updatedUserDataForCheck.items.push(taskType.itemAwarded);
+          
+          if (allItemsToAward.length > 0) {
+              let currentItems = [...(updatedUserDataForCheck.items || [])];
+              const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+              
+              allItemsToAward.forEach(itemToAdd => {
+                  const itemInfo = allItems.find(i => i.id === itemToAdd);
+                  if (itemInfo && stackableTypes.includes(itemInfo.itemTypeId)) {
+                      currentItems.push(itemToAdd);
+                  } else {
+                      if (!currentItems.includes(itemToAdd)) {
+                          currentItems.push(itemToAdd);
+                      }
+                  }
+              });
+              updatedUserDataForCheck.items = currentItems;
           }
       }
 

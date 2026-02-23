@@ -175,9 +175,13 @@ function MissionSubmitForm({
       return allTitles.find(t => t.id === selectedTaskType.titleAwarded)?.name;
   }, [selectedTaskType, allTitles]);
 
-  const itemAwardedName = React.useMemo(() => {
-      if (!selectedTaskType?.itemAwarded || !allItems) return null;
-      return allItems.find(i => i.id === selectedTaskType.itemAwarded)?.name;
+  const itemAwardedNames = React.useMemo(() => {
+    if (!selectedTaskType || !allItems) return [];
+    const allItemIds = [
+        ...(selectedTaskType.itemsAwarded || []),
+        ...(selectedTaskType.itemAwarded && !selectedTaskType.itemsAwarded?.includes(selectedTaskType.itemAwarded) ? [selectedTaskType.itemAwarded] : []),
+    ];
+    return allItemIds.map(id => allItems.find(i => i.id === id)?.name).filter(Boolean) as string[];
   }, [selectedTaskType, allItems]);
 
 
@@ -322,7 +326,12 @@ function MissionSubmitForm({
                   <div className="flex items-center gap-2"><Shield className="h-4 w-4 text-primary" /> 榮譽點: {selectedTaskType.honorPoints}</div>
                   <div className="flex items-center gap-2"><Gem className="h-4 w-4 text-primary" /> 貨幣: {selectedTaskType.currency}</div>
                   {titleAwardedName && <div className="flex items-center gap-2"><Award className="h-4 w-4 text-primary" /> 稱號: {selectedTaskType.hideTitleAward ? '???' : titleAwardedName}</div>}
-                  {itemAwardedName && <div className="flex items-center gap-2"><Gift className="h-4 w-4 text-primary" /> 物品: {selectedTaskType.hideItemAward ? '???' : itemAwardedName}</div>}
+                  {itemAwardedNames.length > 0 && (
+                    <div className="flex items-center gap-2">
+                        <Gift className="h-4 w-4 text-primary" /> 
+                        物品: {selectedTaskType?.hideItemAward ? '???' : itemAwardedNames.join('、')}
+                    </div>
+                  )}
                 </div>
               </Card>
             )}

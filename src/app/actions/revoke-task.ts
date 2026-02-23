@@ -1,4 +1,5 @@
 
+
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -58,14 +59,20 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
         userUpdateData.honorPoints = FieldValue.increment(-task.honorPointsAwarded);
       }
       
-      // Handle item/title removal if they were awarded
-      const newItems = [...user.items];
-      if (taskType.itemAwarded) {
-        const itemIndex = newItems.indexOf(taskType.itemAwarded);
-        if (itemIndex > -1) {
-          newItems.splice(itemIndex, 1);
+      const allItemsToRevoke: string[] = [
+          ...(taskType.itemsAwarded || []),
+          ...(taskType.itemAwarded && !taskType.itemsAwarded?.includes(taskType.itemAwarded) ? [taskType.itemAwarded] : []),
+      ];
+
+      if (allItemsToRevoke.length > 0) {
+          const newItems = [...user.items];
+          allItemsToRevoke.forEach(itemId => {
+              const itemIndex = newItems.indexOf(itemId);
+              if (itemIndex > -1) {
+                  newItems.splice(itemIndex, 1);
+              }
+          });
           userUpdateData.items = newItems;
-        }
       }
       
       const newTitles = [...user.titles];

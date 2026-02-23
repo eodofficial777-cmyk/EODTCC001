@@ -137,7 +137,12 @@ function TaskTypeEditor({
         alert('ID 和名稱為必填項目');
         return;
     }
-    onSave(editedTask);
+    // 清理空的道具
+    const cleaned = {
+        ...editedTask,
+        itemsAwarded: (editedTask.itemsAwarded || []).filter(id => id && id.trim() !== ''),
+    };
+    onSave(cleaned);
   };
 
   return (
@@ -210,31 +215,54 @@ function TaskTypeEditor({
                 </div>
             )}
         </div>
-        <div className="space-y-2">
-            <Label htmlFor="task-item">物品獎勵 (選填)</Label>
-            <Select onValueChange={(value) => setEditedTask({ ...editedTask, itemAwarded: value === 'none' ? undefined : value })} value={editedTask.itemAwarded || 'none'}>
-                <SelectTrigger id="task-item">
-                    <SelectValue placeholder="選擇物品獎勵" />
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value="none">無</SelectItem>
-                     {items.map(item => (
-                        <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-            {editedTask.itemAwarded && (
-                <div className="flex items-center space-x-2 pt-2">
-                    <Checkbox
-                        id="hide-item-award"
-                        checked={editedTask.hideItemAward}
-                        onCheckedChange={checked => setEditedTask({...editedTask, hideItemAward: !!checked})}
-                    />
-                    <Label htmlFor="hide-item-award" className="text-sm font-normal">
-                        隱藏獎勵 (顯示 ???)
-                    </Label>
-                </div>
-            )}
+        <div className="md:col-span-2 space-y-2">
+            <Label>物品獎勵</Label>
+            <div className="space-y-2">
+                {(editedTask.itemsAwarded || []).map((itemId, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                        <Select 
+                            value={itemId} 
+                            onValueChange={(value) => {
+                                const newItems = [...(editedTask.itemsAwarded || [])];
+                                newItems[index] = value;
+                                setEditedTask({...editedTask, itemsAwarded: newItems});
+                            }}
+                        >
+                            <SelectTrigger className="flex-1">
+                                <SelectValue placeholder="請選擇一個道具" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {items.map(item => (
+                                    <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Button 
+                            type="button" variant="ghost" size="icon"
+                            onClick={() => {
+                                const newItems = (editedTask.itemsAwarded || []).filter((_, i) => i !== index);
+                                setEditedTask({...editedTask, itemsAwarded: newItems});
+                            }}
+                        >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                    </div>
+                ))}
+                <Button 
+                    type="button" variant="outline" size="sm"
+                    onClick={() => setEditedTask({...editedTask, itemsAwarded: [...(editedTask.itemsAwarded || []), '']})}
+                >
+                    <Plus className="h-4 w-4 mr-1" /> 新增道具
+                </Button>
+            </div>
+            <div className="flex items-center space-x-2 pt-2">
+                <Checkbox
+                    id="hide-item-award"
+                    checked={editedTask.hideItemAward}
+                    onCheckedChange={checked => setEditedTask({...editedTask, hideItemAward: !!checked})}
+                />
+                <Label htmlFor="hide-item-award" className="text-sm font-normal">隱藏獎勵 (顯示 ???)</Label>
+            </div>
         </div>
         <div className="flex items-center space-x-2">
             <Checkbox 
