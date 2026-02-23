@@ -47,6 +47,17 @@ import {
   DialogTrigger,
   DialogClose,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { RefreshCw, ThumbsUp, ThumbsDown, Edit, Trash2, Plus, Loader2 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -56,6 +67,53 @@ const categories = [
     { value: 'special', label: '特殊' },
     { value: 'general', label: '一般' },
 ];
+
+function RejectDialog({ task, taskTypeName, onReject }: { task: Task, taskTypeName: string, onReject: (taskId: string, reason: string) => Promise<void> }) {
+    const [isOpen, setIsOpen] = useState(false);
+    const [reason, setReason] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+
+    const handleConfirm = async () => {
+        setIsSaving(true);
+        await onReject(task.id, reason);
+        setIsSaving(false);
+        setIsOpen(false);
+        setReason('');
+    };
+
+    return (
+        <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
+            <AlertDialogTrigger asChild>
+                <Button size="icon" variant="ghost" className="text-red-500 hover:text-red-600">
+                    <ThumbsDown className="h-4 w-4"/>
+                </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>拒絕任務提交</AlertDialogTitle>
+                    <AlertDialogDescription>
+                        您即將拒絕玩家 <strong>{task.userName}</strong> 提交的任務「{taskTypeName}」。
+                    </AlertDialogDescription>
+                </AlertDialogHeader>
+                <div className="py-4">
+                    <Label htmlFor="reject-reason">拒絕原因（選填，將記錄在玩家的活動日誌中）</Label>
+                    <Textarea
+                        id="reject-reason"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder="例如：內容不符合要求、噗文連結錯誤等。"
+                    />
+                </div>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleConfirm} disabled={isSaving}>
+                        {isSaving ? '處理中...' : '確認拒絕'}
+                    </AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
+    );
+}
 
 function TaskTypeEditor({
   taskType,
@@ -244,10 +302,10 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
     fetchTasks();
   }, [fetchTasks]);
 
-  const handleUpdateStatus = async (task: Task, status: 'approved' | 'rejected') => {
+  const handleUpdateStatus = async (task: Task, status: 'approved' | 'rejected', rejectionReason?: string) => {
     setIsProcessing(prev => ({...prev, [task.id]: true}));
     try {
-        const result = await updateTaskStatus({ taskId: task.id, status });
+        const result = await updateTaskStatus({ taskId: task.id, status, rejectionReason });
         if (result.error) throw new Error(result.error);
         toast({ title: '成功', description: `任務「${task.title}」已${status === 'approved' ? '批准' : '拒絕'}`});
         fetchTasks(); // Re-fetch to update the list
@@ -306,7 +364,11 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
                                 <TableCell><Link href={task.submissionUrl} target="_blank" className="text-primary hover:underline">查看噗文</Link></TableCell>
                                 <TableCell className="text-right space-x-2">
                                     <Button size="icon" variant="ghost" className="text-green-500 hover:text-green-600" onClick={() => handleUpdateStatus(task, 'approved')} disabled={isProcessing[task.id]}><ThumbsUp className="h-4 w-4"/></Button>
-                                    <Button size="icon" variant="ghost" className="text-red-500 hover:text-red-600" onClick={() => handleUpdateStatus(task, 'rejected')} disabled={isProcessing[task.id]}><ThumbsDown className="h-4 w-4"/></Button>
+                                    <RejectDialog 
+                                        task={task} 
+                                        taskTypeName={getTaskTypeName(task.taskTypeId)} 
+                                        onReject={async (taskId, reason) => handleUpdateStatus(task, 'rejected', reason)} 
+                                    />
                                 </TableCell>
                             </TableRow>
                         )) : <TableRow><TableCell colSpan={4} className="h-24 text-center">沒有待審核的任務</TableCell></TableRow>}

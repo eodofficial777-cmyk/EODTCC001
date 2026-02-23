@@ -12,10 +12,11 @@ import { checkAndAwardAchievements } from './utils/achievement-checker';
 interface UpdateTaskStatusPayload {
   taskId: string;
   status: 'approved' | 'rejected';
+  rejectionReason?: string; // 新增
 }
 
 export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promise<{ success: boolean; error?: string; unlockedTitles?: string[] }> {
-  const { taskId, status } = payload;
+  const { taskId, status, rejectionReason } = payload;
   
   if (!taskId) {
     return { success: false, error: '缺少任務 ID。' };
@@ -41,20 +42,33 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
       if (task.status !== 'pending') throw new Error(`此任務的狀態已經是「${task.status}」，無法重複審核。`);
       
       const userRef = adminDb.collection('users').doc(task.userId);
+      const taskTypeRef = adminDb.collection('taskTypes').doc(task.taskTypeId);
+      const taskTypeSnap = await transaction.get(taskTypeRef);
+      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
+      const taskType = taskTypeSnap.data() as TaskType;
 
       if (status === 'rejected') {
-        transaction.update(taskRef, { status: 'rejected' });
+        transaction.update(taskRef, {
+            status: 'rejected',
+            adminComment: rejectionReason || null,
+            rejectedAt: FieldValue.serverTimestamp(),
+        });
+        
+        // 寫入玩家活動紀錄
+        const activityLogRef = adminDb.collection(`users/${task.userId}/activityLogs`).doc();
+        transaction.set(activityLogRef, {
+            id: activityLogRef.id,
+            userId: task.userId,
+            timestamp: FieldValue.serverTimestamp(),
+            description: `任務「${taskType.name}」審核未通過${rejectionReason ? `，原因：${rejectionReason}` : ''}`,
+            change: '審核未通過'
+        });
         return;
       }
       
       const userSnap = await transaction.get(userRef);
       if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${task.userId})`);
       const userData = userSnap.data() as User;
-
-      const taskTypeRef = adminDb.collection('taskTypes').doc(task.taskTypeId);
-      const taskTypeSnap = await transaction.get(taskTypeRef);
-      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
-      const taskType = taskTypeSnap.data() as TaskType;
 
       transaction.update(taskRef, { status: 'approved' });
 

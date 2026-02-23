@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import * as React from 'react';
@@ -599,6 +600,7 @@ function UserSubmissionsHistory({ userId, taskTypes, refreshTrigger }: { userId:
     switch (status) {
       case 'approved': return <Badge variant="secondary" className="bg-green-600 text-white">已通過</Badge>;
       case 'rejected': return <Badge variant="destructive">未通過</Badge>;
+      case 'revoked': return <Badge variant="destructive" className="bg-zinc-500">已撤回</Badge>;
       default: return <Badge variant="outline">審核中</Badge>;
     }
   };
@@ -639,6 +641,9 @@ function UserSubmissionsHistory({ userId, taskTypes, refreshTrigger }: { userId:
                   </TableCell>
                   <TableCell>
                     {getStatusBadge(task.status)}
+                    {task.status === 'rejected' && task.adminComment && (
+                        <p className="text-xs text-red-400 mt-1">原因：{task.adminComment}</p>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

@@ -86,6 +86,7 @@ export interface Task {
   scoreContributionTo?: 'yelu' | 'association' | null;
   adminComment?: string;
   revokedAt?: any;
+  rejectedAt?: any;
 }
 
 export interface TaskType {

@@ -121,7 +121,8 @@
         "status": { "type": "string", "description": "The review status of the task.", "enum": [ "pending", "approved", "rejected", "revoked" ] },
         "factionContribution": { "type": "string", "description": "For Wanderers, which faction this task contributed to." },
         "adminComment": { "type": "string" },
-        "revokedAt": { "type": "string", "format": "date-time" }
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "rejectedAt": { "type": "string", "format": "date-time" }
       },
       "required": [ "id", "userId", "userName", "userFactionId", "taskTypeId", "title", "submissionUrl", "honorPointsAwarded", "currencyAwarded", "submissionDate", "status" ]
     },
