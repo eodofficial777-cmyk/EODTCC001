@@ -1,7 +1,6 @@
-
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -34,6 +33,10 @@ import { getGameData } from '@/app/actions/get-game-data';
 import type { User, Title } from '@/lib/types';
 import { RefreshCw, Terminal, Crown, Shield, User as UserIcon, WandSparkles, Bird, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+const ROSTER_CACHE_KEY = 'roster_data_cache';
+const ROSTER_CACHE_TIME_KEY = 'roster_data_time';
+const ROSTER_TTL = 1000 * 60 * 60; // 1 小時
 
 function CharacterCard({ user, titlesById }: { user: User; titlesById: Map<string, Title> }) {
   const race = RACES[user.raceId as keyof typeof RACES];
@@ -127,9 +130,27 @@ export default function RosterPage() {
     return new Map(allTitles.map(title => [title.id, title]));
   }, [allTitles]);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async (forceRefresh = false) => {
     setIsLoading(true);
     setError(null);
+
+    if (!forceRefresh) {
+      try {
+        const cachedTime = localStorage.getItem(ROSTER_CACHE_TIME_KEY);
+        const cachedData = localStorage.getItem(ROSTER_CACHE_KEY);
+        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < ROSTER_TTL) {
+          const parsed = JSON.parse(cachedData);
+          setAllUsers(parsed.allUsers);
+          setRosterData(parsed.rosterByFaction);
+          setAllTitles(parsed.titles);
+          setIsLoading(false);
+          return;
+        }
+      } catch (e) {
+        console.warn('Failed to read roster cache:', e);
+      }
+    }
+
     try {
       const [rosterResult, gameDataResult] = await Promise.all([
         getRosterData(),
@@ -142,6 +163,18 @@ export default function RosterPage() {
       setAllUsers(rosterResult.allUsers || []);
       setRosterData(rosterResult.rosterByFaction || {});
       setAllTitles(gameDataResult.data?.titles || []);
+      
+      try {
+        const cachePayload = {
+          allUsers: rosterResult.allUsers || [],
+          rosterByFaction: rosterResult.rosterByFaction || {},
+          titles: gameDataResult.data?.titles || [],
+        };
+        localStorage.setItem(ROSTER_CACHE_KEY, JSON.stringify(cachePayload));
+        localStorage.setItem(ROSTER_CACHE_TIME_KEY, Date.now().toString());
+      } catch (e) {
+        console.warn('Failed to write roster cache:', e);
+      }
 
     } catch (e: any) {
       setError(e.message);
@@ -149,11 +182,11 @@ export default function RosterPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
   const factionTabs = [
     { id: 'all', name: '全體' },
@@ -169,7 +202,7 @@ export default function RosterPage() {
             搜尋和篩選所有已批准的角色。資料每一小時更新一次。
           </CardDescription>
         </div>
-        <Button onClick={fetchData} variant="ghost" size="icon" disabled={isLoading}>
+        <Button onClick={() => fetchData(true)} variant="ghost" size="icon" disabled={isLoading}>
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
         </Button>
       </div>
