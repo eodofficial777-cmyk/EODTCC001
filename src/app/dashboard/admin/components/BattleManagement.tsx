@@ -442,10 +442,6 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
         }
     }, [storage]);
 
-    useEffect(() => {
-        fetchGalleryImages();
-    }, [fetchGalleryImages]);
-
     const fetchEncounters = useCallback(async (overrideLastId: string | null = null) => {
         const isLoadMore = !!overrideLastId;
 
@@ -797,7 +793,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                              </ScrollArea>
                         </div>
                          {/* Live Add Dialog */}
-                         <Dialog>
+                         <Dialog onOpenChange={(open) => { if (open && galleryImages.length === 0) fetchGalleryImages(); }}>
                             <DialogTrigger asChild>
                                 <Button variant="outline"><Plus className="h-4 w-4 mr-2"/>增援災獸</Button>
                             </DialogTrigger>
