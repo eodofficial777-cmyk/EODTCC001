@@ -105,9 +105,12 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
 
     const taskTypesMap = new Map(taskTypes.map(t => [t.id, t.name]));
 
-    const fetchSubmissions = useCallback(async (currentUserName: string, currentStatus: typeof status, loadMore = false) => {
-        // 1. 省流量邏輯：如果是「全新搜尋」且「沒有輸入名字」且「狀態是 all」，則不動作
-        // 這樣一進頁面不會載入任何東西，除非您切換狀態或輸入名字
+    const fetchSubmissions = useCallback(async (
+        currentUserName: string, 
+        currentStatus: typeof status, 
+        loadMore = false,
+        cursorId: string | null = null
+    ) => {
         if (!loadMore && !currentUserName && currentStatus === 'all') {
             setSubmissions([]);
             setHasMore(false);
@@ -124,8 +127,8 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
         try {
             const result = await getSubmissionsPaginated({
                 limit: 15,
-                lastVisibleId: loadMore ? lastVisibleId : null,
-                userName: currentUserName || undefined, // 傳遞名字給後端
+                lastVisibleId: loadMore ? cursorId : null,
+                userName: currentUserName || undefined,
                 status: currentStatus,
             });
     
@@ -147,7 +150,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             setIsLoading(false);
             setIsLoadingMore(false);
         }
-    }, [lastVisibleId, toast]);
+    }, [toast]);
 
     useEffect(() => {
         const handler = setTimeout(() => {
@@ -246,7 +249,7 @@ export default function SubmissionManagement({ taskTypes }: { taskTypes: TaskTyp
             </div>
             {hasMore && !isLoading && (
                 <div className="flex justify-center mt-4">
-                    <Button onClick={() => fetchSubmissions(userName, status, true)} disabled={isLoadingMore}>
+                    <Button onClick={() => fetchSubmissions(userName, status, true, lastVisibleId)} disabled={isLoadingMore}>
                         {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> 載入中...</> : '載入更多'}
                     </Button>
                 </div>

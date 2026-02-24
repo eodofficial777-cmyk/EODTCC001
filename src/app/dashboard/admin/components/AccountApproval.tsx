@@ -111,7 +111,7 @@ export default function AccountApproval() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [lastUserId, setLastUserId] = useState<string | null>(null);
   
-  const fetchUsers = useCallback(async (loadMore = false) => {
+  const fetchUsers = useCallback(async (loadMore = false, cursorId: string | null = null) => {
     if (!loadMore) {
         setIsLoading(true);
         setUsers([]);
@@ -121,7 +121,10 @@ export default function AccountApproval() {
     }
 
     try {
-        const result = await getUsersPaginated({ lastVisibleId: loadMore ? lastUserId : null, searchTerm });
+        const result = await getUsersPaginated({ 
+            lastVisibleId: loadMore ? cursorId : null, 
+            searchTerm 
+        });
         if (result.error) throw new Error(result.error);
         
         setUsers(prev => loadMore ? [...prev, ...result.users] : result.users);
@@ -132,7 +135,7 @@ export default function AccountApproval() {
         setIsLoading(false);
         setIsLoadingMore(false);
     }
-  }, [lastUserId, searchTerm, toast]);
+  }, [searchTerm, toast]);
 
   useEffect(() => {
     const handler = setTimeout(() => fetchUsers(false), 500);
@@ -323,7 +326,7 @@ export default function AccountApproval() {
       </div>
       {lastUserId && (
         <div className="flex justify-center mt-4">
-            <Button onClick={() => fetchUsers(true)} disabled={isLoadingMore}>
+            <Button onClick={() => fetchUsers(true, lastUserId)} disabled={isLoadingMore}>
                 {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> 載入中...</> : '載入更多'}
             </Button>
         </div>
