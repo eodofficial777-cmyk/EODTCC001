@@ -1,3 +1,4 @@
+
 'use client';
 
 import Image from 'next/image';
@@ -36,7 +37,7 @@ import {
 import { useState, useMemo, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useItem } from '../actions/use-item';
-import { getGameMetadata } from '../actions/get-game-metadata';
+import { getGameData } from '../actions/get-game-data';
 import { ChangeTitleDialog } from '@/components/game/change-title-dialog';
 import { EditProfileDialog } from '@/components/game/edit-profile-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from '@/components/ui/dialog';
@@ -146,8 +147,8 @@ export default function DashboardPage() {
     const fetchMetadata = async () => {
       setIsMetadataLoading(true);
       
-      const CACHE_KEY = 'game_metadata_cache';
-      const CACHE_TIME_KEY = 'game_metadata_time';
+      const CACHE_KEY = 'dashboard_game_data';
+      const CACHE_TIME_KEY = 'dashboard_game_data_time';
       const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
 
       try {
@@ -163,7 +164,7 @@ export default function DashboardPage() {
         console.warn("Could not read from localStorage cache", error);
       }
 
-      const { data, error } = await getGameMetadata();
+      const { data: rawData, error } = await getGameData();
       if (error) {
         toast({
           variant: 'destructive',
@@ -171,7 +172,8 @@ export default function DashboardPage() {
           description: `無法載入遊戲資料: ${error}`,
         });
       } else {
-        setGameMetadata(data || { items: [], titles: [] });
+        const data = rawData ? { items: rawData.items, titles: rawData.titles } : null;
+        setGameMetadata(data);
         try {
             localStorage.setItem(CACHE_KEY, JSON.stringify(data));
             localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());

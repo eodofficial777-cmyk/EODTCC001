@@ -5,6 +5,7 @@ import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { ArchivedSeason, User, Task } from '@/lib/types';
 import { firestore } from 'firebase-admin';
 import type { Timestamp } from 'firebase-admin/firestore';
+import { unstable_cache as cache } from 'next/cache';
 
 
 function findMvp(players: string[], contributions: Record<string, number>): string | undefined {
@@ -23,67 +24,75 @@ function findMvp(players: string[], contributions: Record<string, number>): stri
   return mvpId;
 }
 
-export async function getArchivedSeasons(): Promise<{ seasons?: ArchivedSeason[]; error?: string }> {
-  try {
-    const db = getAdminDb();
+const _getArchivedSeasons = cache(
+  async (): Promise<{ seasons?: ArchivedSeason[]; error?: string }> => {
+    try {
+      const db = getAdminDb();
 
-    const archiveQuery = db.collection('war-seasons-archive').orderBy('archivedAt', 'desc');
-    const snapshot = await archiveQuery.get();
+      const archiveQuery = db.collection('war-seasons-archive').orderBy('archivedAt', 'desc');
+      const snapshot = await archiveQuery.get();
 
-    if (snapshot.empty) {
-      return { seasons: [] };
-    }
-
-    const seasons = await Promise.all(snapshot.docs.map(async (doc: any) => {
-      const data = doc.data() as Omit<ArchivedSeason, 'id' | 'yelu' | 'association'> & {
-          yelu: Omit<ArchivedSeason['yelu'], 'mvp'>;
-          association: Omit<ArchivedSeason['association'], 'mvp'>;
-          archivedAt: Timestamp;
-          startDate: Timestamp;
-      };
-      
-      const allActivePlayers = [...(data.yelu.activePlayers || []), ...(data.association.activePlayers || []), ...(data.yelu.contributingWanderers || []), ...(data.association.contributingWanderers || [])];
-      
-      const contributions: Record<string, number> = {};
-      if (allActivePlayers.length > 0) {
-        
-        const startDate = data.startDate?.toDate() || new Date(0);
-        const endDate = data.archivedAt?.toDate() || new Date();
-
-        // 🔥 修正：只查詢此賽季相關玩家的任務，而不是所有任務
-        const tasksQuery = db.collection('tasks')
-          .where('submissionDate', '>=', startDate)
-          .where('submissionDate', '<=', endDate)
-          .where('status', '==', 'approved')
-          .where('userId', 'in', allActivePlayers);
-
-        const tasksSnapshot = await tasksQuery.get();
-        tasksSnapshot.forEach(taskDoc => {
-          const task = taskDoc.data() as Task;
-          contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
-        });
+      if (snapshot.empty) {
+        return { seasons: [] };
       }
 
-      const yeluMvp = findMvp([...(data.yelu.activePlayers || []), ...(data.yelu.contributingWanderers || [])], contributions);
-      const associationMvp = findMvp([...(data.association.activePlayers || []), ...(data.association.contributingWanderers || [])], contributions);
+      const seasons = await Promise.all(snapshot.docs.map(async (doc: any) => {
+        const data = doc.data() as Omit<ArchivedSeason, 'id' | 'yelu' | 'association'> & {
+            yelu: Omit<ArchivedSeason['yelu'], 'mvp'>;
+            association: Omit<ArchivedSeason['association'], 'mvp'>;
+            archivedAt: Timestamp;
+            startDate: Timestamp;
+        };
+        
+        const allActivePlayers = [...(data.yelu.activePlayers || []), ...(data.association.activePlayers || []), ...(data.yelu.contributingWanderers || []), ...(data.association.contributingWanderers || [])];
+        
+        const contributions: Record<string, number> = {};
+        if (allActivePlayers.length > 0) {
+          
+          const startDate = data.startDate?.toDate() || new Date(0);
+          const endDate = data.archivedAt?.toDate() || new Date();
 
-      return {
-        ...data,
-        id: doc.id,
-        // Convert Timestamps to ISO strings for client-side serialization
-        startDate: data.startDate?.toDate().toISOString() || new Date().toISOString(),
-        archivedAt: data.archivedAt?.toDate().toISOString() || new Date().toISOString(),
-        yelu: { ...data.yelu, mvp: yeluMvp },
-        association: { ...data.association, mvp: associationMvp },
-      } as ArchivedSeason;
-    }));
-    
-    return { seasons };
+          // 🔥 修正：只查詢此賽季相關玩家的任務，而不是所有任務
+          const tasksQuery = db.collection('tasks')
+            .where('submissionDate', '>=', startDate)
+            .where('submissionDate', '<=', endDate)
+            .where('status', '==', 'approved')
+            .where('userId', 'in', allActivePlayers);
 
-  } catch (error: any) {
-    console.error('Error fetching archived seasons with Admin SDK:', error);
-    return { error: error.message || '無法獲取過往月度紀錄。' };
-  }
+          const tasksSnapshot = await tasksQuery.get();
+          tasksSnapshot.forEach(taskDoc => {
+            const task = taskDoc.data() as Task;
+            contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
+          });
+        }
+
+        const yeluMvp = findMvp([...(data.yelu.activePlayers || []), ...(data.yelu.contributingWanderers || [])], contributions);
+        const associationMvp = findMvp([...(data.association.activePlayers || []), ...(data.association.contributingWanderers || [])], contributions);
+
+        return {
+          ...data,
+          id: doc.id,
+          // Convert Timestamps to ISO strings for client-side serialization
+          startDate: data.startDate?.toDate().toISOString() || new Date().toISOString(),
+          archivedAt: data.archivedAt?.toDate().toISOString() || new Date().toISOString(),
+          yelu: { ...data.yelu, mvp: yeluMvp },
+          association: { ...data.association, mvp: associationMvp },
+        } as ArchivedSeason;
+      }));
+      
+      return { seasons };
+
+    } catch (error: any) {
+      console.error('Error fetching archived seasons with Admin SDK:', error);
+      return { error: error.message || '無法獲取過往月度紀錄。' };
+    }
+  },
+  ['archived-seasons-data'],
+  { revalidate: 3600, tags: ['archived-seasons'] }
+);
+
+export async function getArchivedSeasons() {
+  return _getArchivedSeasons();
 }
 
 export async function getSeasonMvpDetails(playerIds: string[]): Promise<{ players: Record<string, string>; error?: string }> {
