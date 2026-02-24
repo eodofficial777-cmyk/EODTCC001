@@ -61,6 +61,7 @@ import { RefreshCw, Gift, Award, Heart, Shield, Gem, Loader2, ShieldAlert } from
 import type { TaskType, Title, Item, Task } from '@/lib/types';
 import { format } from 'date-fns';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { getCachedGameData, setCachedGameData } from '@/lib/client-cache';
 
 
 const formSchema = z.object({
@@ -701,21 +702,11 @@ export default function MissionsPage() {
   React.useEffect(() => {
     async function fetchStaticData() {
         setIsStaticDataLoading(true);
-        const CACHE_KEY = 'game_data_cache';
-        const CACHE_TIME_KEY = 'game_data_time';
-        const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
-
-        try {
-            const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
-            const cachedData = localStorage.getItem(CACHE_KEY);
-
-            if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
-                setStaticData(JSON.parse(cachedData));
-                setIsStaticDataLoading(false);
-                return;
-            }
-        } catch (e) {
-            console.warn("Could not read from game data cache", e);
+        const cached = getCachedGameData();
+        if (cached) {
+            setStaticData({ taskTypes: cached.taskTypes, items: cached.items, titles: cached.titles });
+            setIsStaticDataLoading(false);
+            return;
         }
         
         const { data, error } = await getGameData();
@@ -724,12 +715,7 @@ export default function MissionsPage() {
         } else if (data) {
             const fetchedData = { taskTypes: data.taskTypes, items: data.items, titles: data.titles };
             setStaticData(fetchedData);
-            try {
-                localStorage.setItem(CACHE_KEY, JSON.stringify(fetchedData));
-                localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-            } catch (e) {
-                console.warn("Could not write to game data cache", e);
-            }
+            setCachedGameData(data);
         }
         setIsStaticDataLoading(false);
     }

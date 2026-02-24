@@ -32,6 +32,7 @@ import { UserNav } from './user-nav';
 import { useDoc, useUser, useFirestore, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import MaintenanceWrapper from '../maintenance';
+import { migrateOldCacheKeys } from '@/lib/client-cache';
 
 const navItems = [
   { href: '/dashboard', icon: LayoutDashboard, label: '角色資訊' },
@@ -49,6 +50,10 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user } = useUser();
   const firestore = useFirestore();
+
+  React.useEffect(() => {
+    migrateOldCacheKeys();
+  }, []);
 
   const userDocRef = useMemoFirebase(
     () => (user ? doc(firestore, `users/${user.uid}`) : null),

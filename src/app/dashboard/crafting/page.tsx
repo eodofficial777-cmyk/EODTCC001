@@ -1,4 +1,5 @@
 
+
 'use client';
 
 import { useState, useMemo, useEffect } from 'react';
@@ -52,6 +53,7 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { getCachedGameData, setCachedGameData } from '@/lib/client-cache';
 
 const formSchema = z.object({
   baseItemId: z.string({ required_error: '請選擇一個基底裝備' }),
@@ -219,21 +221,11 @@ export default function CraftingPage() {
     async function fetchGameData() {
       setIsStaticDataLoading(true);
 
-      const CACHE_KEY = 'crafting_data_cache';
-      const CACHE_TIME_KEY = 'crafting_data_time';
-      const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
-
-      try {
-        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
-        const cachedData = localStorage.getItem(CACHE_KEY);
-
-        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
-          setStaticData(JSON.parse(cachedData));
+      const cached = getCachedGameData();
+      if (cached) {
+          setStaticData({ items: cached.items, craftRecipes: cached.craftRecipes });
           setIsStaticDataLoading(false);
           return;
-        }
-      } catch (e) {
-        console.warn("Could not read from crafting cache", e);
       }
       
       const { data, error } = await getGameData();
@@ -242,12 +234,7 @@ export default function CraftingPage() {
       } else if (data) {
         const fetchedData = { items: data.items, craftRecipes: data.craftRecipes };
         setStaticData(fetchedData);
-        try {
-            localStorage.setItem(CACHE_KEY, JSON.stringify(fetchedData));
-            localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-        } catch (e) {
-            console.warn("Could not write to crafting cache", e);
-        }
+        setCachedGameData(data);
       }
       setIsStaticDataLoading(false);
     }
@@ -508,5 +495,3 @@ export default function CraftingPage() {
     </div>
   );
 }
-
-    

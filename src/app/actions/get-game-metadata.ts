@@ -1,6 +1,9 @@
 
-'use server';
 
+'use server';
+/**
+ * @deprecated Use getGameData from 'app/actions/get-game-data' instead to ensure unified caching.
+ */
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { Item, Title } from '@/lib/types';
 

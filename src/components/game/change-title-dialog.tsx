@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { updateUser } from '@/app/actions/update-user';
-import { getGameMetadata } from '@/app/actions/get-game-metadata';
+import { getGameData } from '@/app/actions/get-game-data';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { Title } from '@/lib/types';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -50,7 +50,7 @@ export function ChangeTitleDialog({
     async function fetchMetadata() {
       if (!isOpen) return;
       setIsMetadataLoading(true);
-      const { data, error } = await getGameMetadata();
+      const { data, error } = await getGameData();
       if (error) {
         toast({
           variant: 'destructive',

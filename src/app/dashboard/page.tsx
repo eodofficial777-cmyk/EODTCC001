@@ -46,6 +46,7 @@ import { updateItemCustomNote } from '@/app/actions/settings/update-custom-names
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { getCachedGameData, setCachedGameData } from '@/lib/client-cache';
 
 
 function formatEffect(effect: AttributeEffect | CombatEffect): string {
@@ -146,44 +147,26 @@ export default function DashboardPage() {
   useEffect(() => {
     const fetchMetadata = async () => {
       setIsMetadataLoading(true);
-      
-      const CACHE_KEY = 'dashboard_game_data';
-      const CACHE_TIME_KEY = 'dashboard_game_data_time';
-      const CACHE_DURATION = 1000 * 60 * 60; // 1 hour
 
-      try {
-        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
-        const cachedData = localStorage.getItem(CACHE_KEY);
-
-        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < CACHE_DURATION) {
-          setGameMetadata(JSON.parse(cachedData));
-          setIsMetadataLoading(false);
-          return;
-        }
-      } catch (error) {
-        console.warn("Could not read from localStorage cache", error);
+      // 嘗試讀取統一快取
+      const cached = getCachedGameData();
+      if (cached) {
+        setGameMetadata({ items: cached.items, titles: cached.titles });
+        setIsMetadataLoading(false);
+        return;
       }
 
+      // 從 server 取得完整資料
       const { data: rawData, error } = await getGameData();
       if (error) {
-        toast({
-          variant: 'destructive',
-          title: '錯誤',
-          description: `無法載入遊戲資料: ${error}`,
-        });
-      } else {
-        const data = rawData ? { items: rawData.items, titles: rawData.titles } : null;
-        setGameMetadata(data);
-        try {
-            localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-            localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-        } catch (error) {
-            console.warn("Could not write to localStorage cache", error);
-        }
+        toast({ variant: 'destructive', title: '錯誤', description: `無法載入遊戲資料: ${error}` });
+      } else if (rawData) {
+        setGameMetadata({ items: rawData.items, titles: rawData.titles });
+        // 存入統一快取（完整資料，其他頁面也能用）
+        setCachedGameData(rawData);
       }
       setIsMetadataLoading(false);
     };
-
     fetchMetadata();
   }, [toast]);
   
