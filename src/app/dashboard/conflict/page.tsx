@@ -29,7 +29,7 @@ import FactionScoreLog from './FactionScoreLog';
 
 
 const CACHE_KEY = 'conflict_page_data';
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 
 function FactionDisplay({ factionData, totalScore }: { factionData: any; totalScore: number }) {
     if (!factionData) return null;
@@ -57,10 +57,22 @@ export default function ConflictPage() {
   const [archivedSeasons, setArchivedSeasons] = useState<ArchivedSeason[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [logRefreshKey, setLogRefreshKey] = useState(0);
 
   const fetchData = useCallback(async (forceRefresh = false) => {
     setIsLoading(true);
     setError(null);
+
+    if (forceRefresh) {
+        try {
+            localStorage.removeItem('faction_score_log_yelu');
+            localStorage.removeItem('faction_score_log_yelu_time');
+            localStorage.removeItem('faction_score_log_association');
+            localStorage.removeItem('faction_score_log_association_time');
+        } catch (e) {
+            // ignore
+        }
+    }
 
     // 1. Check for cached data if not forcing a refresh
     if (!forceRefresh) {
@@ -105,6 +117,10 @@ export default function ConflictPage() {
         }));
       } catch (e) {
         console.warn("Failed to write to cache", e);
+      }
+
+      if (forceRefresh) {
+          setLogRefreshKey(prev => prev + 1);
       }
 
     } catch (e: any) {
@@ -181,6 +197,9 @@ export default function ConflictPage() {
                     <p className="font-mono font-bold text-foreground">加權分數 = 該陣營累計榮譽點 × (總活躍人數) ÷ 該陣營活躍人數</p>
                     <p className="mt-1">說明：人數較少的陣營將獲得較高的積分加權，以平衡戰局。活躍人數指當期繳交過任務的玩家。</p>
                 </div>
+                <p className="text-xs text-muted-foreground text-center mt-2">
+                    資料每 15 分鐘自動更新，點擊右上角重新整理可取得最新資料
+                </p>
             </>
             ) : (
                  <div className="text-center text-muted-foreground py-10">暫無資料</div>
@@ -234,10 +253,10 @@ export default function ConflictPage() {
                         <TabsTrigger value="association">協會</TabsTrigger>
                     </TabsList>
                     <TabsContent value="yelu" className="mt-4">
-                        <FactionScoreLog factionId="yelu" />
+                        <FactionScoreLog factionId="yelu" forceRefreshKey={logRefreshKey} />
                     </TabsContent>
                     <TabsContent value="association" className="mt-4">
-                        <FactionScoreLog factionId="association" />
+                        <FactionScoreLog factionId="association" forceRefreshKey={logRefreshKey} />
                     </TabsContent>
                 </Tabs>
             </div>

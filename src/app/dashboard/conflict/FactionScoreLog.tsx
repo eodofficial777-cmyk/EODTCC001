@@ -11,9 +11,13 @@ import { format } from 'date-fns';
 
 interface FactionScoreLogProps {
   factionId: 'yelu' | 'association';
+  forceRefreshKey?: number;
 }
 
-export default function FactionScoreLog({ factionId }: FactionScoreLogProps) {
+const LOG_CACHE_PREFIX = 'faction_score_log_';
+const LOG_CACHE_TTL = 15 * 60 * 1000;
+
+export default function FactionScoreLog({ factionId, forceRefreshKey }: FactionScoreLogProps) {
   const { toast } = useToast();
   const [logs, setLogs] = useState<FactionLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -21,12 +25,15 @@ export default function FactionScoreLog({ factionId }: FactionScoreLogProps) {
   const [lastVisibleId, setLastVisibleId] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
 
-  const fetchLogs = useCallback(async (loadMore = false) => {
+  const CACHE_KEY = `${LOG_CACHE_PREFIX}${factionId}`;
+  const CACHE_TIME_KEY = `${LOG_CACHE_PREFIX}${factionId}_time`;
+
+  const fetchLogs = useCallback(async (
+    loadMore = false,
+    cursorId: string | null = null
+  ) => {
     if (!loadMore) {
       setIsLoading(true);
-      setLogs([]);
-      setLastVisibleId(null);
-      setHasMore(true);
     } else {
       setIsLoadingMore(true);
     }
@@ -35,17 +42,31 @@ export default function FactionScoreLog({ factionId }: FactionScoreLogProps) {
       const result = await getFactionScoreLogs({
         factionId,
         limit: 10,
-        lastVisibleId: loadMore ? lastVisibleId : null,
+        lastVisibleId: loadMore ? cursorId : null,
       });
 
       if (result.error) throw new Error(result.error);
-      
+
       const newLogs = result.logs;
-      setLogs(prev => loadMore ? [...prev, ...newLogs] : newLogs);
-      setLastVisibleId(result.lastDocId);
-      if (result.lastDocId === null) {
-          setHasMore(false);
+
+      if (loadMore) {
+        setLogs(prev => [...prev, ...newLogs]);
+      } else {
+        setLogs(newLogs);
+        // 快取第一頁資料 + 分頁游標
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({
+            logs: newLogs,
+            lastDocId: result.lastDocId,
+          }));
+          localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+        } catch (e) {
+          console.warn('Failed to write faction log cache', e);
+        }
       }
+
+      setLastVisibleId(result.lastDocId);
+      setHasMore(result.lastDocId !== null);
     } catch (e: any) {
       toast({ variant: 'destructive', title: '讀取紀錄失敗', description: e.message });
       setHasMore(false);
@@ -53,12 +74,31 @@ export default function FactionScoreLog({ factionId }: FactionScoreLogProps) {
       setIsLoading(false);
       setIsLoadingMore(false);
     }
-  }, [factionId, lastVisibleId, toast]);
+  }, [factionId, toast, CACHE_KEY, CACHE_TIME_KEY]);
 
   useEffect(() => {
+    setLogs([]);
+    setLastVisibleId(null);
+    setHasMore(true);
+
+    // 嘗試讀快取
+    try {
+      const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+      const cachedData = localStorage.getItem(CACHE_KEY);
+      if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < LOG_CACHE_TTL) {
+        const parsed = JSON.parse(cachedData);
+        setLogs(parsed.logs);
+        setLastVisibleId(parsed.lastDocId);
+        setHasMore(parsed.lastDocId !== null);
+        setIsLoading(false);
+        return;
+      }
+    } catch (e) {
+      console.warn('Failed to read faction log cache', e);
+    }
+
     fetchLogs(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [factionId]);
+  }, [factionId, forceRefreshKey, fetchLogs, CACHE_KEY, CACHE_TIME_KEY]);
 
   return (
     <div className="space-y-4">
@@ -100,7 +140,11 @@ export default function FactionScoreLog({ factionId }: FactionScoreLogProps) {
       </div>
       {hasMore && !isLoading && (
         <div className="flex justify-center">
-          <Button onClick={() => fetchLogs(true)} disabled={isLoadingMore} variant="outline">
+          <Button 
+            onClick={() => fetchLogs(true, lastVisibleId)}
+            disabled={isLoadingMore} 
+            variant="outline"
+          >
             {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> 載入中...</> : '載入更多'}
           </Button>
         </div>
