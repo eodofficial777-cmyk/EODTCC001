@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { distributeRewards, FilterCriteria } from '@/app/actions/distribute-rewards';
+import { getUsersPaginated } from '@/app/actions/get-admin-data-paginated';
 import type { Item, Title, User } from '@/lib/types';
 import { FACTIONS, RACES } from '@/lib/game-data';
 
@@ -37,11 +38,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { RotateCcw, X } from 'lucide-react';
+import { RotateCcw, X, Loader2 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 
 
-export default function RewardDistribution({ items, titles, isLoading, onRefreshUsers, allUsers }: { items: Item[], titles: Title[], isLoading: boolean, onRefreshUsers: () => void, allUsers: User[] }) {
+export default function RewardDistribution({ items, titles, isLoading }: { items: Item[], titles: Title[], isLoading: boolean }) {
     const { toast } = useToast();
     const [mode, setMode] = useState<'filter' | 'list'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
@@ -51,8 +52,35 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
     const [isProcessing, setIsProcessing] = useState(false);
     const [bulkInput, setBulkInput] = useState('');
 
+    const [allUsers, setAllUsers] = useState<User[]>([]);
+    const [isUsersLoading, setIsUsersLoading] = useState(false);
+    const [isUsersLoaded, setIsUsersLoaded] = useState(false);
+
+    const loadAllUsers = useCallback(async () => {
+        if (isUsersLoaded) return; // 已載入過就不重複抓取
+        setIsUsersLoading(true);
+        try {
+            const result = await getUsersPaginated({ limit: 10000 });
+            if (result.error) {
+                toast({ variant: 'destructive', title: '獲取玩家列表失敗', description: result.error });
+            } else {
+                setAllUsers(result.users || []);
+            }
+            setIsUsersLoaded(true);
+        } catch (e: any) {
+            toast({ variant: 'destructive', title: '獲取玩家列表失敗', description: e.message });
+        } finally {
+            setIsUsersLoading(false);
+        }
+    }, [isUsersLoaded, toast]);
+
+
     const handleBulkAdd = () => {
         if (!bulkInput.trim()) return;
+        if (!isUsersLoaded) {
+            toast({ variant: 'destructive', title: '請稍候', description: '玩家資料尚在載入中...' });
+            return;
+        }
 
         const namesToFind = bulkInput.split(',').map(name => name.trim()).filter(name => name);
         if (namesToFind.length === 0) return;
@@ -184,7 +212,7 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
             if (result.error) throw new Error(result.error);
             toast({ title: '成功', description: `已向 ${result.processedCount} 位玩家發放獎勵。` });
             handleReset();
-            onRefreshUsers();
+            setIsUsersLoaded(false);
         } catch (e: any) {
             toast({ variant: 'destructive', title: '發放失敗', description: e.message });
         } finally {
@@ -206,7 +234,7 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                     <CardTitle>1. 選擇目標</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUsers([]); }} className="mb-4">
+                    <RadioGroup value={mode} onValueChange={(v) => { setMode(v as any); setFilters({}); setPreview(null); setSelectedUsers([]); if (v === 'list') loadAllUsers(); }} className="mb-4">
                         <div className="flex items-center space-x-2"><RadioGroupItem value="filter" id="filter" /><Label htmlFor="filter">複合篩選</Label></div>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="list" id="list" /><Label htmlFor="list">指定玩家列表</Label></div>
                     </RadioGroup>
@@ -297,6 +325,12 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                     )}
                     {mode === 'list' && (
                         <div className="p-4 border rounded-md bg-muted/30 space-y-4">
+                            {isUsersLoading && (
+                                <div className="text-center text-muted-foreground py-4">
+                                    <Loader2 className="h-4 w-4 animate-spin mx-auto mb-2" />
+                                    <p className="text-sm">正在載入玩家資料...</p>
+                                </div>
+                            )}
                             <div className="space-y-2">
                                 <Label>批量新增玩家</Label>
                                 <Textarea
@@ -305,7 +339,7 @@ export default function RewardDistribution({ items, titles, isLoading, onRefresh
                                     onChange={(e) => setBulkInput(e.target.value)}
                                     rows={3}
                                 />
-                                <Button onClick={handleBulkAdd} className="w-full" disabled={isProcessing}>批量加入</Button>
+                                <Button onClick={handleBulkAdd} className="w-full" disabled={isProcessing || isUsersLoading}>批量加入</Button>
                             </div>
 
                             <div className="relative">
