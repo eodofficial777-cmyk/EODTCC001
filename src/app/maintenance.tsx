@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Wrench } from "lucide-react";
+import { Wrench, ShieldAlert } from "lucide-react";
 import React from "react";
 import { useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { doc } from 'firebase/firestore';
@@ -26,6 +26,34 @@ function MaintenanceScreen() {
                         我們很快就會回來，請稍後再嘗試登入。
                         <br />
                         感謝您的耐心等候！
+                    </p>
+                </CardContent>
+                <CardFooter>
+                    <Button asChild variant="outline" className="w-full">
+                        <Link href="/">返回登入頁面</Link>
+                    </Button>
+                </CardFooter>
+            </Card>
+        </div>
+    );
+}
+
+function PendingApprovalScreen() {
+    return (
+        <div className="flex min-h-screen items-center justify-center bg-background p-4">
+            <Card className="mx-auto w-full max-w-md text-center">
+                <CardHeader>
+                    <div className="flex justify-center mb-4">
+                        <ShieldAlert className="h-12 w-12 text-amber-500" />
+                    </div>
+                    <CardTitle className="font-headline text-2xl">帳號審核中</CardTitle>
+                    <CardDescription>您的帳號目前尚未通過管理員審核。</CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <p className="text-sm text-muted-foreground">
+                        請耐心等候管理員確認您的註冊資訊。審核通過後，您即可登入並開始遊玩。
+                        <br />
+                        如有任何疑問，請聯繫官方。
                     </p>
                 </CardContent>
                 <CardFooter>
@@ -71,11 +99,16 @@ export default function MaintenanceWrapper({ children }: { children: React.React
     }
 
     const isMaintenanceMode = maintenanceStatus?.isMaintenance || false;
-    // We can only know if they are admin if they are logged in and we have their data.
     const isAdmin = userData?.isAdmin || false;
+    const isApproved = userData?.approved || false;
 
     if (isMaintenanceMode && !isAdmin) {
         return <MaintenanceScreen />;
+    }
+
+    // 如果使用者已登入，但帳號未啟用且非管理員，則顯示審核中畫面
+    if (user && !isApproved && !isAdmin) {
+        return <PendingApprovalScreen />;
     }
 
     return <>{children}</>;

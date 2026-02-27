@@ -41,8 +41,9 @@ import { useAuth, useFirestore, useDoc, useMemoFirebase, useStorage } from '@/fi
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signOut,
 } from 'firebase/auth';
-import { doc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
@@ -238,7 +239,27 @@ export default function AuthPage() {
   const onLoginSubmit = async (values: z.infer<typeof loginSchema>) => {
     const email = `${values.account}@eodtcc.com`;
     try {
-      await signInWithEmailAndPassword(auth, email, values.password);
+      const userCredential = await signInWithEmailAndPassword(auth, email, values.password);
+      const uid = userCredential.user.uid;
+
+      // 檢查帳號是否已啟用
+      const userDocRef = doc(firestore, 'users', uid);
+      const userDocSnap = await getDoc(userDocRef);
+
+      if (userDocSnap.exists()) {
+        const userData = userDocSnap.data();
+        // 如果未啟用且非管理員，則登出並報錯
+        if (!userData.approved && !userData.isAdmin) {
+          await signOut(auth);
+          toast({
+            variant: 'destructive',
+            title: '登入失敗',
+            description: '您的帳號尚未通過管理員審核，請耐心等候。',
+          });
+          return;
+        }
+      }
+
       toast({
         title: '登入成功',
         description: '正在將您導向儀表板...',
@@ -250,7 +271,7 @@ export default function AuthPage() {
       if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
          description = '帳號或密碼錯誤。';
       } else if (error.code === 'auth/user-disabled') {
-         description = '此帳戶已被停用或尚未審核通過。';
+         description = '此帳戶已被停用。';
       }
       toast({
         variant: 'destructive',
