@@ -1,5 +1,3 @@
-
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -52,6 +50,11 @@ export async function updateTaskStatus(payload: UpdateTaskStatusPayload): Promis
             status: 'rejected',
             adminComment: rejectionReason || null,
             rejectedAt: FieldValue.serverTimestamp(),
+        });
+
+        // 從玩家的 tasks 陣列中移除，解除 singleSubmission 鎖定，讓玩家可以重新提交
+        transaction.update(userRef, {
+            tasks: FieldValue.arrayRemove({ taskId: taskId, taskTypeId: task.taskTypeId })
         });
         
         // 寫入玩家活動紀錄

@@ -1,5 +1,4 @@
 
-
 'use client';
 
 import * as React from 'react';
@@ -35,6 +34,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -112,13 +112,23 @@ function MissionSubmitForm({
     },
   });
 
-  const isSubmitting = form.formState.isSubmitting;
-  const isWanderer = userData?.factionId === 'wanderer';
-
   const userSubmittedTaskTypeIds = React.useMemo(() => {
     if (!userData?.tasks) return [];
     return userData.tasks.map((t: any) => t.taskTypeId);
   }, [userData?.tasks]);
+
+  // ★ 新增：計算已提交的互斥群組 ID
+  const submittedExclusiveGroupIds = React.useMemo(() => {
+    if (!userData?.tasks || !taskTypes) return new Set<string>();
+    const groups = new Set<string>();
+    userData.tasks.forEach((t: any) => {
+        const taskType = taskTypes.find(tt => tt.id === t.taskTypeId);
+        if (taskType?.exclusiveGroupId) {
+            groups.add(taskType.exclusiveGroupId);
+        }
+    });
+    return groups;
+  }, [userData?.tasks, taskTypes]);
 
   React.useEffect(() => {
     if (!firestore) return;
@@ -201,6 +211,9 @@ function MissionSubmitForm({
     }
   }, [selectedCategory, form]);
 
+  // 定義遺漏的變數
+  const isWanderer = userData?.factionId === 'wanderer';
+  const isSubmitting = form.formState.isSubmitting;
 
   const onSubmit = async (values: z.infer<typeof formSchema>) => {
     if (!user || !userData) {
@@ -313,12 +326,17 @@ function MissionSubmitForm({
                       <SelectContent>
                         {filteredTasks.map((task) => (
                           <SelectItem
-                            key={task.id}
-                            value={task.id}
-                            disabled={task.singleSubmission && userSubmittedTaskTypeIds.includes(task.id)}
-                          >
-                            {task.name}
-                            {task.singleSubmission && userSubmittedTaskTypeIds.includes(task.id) && ' (已完成)'}
+                          key={task.id}
+                          value={task.id}
+                          disabled={
+                              (task.singleSubmission && userSubmittedTaskTypeIds.includes(task.id)) ||
+                              (!!task.exclusiveGroupId && submittedExclusiveGroupIds.has(task.exclusiveGroupId))
+                          }
+                      >
+                          {task.name}
+                          {task.singleSubmission && userSubmittedTaskTypeIds.includes(task.id) && ' (已完成)'}
+                          {task.exclusiveGroupId && submittedExclusiveGroupIds.has(task.exclusiveGroupId) && 
+                              !userSubmittedTaskTypeIds.includes(task.id) && ' (同組已提交)'}
                           </SelectItem>
                         ))}
                       </SelectContent>

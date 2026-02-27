@@ -368,7 +368,11 @@ export default function DashboardPage() {
                                         <p className="font-bold">{displayName}</p>
                                         {customNote && <p className="text-xs text-muted-foreground">(原名: {data.name})</p>}
                                     </div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenNoteDialog(data)}><Edit className="h-4 w-4"/></Button>
+                                    {data.itemTypeId === 'equipment' && (
+    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleOpenNoteDialog(data)}>
+        <Edit className="h-4 w-4"/>
+    </Button>
+)}
                                 </div>
                                 <p className="text-xs text-muted-foreground my-2">{data.description}</p>
                                 <Separator/>

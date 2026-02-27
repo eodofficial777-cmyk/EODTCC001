@@ -806,21 +806,40 @@ export default function BattlegroundPage() {
         return;
     }
     if (isEquipmentLocked) {
-      toast({ variant: 'destructive', title: '行動已鎖定', description: '首次行動後無法更換裝備。' });
-      return;
+        toast({ variant: 'destructive', title: '行動已鎖定', description: '首次行動後無法更換裝備。' });
+        return;
     }
+    if (isProcessingAction) return;
+
+    // 1. 計算新的裝備列表（與 server 邏輯一致）
+    const currentEquipment = userData?.equipment || [];
+    const isCurrentlyEquipped = currentEquipment.includes(itemId);
+    let newEquipment: string[];
+
+    if (isCurrentlyEquipped) {
+        newEquipment = currentEquipment.filter((id: string) => id !== itemId);
+    } else if (currentEquipment.length >= 2) {
+        // 自動替換第一件（與 equipItem server action 邏輯一致）
+        newEquipment = [currentEquipment[1], itemId];
+    } else {
+        newEquipment = [...currentEquipment, itemId];
+    }
+
+    // 2. 樂觀更新：立即更新本地 state
+    setUserData(prev => prev ? { ...prev, equipment: newEquipment } : prev);
+
+    // 3. 背景送出 server action
     try {
         const result = await equipItem(user!.uid, itemId, currentBattleId);
         if (result.error) {
+            setUserData(prev => prev ? { ...prev, equipment: currentEquipment } : prev);
             toast({ variant: 'destructive', title: '裝備失敗', description: result.error });
-        } else {
-            fetchUserData();
-            toast({ title: '裝備已更新' });
         }
     } catch (e: any) {
+        setUserData(prev => prev ? { ...prev, equipment: currentEquipment } : prev);
         toast({ variant: 'destructive', title: '錯誤', description: e.message });
     }
-  }
+};
 
   const { inventoryEquipment, inventoryConsumables } = useMemo(() => {
     if (!userData?.items || !allItems) return { inventoryEquipment: [], inventoryConsumables: new Map() };

@@ -1,5 +1,3 @@
-
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -162,7 +160,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
 
       // If the task does not require approval, award points/items immediately.
       if (!taskType.requiresApproval) {
-          const categoryKey = `stats.task_type_${'\'\'\''}taskType.category}_count`;
+          const categoryKey = `stats.task_type_${taskType.category}_count`;
           userUpdateData[categoryKey] = FieldValue.increment(1);
 
           if (taskType.currency > 0) {
@@ -203,10 +201,10 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           if (taskType.honorPoints > 0 && scoreContributionTarget) {
             const seasonRef = adminDb.collection('war-seasons').doc('current');
             const seasonUpdate: { [key: string]: any } = { 
-                [`${'\'\'\''}scoreContributionTarget}.rawScore`]: FieldValue.increment(taskType.honorPoints),
+                [`${scoreContributionTarget}.rawScore`]: FieldValue.increment(taskType.honorPoints),
             };
             if (userFactionId !== 'wanderer') {
-                seasonUpdate[`${'\'\'\''}scoreContributionTarget}.activePlayers`] = FieldValue.arrayUnion(userId);
+                seasonUpdate[`${scoreContributionTarget}.activePlayers`] = FieldValue.arrayUnion(userId);
             }
             transaction.update(seasonRef, seasonUpdate);
           }
@@ -214,7 +212,7 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
           // Also update the object for the achievement check
           updatedUserDataForCheck.honorPoints = (userData.honorPoints || 0) + taskType.honorPoints;
           updatedUserDataForCheck.stats.task_submitted_count = (userData.stats?.task_submitted_count || 0) + 1;
-          const checkCategoryKey = `task_type_${'\'\'\''}taskType.category}_count`;
+          const checkCategoryKey = `task_type_${taskType.category}_count`;
           if(updatedUserDataForCheck.stats) {
             updatedUserDataForCheck.stats[checkCategoryKey] = (updatedUserDataForCheck.stats[checkCategoryKey] || 0) + 1;
           }
@@ -245,16 +243,16 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
 
       transaction.update(userRef, userUpdateData);
       
-      const activityLogRef = adminDb.collection(`users/${'\'\'\''}userId}/activityLogs`).doc();
+      const activityLogRef = adminDb.collection(`users/${userId}/activityLogs`).doc();
       const changeDescription = taskType.requiresApproval 
         ? '任務已提交審核' 
-        : `+${'\'\'\''}taskType.honorPoints} 榮譽, +${'\'\'\''}taskType.currency} 貨幣`;
+        : `+${taskType.honorPoints} 榮譽, +${taskType.currency} 貨幣`;
         
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
         userId: userId,
         timestamp: FieldValue.serverTimestamp(),
-        description: `提交任務「${'\'\'\''}taskType.name}」`,
+        description: `提交任務「${taskType.name}」`,
         change: changeDescription
       });
     });
@@ -270,4 +268,3 @@ export async function submitTask(payload: SubmitTaskPayload): Promise<{ success:
     return { success: false, error: error.message || '任務提交失敗，請稍後再試。' };
   }
 }
-    
