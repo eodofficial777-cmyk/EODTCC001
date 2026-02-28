@@ -1,5 +1,3 @@
-
-
 'use server';
 
 import { getAdminDb } from '@/lib/firebase-admin-config';
@@ -24,28 +22,35 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
 
   try {
     await db.runTransaction(async (transaction) => {
+      // ========== ALL READS FIRST ==========
       const taskSnap = await transaction.get(taskRef);
       if (!taskSnap.exists) throw new Error('找不到指定的任務提交。');
 
       const task = taskSnap.data() as Task;
       if (task.status !== 'approved') {
-        throw new Error(`此任務的狀態為「${'\'\'\''}task.status}」，無法執行撤回。只有「已通過」的任務可以被撤回。`);
+        throw new Error(`此任務的狀態為「${task.status}」，無法執行撤回。只有「已通過」的任務可以被撤回。`);
       }
       
       const userRef = db.collection('users').doc(task.userId);
       const userSnap = await transaction.get(userRef);
-      if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${'\'\'\''}task.userId})`);
+      if (!userSnap.exists) throw new Error(`找不到提交任務的使用者 (ID: ${task.userId})`);
       const user = userSnap.data() as User;
 
       const taskTypeRef = db.collection('taskTypes').doc(task.taskTypeId);
       const taskTypeSnap = await transaction.get(taskTypeRef);
-      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${'\'\'\''}task.taskTypeId})`);
+      if (!taskTypeSnap.exists) throw new Error(`找不到任務類型 (ID: ${task.taskTypeId})`);
       const taskType = taskTypeSnap.data() as TaskType;
+
+      const seasonRef = db.collection('war-seasons').doc('current');
+      const seasonSnap = await transaction.get(seasonRef);
+      const seasonData = seasonSnap.data();
+
+      // ========== ALL WRITES BELOW ==========
 
       // 1. Update task status and add admin comment
       transaction.update(taskRef, { 
         status: 'revoked',
-        adminComment: `由管理員撤回，原因：${'\'\'\''}reason}`,
+        adminComment: `由管理員撤回，原因：${reason}`,
         revokedAt: FieldValue.serverTimestamp()
       });
 
@@ -53,7 +58,6 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
       const userUpdateData: { [key: string]: any } = {};
       if (task.currencyAwarded > 0) {
         userUpdateData.currency = FieldValue.increment(-task.currencyAwarded);
-        // We don't rollback totalCurrencyEarned as it's a lifetime stat, this can be debated
       }
       if (task.honorPointsAwarded > 0) {
         userUpdateData.honorPoints = FieldValue.increment(-task.honorPointsAwarded);
@@ -84,9 +88,13 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
         }
       }
 
-      transaction.update(userRef, userUpdateData);
+      // 從玩家的 tasks 陣列中移除，解除 singleSubmission / exclusiveGroup 鎖定
+      transaction.update(userRef, {
+        ...userUpdateData,
+        tasks: FieldValue.arrayRemove({ taskId: taskId, taskTypeId: task.taskTypeId })
+      });
 
-      // 3. Rollback war season score
+      // 3. Rollback war season score (only if task belongs to current season)
       if (task.honorPointsAwarded > 0) {
         let factionToContributeTo = 'none';
         if (task.userFactionId === 'wanderer') {
@@ -98,22 +106,26 @@ export async function revokeTaskSubmission(payload: RevokeTaskPayload): Promise<
         }
 
         if (factionToContributeTo === 'yelu' || factionToContributeTo === 'association') {
-            const seasonRef = db.collection('war-seasons').doc('current');
-            const seasonUpdate = { 
-                [`${'\'\'\''}factionToContributeTo}.rawScore`]: FieldValue.increment(-task.honorPointsAwarded),
-            };
-            transaction.update(seasonRef, seasonUpdate);
+            const seasonStartDate = seasonData?.startDate?.toDate?.() || new Date(0);
+            const taskSubmitDate = task.submissionDate?.toDate?.() || new Date(0);
+
+            if (taskSubmitDate >= seasonStartDate) {
+                transaction.update(seasonRef, { 
+                    [`${factionToContributeTo}.rawScore`]: FieldValue.increment(-task.honorPointsAwarded),
+                });
+            }
+            // 上期任務不扣分，分數已歸檔，不影響當期
         }
       }
 
       // 4. Create activity log for the user
-      const activityLogRef = db.collection(`users/${'\'\'\''}task.userId}/activityLogs`).doc();
-      const changeDescription = `-${'\'\'\''}task.honorPointsAwarded} 榮譽, -${'\'\'\''}task.currencyAwarded} 貨幣`;
+      const activityLogRef = db.collection(`users/${task.userId}/activityLogs`).doc();
+      const changeDescription = `-${task.honorPointsAwarded} 榮譽, -${task.currencyAwarded} 貨幣`;
       transaction.set(activityLogRef, {
         id: activityLogRef.id,
         userId: task.userId,
         timestamp: FieldValue.serverTimestamp(),
-        description: `任務「${'\'\'\''}taskType.name}」提交被管理員撤回。原因：${'\'\'\''}reason}`,
+        description: `任務「${taskType.name}」提交被管理員撤回。原因：${reason}`,
         change: changeDescription
       });
     });
