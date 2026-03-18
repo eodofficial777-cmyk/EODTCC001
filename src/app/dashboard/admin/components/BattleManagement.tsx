@@ -142,8 +142,11 @@ function BattleLogViewer({ battleId, battleName }: { battleId: string, battleNam
                         <span className="text-gray-500 mr-2">
                             [{new Date(log.timestamp).toLocaleTimeString()}]
                         </span>
-                        <span className={log.userFaction === 'yelu' ? 'text-indigo-400' : 'text-amber-400'}>
-                            {log.roleName || '未知玩家'}:
+                        <span className={cn(
+                            log.userFaction === 'yelu' ? 'text-red-400' : 
+                            log.userFaction === 'association' ? 'text-blue-400' :
+                            'text-lime-400'
+                        )}>
                         </span>
                         <span className="ml-2 text-gray-300">{log.logData}</span>
                     </div>

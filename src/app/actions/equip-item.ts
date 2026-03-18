@@ -23,6 +23,9 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
       const userDoc = await t.get(userRef);
       if (!userDoc.exists) throw new Error("User not found");
 
+      const itemRef = db.collection('items').doc(itemId);
+      const itemDoc = await t.get(itemRef);
+
       const userData = userDoc.data()!;
       const firestoreLockId = userData?.battleLock;
 
@@ -40,9 +43,6 @@ export async function equipItem(userId: string, itemId: string, battleId?: strin
           throw new Error("您的狀態目前處於戰鬥鎖定中，請前往戰場頁面確認或進行一次行動以重置狀態。");
         }
       }
-
-      const itemRef = db.collection('items').doc(itemId);
-      const itemDoc = await t.get(itemRef);
 
       if (!itemDoc.exists) throw new Error("Item not found");
       const itemData = itemDoc.data()!;

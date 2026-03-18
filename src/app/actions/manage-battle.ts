@@ -1,4 +1,3 @@
-
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
@@ -18,7 +17,7 @@ interface CreateBattlePayload {
 export async function createBattle(payload: CreateBattlePayload): Promise<{ success: boolean; error?: string }> {
   try {
     const db = getAdminDb();
-    const rtdb = getAdminRtdb(); // Get RTDB instance
+    const rtdb = getAdminRtdb();
     const { name, monsters, rewards } = payload;
     const now = new Date();
     const prepTimeMinutes = 30;
@@ -103,22 +102,38 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
         console.warn(`Warning: Battle ${battleId} was ended, but log archival failed: ${archiveResult.error}`);
     }
     
+    // ✅ 先從 RTDB 讀取所有實際參戰的玩家（在刪除之前）
+    const rtdbParticipantsSnap = await rtdb.ref(`battle_state/${battleId}/participants`).get();
+    const rtdbParticipantIds: string[] = rtdbParticipantsSnap.exists() ? Object.keys(rtdbParticipantsSnap.val()) : [];
+
+    // ✅ 合併 Firestore 的 participants（流浪者支援資料等）和 RTDB 的 participants（實際參戰者）
+    const firestoreParticipantIds = Object.keys(battleData.participants || {});
+    const participants = [...new Set([...firestoreParticipantIds, ...rtdbParticipantIds])];
+
+    // 現在才刪除 RTDB 資料
     const rtdbStateRef = rtdb.ref(`battle_state/${battleId}`);
     await rtdbStateRef.remove();
 
-    const participants = Object.keys(battleData.participants || {});
     if (participants.length > 0) {
         const batch = db.batch();
         participants.forEach(userId => {
             const userRef = db.collection('users').doc(userId);
-            const participantData = battleData.participants?.[userId];
+            
+            // 嘗試從 Firestore participants 或 RTDB 取得玩家資料來判斷是否陣亡
+            const fsParticipantData = battleData.participants?.[userId];
+            const rtdbParticipantData = rtdbParticipantsSnap.exists() ? rtdbParticipantsSnap.val()?.[userId] : null;
+
             const updates: { [key: string]: any } = {
                 participatedBattleIds: FieldValue.arrayUnion(battleId),
                 battleLock: FieldValue.delete(),
             };
-            if (participantData && participantData.hp <= 0) {
+            
+            // 優先用 RTDB 的 currentHp 判斷陣亡（更即時），fallback 到 Firestore
+            const currentHp = rtdbParticipantData?.currentHp ?? fsParticipantData?.hp;
+            if (currentHp !== undefined && currentHp <= 0) {
                 updates['stats.combat_death_count'] = FieldValue.increment(1);
             }
+            
             batch.update(userRef, updates);
         });
         await batch.commit();

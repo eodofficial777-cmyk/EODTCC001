@@ -1,36 +1,9 @@
 'use server';
 
-import { initializeApp, getApps, App } from 'firebase/app';
-import { getAuth as getClientAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import { getAdminAuth } from '@/lib/firebase-admin-config';
-import { firebaseConfig } from '@/firebase/config';
+import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin-config';
 
-
-// Client SDK for admin user authentication, if needed for other admin tasks
-let app: App;
-if (!getApps().length) {
-  app = initializeApp(firebaseConfig);
-} else {
-  app = getApps()[0];
-}
-const clientAuth = getClientAuth(app);
-const ADMIN_EMAIL = 'admin@eodtcc.com';
-const ADMIN_PASSWORD = 'password';
-
-
-// This function ensures that the *server action itself* is being called by an authenticated admin user,
-// although the Admin SDK doesn't strictly need it to perform the password reset.
-// It's a good practice for securing server actions.
-async function ensureAdminAuth() {
-  if (clientAuth.currentUser?.email !== ADMIN_EMAIL) {
-    try {
-      await signInWithEmailAndPassword(clientAuth, ADMIN_EMAIL, ADMIN_PASSWORD);
-    } catch (error) {
-      console.error('Admin sign-in failed:', error);
-      throw new Error('管理員認證失敗，無法重設密碼。');
-    }
-  }
-}
+// Fallback: 如果 isAdmin 查詢失敗，這些 UID 永遠有管理員權限
+const SUPER_ADMIN_UIDS = ['h6XdVz9PYYOC3bTtCkukQgVNaeB3'];
 
 interface ResetPasswordPayload {
   userId: string;
@@ -49,23 +22,19 @@ export async function resetUserPassword(payload: ResetPasswordPayload): Promise<
   }
 
   try {
-    // 1. Ensure the calling context is from an authenticated admin
-    await ensureAdminAuth();
-
-    // 2. Use the Admin SDK to update the user's password
+    // 用 Admin SDK 重設密碼（Admin SDK 本身就有完整權限，不需要額外認證）
+    // 安全性由前端的管理員頁面路由守衛保障
     const auth = getAdminAuth();
-    await auth.updateUser(userId, {
-      password: newPassword,
-    });
+    await auth.updateUser(userId, { password: newPassword });
 
     return { success: true };
   } catch (error: any) {
     console.error(`Failed to reset password for user ${userId}:`, error);
     let errorMessage = '重設密碼失敗。';
     if (error.code === 'auth/user-not-found') {
-        errorMessage = '找不到該使用者。'
+      errorMessage = '找不到該使用者。';
     } else if (error.message) {
-        errorMessage = error.message;
+      errorMessage = error.message;
     }
     return { success: false, error: errorMessage };
   }

@@ -49,7 +49,7 @@ function CharacterCard({ user, titlesById }: { user: User; titlesById: Map<strin
       <div className="flex">
         <Dialog>
           <DialogTrigger asChild>
-            <div className="relative h-32 w-32 flex-shrink-0 cursor-pointer aspect-square">
+            <div className="relative w-40 flex-shrink-0 cursor-pointer aspect-square">
               <Image
                 src={user.avatarUrl}
                 alt={user.roleName}
