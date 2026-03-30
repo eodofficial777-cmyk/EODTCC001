@@ -46,7 +46,7 @@ export default function RewardDistribution({ items, titles, isLoading }: { items
     const { toast } = useToast();
     const [mode, setMode] = useState<'filter' | 'list'>('filter');
     const [filters, setFilters] = useState<FilterCriteria>({});
-    const [rewards, setRewards] = useState({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
+    const [rewards, setRewards] = useState({ honorPoints: 0, currency: 0, itemIds: [''] as string[], titleId: '', logMessage: '' });
     const [selectedUsers, setSelectedUsers] = useState<{ id: string; roleName: string }[]>([]);
     const [preview, setPreview] = useState<{ count: number; users: { id: string; roleName: string }[] } | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
@@ -141,7 +141,7 @@ export default function RewardDistribution({ items, titles, isLoading }: { items
 
     const handleReset = () => {
         setFilters({});
-        setRewards({ honorPoints: 0, currency: 0, itemId: '', titleId: '', logMessage: '' });
+        setRewards({ honorPoints: 0, currency: 0, itemIds: [''], titleId: '', logMessage: '' });
         setSelectedUsers([]);
         setPreview(null);
         toast({ title: '已重設', description: '所有篩選和獎勵條件都已清空。' });
@@ -204,7 +204,7 @@ export default function RewardDistribution({ items, titles, isLoading }: { items
                 rewards: {
                     honorPoints: rewards.honorPoints || undefined,
                     currency: rewards.currency || undefined,
-                    itemId: rewards.itemId || undefined,
+                    itemIds: rewards.itemIds.filter(id => id && id.trim() !== '') || undefined,
                     titleId: rewards.titleId || undefined,
                     logMessage: rewards.logMessage,
                 },
@@ -403,16 +403,41 @@ export default function RewardDistribution({ items, titles, isLoading }: { items
                              <Label>貨幣</Label>
                              <Input type="number" value={rewards.currency} onChange={e => setRewards(r => ({ ...r, currency: parseInt(e.target.value) || 0}))} />
                         </div>
-                         <div className="space-y-2">
+                        <div className="space-y-2">
                             <Label>道具</Label>
-                            <Select onValueChange={v => setRewards(r => ({ ...r, itemId: v === 'none' ? '' : v}))} value={rewards.itemId || 'none'}>
-                                <SelectTrigger><SelectValue placeholder="選擇道具"/></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="none">無</SelectItem>
-                                    {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
-                                </SelectContent>
-                            </Select>
-                         </div>
+                            {rewards.itemIds.map((itemId, index) => (
+                                <div key={index} className="flex items-center gap-2">
+                                    <Select
+                                        value={itemId || 'none'}
+                                        onValueChange={(v) => {
+                                            const newItems = [...rewards.itemIds];
+                                            newItems[index] = v === 'none' ? '' : v;
+                                            setRewards(r => ({ ...r, itemIds: newItems }));
+                                        }}
+                                    >
+                                        <SelectTrigger className="flex-1"><SelectValue placeholder="選擇道具" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">無</SelectItem>
+                                            {items.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    {index > 0 && (
+                                        <Button
+                                           type="button" variant="ghost" size="icon"
+                                           onClick={() => setRewards(r => ({ ...r, itemIds: r.itemIds.filter((_, i) => i !== index) }))}
+                                        >
+                                           <X className="h-4 w-4 text-destructive" />
+                                       </Button>
+                                )}
+                            </div>
+                         ))}
+                         <Button
+                             type="button" variant="outline" size="sm"
+                             onClick={() => setRewards(r => ({ ...r, itemIds: [...r.itemIds, ''] }))}
+                         >
+                             + 新增道具
+                         </Button>
+                     </div>
                          <div className="space-y-2">
                             <Label>稱號</Label>
                             <Select onValueChange={v => setRewards(r => ({ ...r, titleId: v === 'none' ? '' : v}))} value={rewards.titleId || 'none'}>

@@ -48,7 +48,8 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
       batch.set(firestoreLogRef, {
         ...log,
         id: firestoreLogRef.id,
-        timestamp: FieldValue.serverTimestamp(), // Use server timestamp for consistency
+        originalTimestamp: log.timestamp,  // 保留原始行動時間
+        timestamp: FieldValue.serverTimestamp(), // 封存時間（用於排序）
       });
       archivedCount++;
       

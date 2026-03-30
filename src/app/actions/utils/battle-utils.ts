@@ -14,6 +14,7 @@ export async function calculateStatsFromEquipment(user: User, equippedItemIds: s
     };
 
     let equipHp = 0, equipAtk = 0, equipDef = 0;
+    let atkMultiplier = 1.0, defMultiplier = 1.0, hpMultiplier = 1.0;
     const diceAtk: string[] = [];
     const diceDef: string[] = [];
 
@@ -37,16 +38,27 @@ export async function calculateStatsFromEquipment(user: User, equippedItemIds: s
                             if (attrEffect.attribute === 'def') equipDef += val;
                             if (attrEffect.attribute === 'hp') equipHp += val;
                         }
+                        if (attrEffect.operator === '*') {
+                            const val = Number(attrEffect.value);
+                            if (attrEffect.attribute === 'atk') atkMultiplier *= val;
+                            if (attrEffect.attribute === 'def') defMultiplier *= val;
+                            if (attrEffect.attribute === 'hp') hpMultiplier *= val;
+                        }
                     }
                 });
             }
         });
     }
 
+    // 先加固定值，再乘百分比，最後四捨五入
+    const finalAtk = Math.round((baseStats.atk + equipAtk) * atkMultiplier);
+    const finalDef = Math.round((baseStats.def + equipDef) * defMultiplier);
+    const finalMaxHp = Math.round((baseStats.maxHp + equipHp) * hpMultiplier);
+
     return {
-        maxHp: baseStats.maxHp + equipHp,
-        atk: baseStats.atk + equipAtk,
-        def: baseStats.def + equipDef,
+        maxHp: finalMaxHp,
+        atk: finalAtk,
+        def: finalDef,
         baseAtk: baseStats.atk, equipAtk,
         baseDef: baseStats.def, equipDef,
         diceAtk, diceDef,

@@ -156,8 +156,6 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const totalDiceDamage = (finalSnapshotStats.diceAtk || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
     const finalPlayerDamage = Math.round((finalSnapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
 
-    const newMonsterHP = Math.max(0, currentMonsterHp - finalPlayerDamage);
-
     // Incoming Damage Calculation
     let incomingDamageMultiplier = 1.0;
     (rtdbParticipant.buffs || []).forEach(buff => {
@@ -196,7 +194,11 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     }
 
     await participantRtdbRef.update(updates);
-    await monsterRtdbRef.set(newMonsterHP);
+    const txResult = await monsterRtdbRef.transaction((currentHp) => {
+        if (currentHp === null || currentHp <= 0) return currentHp;
+        return Math.max(0, currentHp - finalPlayerDamage);
+  });
+    const newMonsterHP = txResult.snapshot.val();
     
     // Log entry for RTDB buffer
     const logEntry = {

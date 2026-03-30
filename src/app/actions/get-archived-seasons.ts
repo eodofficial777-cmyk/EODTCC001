@@ -48,23 +48,26 @@ const _getArchivedSeasons = cache(
         
         const contributions: Record<string, number> = {};
         if (allActivePlayers.length > 0) {
-          
           const startDate = data.startDate?.toDate() || new Date(0);
           const endDate = data.archivedAt?.toDate() || new Date();
-
-          // 🔥 修正：只查詢此賽季相關玩家的任務，而不是所有任務
-          const tasksQuery = db.collection('tasks')
-            .where('submissionDate', '>=', startDate)
-            .where('submissionDate', '<=', endDate)
-            .where('status', '==', 'approved')
-            .where('userId', 'in', allActivePlayers);
-
-          const tasksSnapshot = await tasksQuery.get();
-          tasksSnapshot.forEach(taskDoc => {
-            const task = taskDoc.data() as Task;
-            contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
-          });
-        }
+      
+          // Firestore 'in' 最多 30 個值，需要分批查詢
+          const uniquePlayers = [...new Set(allActivePlayers)];
+          for (let i = 0; i < uniquePlayers.length; i += 30) {
+              const chunk = uniquePlayers.slice(i, i + 30);
+              const tasksQuery = db.collection('tasks')
+                  .where('submissionDate', '>=', startDate)
+                  .where('submissionDate', '<=', endDate)
+                  .where('status', '==', 'approved')
+                  .where('userId', 'in', chunk);
+      
+              const tasksSnapshot = await tasksQuery.get();
+              tasksSnapshot.forEach(taskDoc => {
+                  const task = taskDoc.data() as Task;
+                  contributions[task.userId] = (contributions[task.userId] || 0) + task.honorPointsAwarded;
+              });
+          }
+      }
 
         const yeluMvp = findMvp([...(data.yelu.activePlayers || []), ...(data.yelu.contributingWanderers || [])], contributions);
         const associationMvp = findMvp([...(data.association.activePlayers || []), ...(data.association.contributingWanderers || [])], contributions);

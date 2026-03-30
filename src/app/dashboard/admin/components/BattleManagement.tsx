@@ -140,7 +140,7 @@ function BattleLogViewer({ battleId, battleName }: { battleId: string, battleNam
                 {logs.map((log) => (
                     <div key={log.id} className="border-b border-gray-800 pb-1 mb-1 last:border-0">
                         <span className="text-gray-500 mr-2">
-                            [{new Date(log.timestamp).toLocaleTimeString()}]
+                            [{new Date(log.originalTimestamp || log.timestamp).toLocaleTimeString()}]
                         </span>
                         <span className={cn(
                             log.userFaction === 'yelu' ? 'text-red-400' : 

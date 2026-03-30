@@ -322,7 +322,7 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [lastTaskId, setLastTaskId] = useState<string | null>(null);
 
-  const fetchTasks = useCallback(async (loadMore = false) => {
+  const fetchTasks = useCallback(async (loadMore = false, cursorId: string | null = null) => {
     if (!loadMore) {
         setIsLoading(true);
         setPendingTasks([]);
@@ -332,7 +332,7 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
     }
 
     try {
-        const result = await getPendingTasksPaginated({ lastVisibleId: loadMore ? lastTaskId : null });
+        const result = await getPendingTasksPaginated({ lastVisibleId: loadMore ? cursorId : null });
         if (result.error) throw new Error(result.error);
         
         setPendingTasks(prev => loadMore ? [...prev, ...result.tasks] : result.tasks);
@@ -343,7 +343,7 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
         setIsLoading(false);
         setIsLoadingMore(false);
     }
-  }, [lastTaskId, toast]);
+}, [toast]);
 
   useEffect(() => {
     fetchTasks();
@@ -423,7 +423,7 @@ export default function TaskManagement({ taskTypes, items, titles, onRefresh }: 
                 </Table>
                  {lastTaskId && (
                     <div className="flex justify-center mt-4">
-                        <Button onClick={() => fetchTasks(true)} disabled={isLoadingMore}>
+                        <Button onClick={() => fetchTasks(true, lastTaskId)} disabled={isLoadingMore}>
                             {isLoadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> 載入中...</> : '載入更多'}
                         </Button>
                     </div>

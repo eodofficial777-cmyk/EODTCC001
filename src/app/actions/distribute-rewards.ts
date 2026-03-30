@@ -2,6 +2,7 @@
 
 'use server';
 
+import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { getAdminDb } from '@/lib/firebase-admin-config';
 import type { User, Item, Title } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -10,6 +11,7 @@ export interface RewardPayload {
   honorPoints?: number;
   currency?: number;
   itemId?: string;
+  itemIds?: string[];
   titleId?: string;
   logMessage: string;
 }
@@ -172,14 +174,17 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
       return { success: true, processedCount: 0, message: "沒有符合條件的玩家可供發放。" };
     }
     
-    let itemData: Item | null = null;
-    let itemName = '';
-    if (rewards.itemId) {
-      const itemSnap = await db.collection('items').doc(rewards.itemId).get();
-      if (itemSnap.exists) {
-          itemData = itemSnap.data() as Item;
-          itemName = itemData.name;
-      }
+    const allItemIds = [
+        ...(rewards.itemId ? [rewards.itemId] : []),
+        ...(rewards.itemIds || []),
+    ].filter((id, index, arr) => id && arr.indexOf(id) === index); // 去重去空
+    
+    const allItemsData = new Map<string, Item>();
+    for (const id of allItemIds) {
+        const itemSnap = await db.collection('items').doc(id).get();
+        if (itemSnap.exists) {
+            allItemsData.set(id, itemSnap.data() as Item);
+        }
     }
 
     let titleName = '';
@@ -228,27 +233,37 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
             }
 
             // Handle item rewards with stacking logic
-            let itemAwardedInLog = false;
-            if (rewards.itemId && itemData) {
-                const userItems = userData.items || [];
-                const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
+            const awardedItemNames: string[] = [];
+            if (allItemIds.length > 0) {
+               let currentItems = userData.items || [];
+               let itemsModified = false;
+               const stackableTypes: Item['itemTypeId'][] = ['consumable', 'special', 'stat_boost'];
 
-                if (stackableTypes.includes(itemData.itemTypeId)) {
-                    // Allow stacking for specified item types
-                    updates.items = [...userItems, rewards.itemId];
-                    itemAwardedInLog = true;
+               for (const itemId of allItemIds) {
+                   const item = allItemsData.get(itemId);
+                   if (!item) continue;
+
+                   if (stackableTypes.includes(item.itemTypeId)) {
+                       currentItems = [...currentItems, itemId];
+                       itemsModified = true;
+                       awardedItemNames.push(item.name);
                 } else {
-                    // Default to unique logic for equipment or other types
-                    if (!userItems.includes(rewards.itemId)) {
-                        updates.items = FieldValue.arrayUnion(rewards.itemId);
-                        itemAwardedInLog = true;
+                    if (!currentItems.includes(itemId)) {
+                        currentItems = [...currentItems, itemId];
+                        itemsModified = true;
+                        awardedItemNames.push(item.name);
                     }
                 }
             }
 
-            if(itemAwardedInLog) {
-                changeLog.push(`獲得道具「${itemName || rewards.itemId}」`);
+            if (itemsModified) {
+                updates.items = currentItems;
             }
+        }
+
+        if (awardedItemNames.length > 0) {
+            changeLog.push(`獲得道具「${awardedItemNames.join('、')}」`);
+        }
             
             if (rewards.titleId) {
                  updates.titles = FieldValue.arrayUnion(rewards.titleId);
@@ -270,6 +285,34 @@ export async function distributeRewards(payload: DistributionPayload): Promise<{
         }
         
         await batch.commit();
+        
+        // 成就檢查：對每位玩家檢查是否解鎖新稱號
+        for (const userDoc of userDocsInChunk) {
+            if (!userDoc.exists) continue;
+            const userData = userDoc.data() as User;
+            
+            // 建立包含最新道具的 user data
+            const updatedUserData: User = {
+                ...userData,
+                items: [...(userData.items || []), ...allItemIds],
+                titles: [...(userData.titles || [])],
+                stats: { ...(userData.stats || {}) },
+            };
+            
+            if (rewards.honorPoints) {
+                updatedUserData.honorPoints = (userData.honorPoints || 0) + rewards.honorPoints;
+            }
+            if (rewards.currency) {
+                if (!updatedUserData.stats) updatedUserData.stats = {};
+                updatedUserData.stats.currency_accumulated = (userData.stats?.currency_accumulated || 0) + rewards.currency;
+            }
+            if (rewards.titleId) {
+                updatedUserData.titles.push(rewards.titleId);
+            }
+            
+            await checkAndAwardAchievements(userDoc.id, updatedUserData);
+        }
+        
         totalProcessedCount += chunk.length;
     }
     
