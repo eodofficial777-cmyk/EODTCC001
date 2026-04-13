@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X, ImageOff } from 'lucide-react';
+import { Heart, Shield, Sword, CheckCircle2, WandSparkles, EyeOff, Sparkles, Edit, Check, X, ImageOff, History, Loader2 } from 'lucide-react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useUser, useFirestore, useMemoFirebase, useDatabase, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { doc, collection, query as firestoreQuery, orderBy, limit, getDocs, updateDoc, deleteField, getDoc } from 'firebase/firestore';
@@ -34,6 +34,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { equipItem } from '@/app/actions/equip-item';
 import { updateSkillCustomName } from '@/app/actions/settings/update-custom-names';
 import { Input } from '@/components/ui/input';
+import { getPlayerBattleHistory, getPlayerBattleDetail, type PlayerBattleSummary, type PlayerBattleDetail } from '@/app/actions/get-player-battle-history';
+import { getBattleLogs } from '@/app/actions/get-battle-logs';
 
 const BATTLE_COOLDOWN_SECONDS = 20;
 
@@ -458,7 +460,296 @@ function TargetSelectionDialog({
     </Dialog>
   );
 }
+// --- 歷史共鬥紀錄檢視器 ---
+function BattleHistoryViewer({ userId }: { userId: string }) {
+  const [battles, setBattles] = useState<PlayerBattleSummary[]>([]);
+  const [selectedDetail, setSelectedDetail] = useState<PlayerBattleDetail | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
 
+  const [logDialogOpen, setLogDialogOpen] = useState(false);
+  const [logs, setLogs] = useState<CombatLog[]>([]);
+  const [historyLogFilter, setHistoryLogFilter] = useState<'all' | 'self'>('all');
+  const [logLastDocId, setLogLastDocId] = useState<string | null>(null);
+  const [logHasMore, setLogHasMore] = useState(true);
+  const [isLogLoading, setIsLogLoading] = useState(false);
+
+  useEffect(() => {
+    const CACHE_KEY = 'battle_history_cache';
+    const CACHE_TIME_KEY = 'battle_history_time';
+    const TTL = 1000 * 60 * 60 * 24; // 1天
+
+    // 嘗試讀快取
+    try {
+        const cachedTime = localStorage.getItem(CACHE_TIME_KEY);
+        const cachedData = localStorage.getItem(CACHE_KEY);
+        if (cachedData && cachedTime && (Date.now() - parseInt(cachedTime)) < TTL) {
+            setBattles(JSON.parse(cachedData));
+            setIsLoading(false);
+            return;
+        }
+    } catch (e) {
+        console.warn('Failed to read battle history cache:', e);
+    }
+
+    // 快取過期或不存在，重新抓
+    getPlayerBattleHistory().then(result => {
+        if (result.battles) {
+            setBattles(result.battles);
+            try {
+                localStorage.setItem(CACHE_KEY, JSON.stringify(result.battles));
+                localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+            } catch (e) {
+                console.warn('Failed to write battle history cache:', e);
+            }
+        }
+        setIsLoading(false);
+    });
+}, []);
+
+  const handleSelect = async (battleId: string) => {
+      setIsDetailLoading(true);
+      setSelectedDetail(null);
+      const result = await getPlayerBattleDetail(battleId, userId);
+      if (result.detail) setSelectedDetail(result.detail);
+      setIsDetailLoading(false);
+  };
+
+  const fetchBattleLogs = async (isInitial: boolean, filter: 'all' | 'self', cursor: string | null) => {
+      if (!selectedDetail) return;
+      setIsLogLoading(true);
+      try {
+          const result = await getBattleLogs(
+              selectedDetail.id,
+              50,
+              cursor,
+              filter === 'self' ? userId : null
+          );
+          if (result.error) throw new Error(result.error);
+          setLogs(prev => isInitial ? result.logs : [...prev, ...result.logs]);
+          setLogLastDocId(result.lastDocId || null);
+          setLogHasMore(!!result.lastDocId);
+      } catch (e) {
+          console.error(e);
+      } finally {
+          setIsLogLoading(false);
+      }
+  };
+
+  const openLogDialog = () => {
+      setLogs([]);
+      setLogLastDocId(null);
+      setLogHasMore(true);
+      setHistoryLogFilter('all');
+      setLogDialogOpen(true);
+      fetchBattleLogs(true, 'all', null);
+  };
+
+  const switchFilter = (newFilter: 'all' | 'self') => {
+      setHistoryLogFilter(newFilter);
+      setLogs([]);
+      setLogLastDocId(null);
+      setLogHasMore(true);
+      fetchBattleLogs(true, newFilter, null);
+  };
+
+  return (
+      <>
+      <Card>
+          <CardHeader>
+              <CardTitle className='font-headline'>歷史共鬥紀錄</CardTitle>
+              <CardDescription>點擊戰場名稱查看您的戰績和該場戰役的詳細資訊。</CardDescription>
+          </CardHeader>
+          <CardContent>
+              {isLoading ? (
+                  <Skeleton className="h-40 w-full" />
+              ) : battles.length === 0 ? (
+                  <p className="text-muted-foreground text-center py-8">目前沒有歷史戰場紀錄。</p>
+              ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <ScrollArea className="h-[400px] border rounded-md p-2">
+                          <div className="space-y-2">
+                              {battles.map(battle => (
+                                  <Button
+                                      key={battle.id}
+                                      variant={selectedDetail?.id === battle.id ? 'default' : 'outline'}
+                                      className="w-full justify-start h-auto py-2"
+                                      onClick={() => handleSelect(battle.id)}
+                                  >
+                                      <div className="flex flex-col items-start gap-1">
+                                          <span className="font-semibold">{battle.name}</span>
+                                          <span className="text-xs text-muted-foreground">
+                                              {battle.endTime ? new Date(battle.endTime).toLocaleDateString() : '-'}
+                                          </span>
+                                      </div>
+                                  </Button>
+                              ))}
+                          </div>
+                      </ScrollArea>
+
+                      <div className="border rounded-md p-4 min-h-[400px]">
+                          {isDetailLoading ? (
+                              <Skeleton className="h-full w-full" />
+                          ) : selectedDetail ? (
+                              <div className="space-y-4">
+                                  <div>
+                                      <h3 className="font-bold text-lg">{selectedDetail.name}</h3>
+                                      <p className="text-xs text-muted-foreground">
+                                          {selectedDetail.startTime && new Date(selectedDetail.startTime).toLocaleString()} ~ {selectedDetail.endTime && new Date(selectedDetail.endTime).toLocaleString()}
+                                      </p>
+                                  </div>
+                                  
+                                  {selectedDetail.mySummary ? (
+                                      <div className="p-3 border rounded-md bg-primary/10">
+                                          <h4 className="font-semibold mb-2">您的戰績</h4>
+                                          <div className="grid grid-cols-2 gap-2 text-sm">
+                                              <div>
+                                                  <div className="text-muted-foreground text-xs">總傷害</div>
+                                                  <div className="font-mono font-bold text-lg">{selectedDetail.mySummary.totalDamage.toLocaleString()}</div>
+                                              </div>
+                                              <div>
+                                                  <div className="text-muted-foreground text-xs">行動次數</div>
+                                                  <div className="font-mono font-bold text-lg">{selectedDetail.mySummary.actionCount}</div>
+                                              </div>
+                                          </div>
+                                      </div>
+                                  ) : (
+                                      <div className="p-3 border rounded-md text-center text-sm text-muted-foreground">
+                                          您未參與此戰場
+                                      </div>
+                                  )}
+
+                                  <Button variant="outline" size="sm" className="w-full" onClick={openLogDialog}>
+                                      <History className="h-4 w-4 mr-2"/>查看戰鬥紀錄
+                                  </Button>
+
+                                  <div>
+                                        <h4 className="font-semibold mb-2 text-sm">傷害榜</h4>
+                                        {selectedDetail.topPlayers.length > 0 ? (
+                                            <div className="space-y-3">
+                                                {[
+                                                    { id: 'yelu', label: '夜鷺', color: 'text-red-400', borderColor: 'border-red-400/30' },
+                                                    { id: 'association', label: '協會', color: 'text-blue-400', borderColor: 'border-blue-400/30' },
+                                                    { id: 'wanderer', label: '流浪者', color: 'text-lime-400', borderColor: 'border-lime-400/30' },
+                                                ].map(faction => {
+                                                    const players = selectedDetail.topPlayers.filter(p => p.factionId === faction.id);
+                                                    if (players.length === 0) return null;
+                                                    return (
+                                                        <div key={faction.id} className={cn("border rounded-md p-2", faction.borderColor)}>
+                                                            <h5 className={cn("text-xs font-semibold mb-1", faction.color)}>{faction.label}</h5>
+                                                            <div className="space-y-1">
+                                                                {players.map((p, i) => (
+                                                                    <div key={i} className="flex items-center justify-between text-xs px-1">
+                                                                        <span className="flex items-center gap-2">
+                                                                            <span className="text-muted-foreground w-4">#{i + 1}</span>
+                                                                            <span className={faction.color}>{p.roleName}</span>
+                                                                        </span>
+                                                                        <span className="font-mono">{p.totalDamage.toLocaleString()}</span>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : <p className="text-xs text-muted-foreground text-center">無傷害資料</p>}
+                                    </div>
+
+                                    <div>
+                                        <h4 className="font-semibold mb-2 text-sm">參戰災獸 ({selectedDetail.monsters.length})</h4>
+                                        <div className="space-y-2">
+                                            {[
+                                                { id: 'yelu', label: '夜鷺', color: 'text-red-400' },
+                                                { id: 'association', label: '協會', color: 'text-blue-400' },
+                                                { id: 'common', label: '通用', color: 'text-muted-foreground' },
+                                            ].map(faction => {
+                                                const monsters = selectedDetail.monsters.filter(m => m.factionId === faction.id);
+                                                if (monsters.length === 0) return null;
+                                                return (
+                                                    <div key={faction.id}>
+                                                        <span className={cn("text-xs font-semibold", faction.color)}>{faction.label}</span>
+                                                        <div className="flex flex-wrap gap-1 mt-1">
+                                                            {monsters.map((m, i) => (
+                                                                <Badge key={i} variant="outline" className="text-xs">{m.name}</Badge>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                              </div>
+                          ) : (
+                              <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
+                                  請從左側選擇一場戰役查看詳情
+                              </div>
+                          )}
+                      </div>
+                  </div>
+              )}
+          </CardContent>
+      </Card>
+
+      <Dialog open={logDialogOpen} onOpenChange={setLogDialogOpen}>
+          <DialogContent className="max-w-3xl max-h-[80vh] flex flex-col">
+              <DialogHeader>
+                  <DialogTitle>戰鬥紀錄：{selectedDetail?.name}</DialogTitle>
+                  <DialogDescription asChild>
+                      <div>
+                          <Tabs value={historyLogFilter} onValueChange={(v) => switchFilter(v as 'all' | 'self')} className="mt-2">
+                              <TabsList className="grid w-full grid-cols-2">
+                                  <TabsTrigger value="all">全部</TabsTrigger>
+                                  <TabsTrigger value="self">只看自己</TabsTrigger>
+                              </TabsList>
+                          </Tabs>
+                      </div>
+                  </DialogDescription>
+              </DialogHeader>
+              <div className="flex-1 overflow-auto p-3 border rounded-md bg-slate-950 text-slate-100 font-mono text-xs space-y-1">
+                  {logs.length === 0 && !isLogLoading && (
+                      <div className="text-center text-gray-500 py-8">尚無紀錄</div>
+                  )}
+                  {logs.map((log) => {
+                      const faction = log.userOriginalFaction || log.userFaction || 'wanderer';
+                      const roleName = log.roleName || '未知玩家';
+                      const startsWithName = log.logData.startsWith(roleName);
+                      const messageContent = startsWithName ? log.logData.substring(roleName.length) : log.logData;
+                      return (
+                          <div key={log.id} className="border-b border-gray-800 pb-1">
+                              <span className="text-gray-500 mr-2">
+                                  [{new Date(log.originalTimestamp || log.timestamp).toLocaleTimeString()}]
+                              </span>
+                              {startsWithName ? (
+                                  <>
+                                      <span className={cn(
+                                          faction === 'yelu' ? 'text-red-400' :
+                                          faction === 'association' ? 'text-blue-400' :
+                                          'text-lime-400',
+                                          'font-bold'
+                                      )}>{roleName}</span>
+                                      <span className="text-gray-300">{messageContent}</span>
+                                  </>
+                              ) : (
+                                  <span className="text-gray-300">{log.logData}</span>
+                              )}
+                          </div>
+                      );
+                  })}
+                  <div className="pt-2 flex justify-center">
+                      {isLogLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : logHasMore ? (
+                          <Button variant="secondary" size="sm" onClick={() => fetchBattleLogs(false, historyLogFilter, logLastDocId)}>載入更多</Button>
+                      ) : logs.length > 0 ? (
+                          <span className="text-xs text-gray-600">-- 已顯示全部 --</span>
+                      ) : null}
+                  </div>
+              </div>
+          </DialogContent>
+      </Dialog>
+      </>
+  );
+}
 // --- Main Page Component ---
 
 export default function BattlegroundPage() {
@@ -1075,6 +1366,61 @@ export default function BattlegroundPage() {
     return [...factionMonsters, ...commonMonsters].filter(m => (rtdbMonstersState?.[m.monsterId] ?? m.hp) > 0);
   }, [battleStaticData, userData, fsParticipantData, yeluMonsters, associationMonsters, commonMonsters, rtdbMonstersState]); 
 
+  const allMonstersDefeated = useMemo(() => {
+    if (!battleStaticData?.monsters || !rtdbMonstersState) return false;
+    return battleStaticData.monsters.every(m => (rtdbMonstersState[m.monsterId] ?? m.hp) <= 0);
+  }, [battleStaticData, rtdbMonstersState]);
+  
+  const quickStats = useMemo(() => {
+    if (!userData) return { hp: 0, atk: 0, def: 0, diceAtk: '', diceDef: '', atkBuff: 0, defBuff: 0 };
+    
+    if (rtdbParticipantState?.snapshotStats) {
+        const snap = rtdbParticipantState.snapshotStats;
+        let atkMult = 1.0, dmgMult = 1.0;
+        (rtdbParticipantState.buffs || []).forEach(buff => {
+            if (buff.effectType === 'ATK_BUFF') atkMult += Number(buff.value);
+            if (buff.effectType === 'ATK_DEBUFF') atkMult -= Number(buff.value);
+            if (buff.effectType === 'DEF_BUFF') dmgMult -= Number(buff.value);
+            if (buff.effectType === 'DEF_DEBUFF') dmgMult += Number(buff.value);
+        });
+        return {
+            hp: rtdbParticipantState.currentHp ?? snap.maxHp,
+            atk: Math.round(snap.atk * atkMult),
+            def: snap.def,
+            diceAtk: (snap.diceAtk || []).length > 0 ? `+${snap.diceAtk.map((d: number) => `1D${d}`).join('+')}` : '',
+            diceDef: (snap.diceDef || []).length > 0 ? `+${snap.diceDef.map((d: number) => `1D${d}`).join('+')}` : '',
+            atkBuff: Math.round((atkMult - 1) * 100),
+            defBuff: Math.round((dmgMult - 1) * 100),
+        };
+    }
+    
+    let equipHp = 0, equipAtk = 0, equipDef = 0;
+    const diceAtkParts: string[] = [];
+    const diceDefParts: string[] = [];
+    (userData.equipment || []).forEach(itemId => {
+        const item = allItems?.find(i => i.id === itemId);
+        item?.effects?.forEach(effect => {
+            if ('attribute' in effect) {
+                const ae = effect as AttributeEffect;
+                if (ae.attribute === 'hp' && ae.operator === '+') equipHp += Number(ae.value);
+                if (ae.attribute === 'atk' && ae.operator === '+') equipAtk += Number(ae.value);
+                if (ae.attribute === 'def' && ae.operator === '+') equipDef += Number(ae.value);
+                if (ae.attribute === 'atk' && ae.operator === 'd') diceAtkParts.push(`1D${ae.value}`);
+                if (ae.attribute === 'def' && ae.operator === 'd') diceDefParts.push(`1D${ae.value}`);
+            }
+        });
+    });
+    
+    return {
+        hp: userData.attributes.hp + equipHp,
+        atk: userData.attributes.atk + equipAtk,
+        def: userData.attributes.def + equipDef,
+        diceAtk: diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '',
+        diceDef: diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '',
+        atkBuff: 0,
+        defBuff: 0,
+    };
+  }, [userData, rtdbParticipantState, allItems]);
 
   const isInitialLoading = 
     (isUserLoading && !user) || 
@@ -1106,7 +1452,9 @@ export default function BattlegroundPage() {
     return <div className="grid grid-cols-1 lg:grid-cols-3 gap-6"><Skeleton className="lg:col-span-2 h-screen"/><Skeleton className="lg:col-span-1 h-screen"/></div>
   }
   
-  const defaultTab = userData?.factionId === 'association' ? 'association' : 'yelu';
+  const defaultTab = userData?.factionId === 'wanderer'
+  ? (fsParticipantData?.supportedFaction === 'association' ? 'association' : 'yelu')
+  : (userData?.factionId === 'association' ? 'association' : 'yelu');
 
   return (
     <>
@@ -1255,28 +1603,44 @@ export default function BattlegroundPage() {
               <Tabs defaultValue={defaultTab} className="w-full">
                 <TabsList className="grid w-full grid-cols-2"><TabsTrigger value="yelu">夜鷺戰場</TabsTrigger><TabsTrigger value="association">協會戰場</TabsTrigger></TabsList>
                 <TabsContent value="yelu" className="mt-4">
-                    <div className="md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4 flex gap-4 overflow-x-auto pb-4">
-                      {[...yeluMonsters, ...commonMonsters].map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]} />)}
-                    </div>
-                </TabsContent>
-                <TabsContent value="association" className="mt-4">
-                    <div className="md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4 flex gap-4 overflow-x-auto pb-4">
-                        {[...associationMonsters, ...commonMonsters].map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]}/>)}
-                    </div>
-                </TabsContent>
+                <div className="md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4 flex gap-4 overflow-x-auto pb-4">
+                 {[...yeluMonsters, ...commonMonsters]
+                  .map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]} />)}
+                </div>
+              </TabsContent>
+              <TabsContent value="association" className="mt-4">
+                <div className="md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4 flex gap-4 overflow-x-auto pb-4">
+                 {[...associationMonsters, ...commonMonsters]
+                 .map((monster) => <MonsterCard key={monster.monsterId} monster={monster} rtdbHp={rtdbMonstersState?.[monster.monsterId]}/>)}
+                </div>
+              </TabsContent>
               </Tabs>
               {isWanderer && battleStaticData?.status !== 'ended' && !fsParticipantData?.supportedFaction && (
                   <Card><CardHeader><CardTitle>流浪者支援選擇</CardTitle><CardDescription>選擇一個陣營進行支援。一旦選定，本次戰鬥中將無法更改。</CardDescription></CardHeader><CardContent className="flex gap-4"><Button type="button" onClick={() => handleSupportFaction('yelu')} variant={'outline'} className="w-full" disabled={isProcessingAction}>支援夜鷺</Button><Button type="button" onClick={() => handleSupportFaction('association')} variant={'outline'} className="w-full" disabled={isProcessingAction}>支援協會</Button></CardContent></Card>
               )}
+              <Card className="border-muted">
+              <CardContent className="py-3 flex items-center gap-4 text-sm font-mono flex-wrap">
+                  <span className="flex items-center gap-1 text-green-400"><Heart className="h-3 w-3" /> {quickStats.hp}</span>
+                  <span className="flex items-center gap-1 text-orange-400">
+                        <Sword className="h-3 w-3" /> {quickStats.atk}{quickStats.diceAtk}
+                        {quickStats.atkBuff !== 0 && <span className={quickStats.atkBuff > 0 ? 'text-green-400' : 'text-red-400'}>({quickStats.atkBuff > 0 ? '+' : ''}{quickStats.atkBuff}%)</span>}
+                  </span>
+                  <span className="flex items-center gap-1 text-blue-400">
+                        <Shield className="h-3 w-3" /> {quickStats.def}{quickStats.diceDef}
+                        {quickStats.defBuff !== 0 && <span className={quickStats.defBuff > 0 ? 'text-red-400' : 'text-green-400'}>({quickStats.defBuff > 0 ? '+' : ''}{quickStats.defBuff}%)</span>}
+                  </span>
+              </CardContent>
+              </Card>
+              
               <Card>
                 <CardHeader>
                   <CardTitle>行動</CardTitle>
                   <CardDescription>所有行動皆有20秒的共用冷卻時間。只有攻擊算一個回合，使用技能跟道具都不計入回合。</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center gap-4">
-                    <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
-                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>技能</Button></DropdownMenuTrigger><DropdownMenuContent>{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const customName = userData?.customSkillNames?.[skill.id]; const displayName = customName && customName.trim() !== '' ? customName : skill.name; const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{displayName}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{displayName} {customName && `(${skill.name})`}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
-                    <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+                    <Button type="button" size="lg" onClick={() => handleActionAttempt(() => { setActionContext({ type: 'attack' }); setShowTargetDialog(true); })} disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver|| attackableMonsters.length === 0}>{isProcessingAction && actionContext?.type === 'attack' ? '處理中...' : '攻擊'}</Button>
+                    <DropdownMenu open={skillMenuOpen} onOpenChange={setSkillMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver|| attackableMonsters.length === 0}>技能</Button></DropdownMenuTrigger><DropdownMenuContent>{availableSkills && availableSkills.length > 0 ? availableSkills.map(skill => { const customName = userData?.customSkillNames?.[skill.id]; const displayName = customName && customName.trim() !== '' ? customName : skill.name; const cooldownTurns = rtdbParticipantState?.cooldowns?.[skill.id] || 0; const isCoolingDown = cooldownTurns > 0; return (<TooltipProvider key={skill.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleSkillClick(skill)} disabled={isCoolingDown || hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{displayName}</span><span className="text-xs text-muted-foreground">{isCoolingDown ? `冷卻中 (${cooldownTurns} 回合)` : `CD: ${skill.cooldown} 回合`}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="right" className="max-w-xs"><p className="font-bold">{displayName} {customName && `(${skill.name})`}</p><p className="text-xs text-muted-foreground mb-2">{skill.description}</p><div className="border-t pt-2 mt-2">{skill.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)}) : <DropdownMenuItem disabled>沒有可用的技能。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+                    <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver|| attackableMonsters.length === 0}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
               </Card>
@@ -1351,7 +1715,10 @@ export default function BattlegroundPage() {
                 </CardContent>
             </Card>
           ) : (
-             <Card className="flex flex-col items-center justify-center min-h-[60vh]"><CardHeader className="text-center"><CardTitle className="font-headline text-2xl">共鬥尚未開放</CardTitle><CardDescription>請等待管理員開啟下一場戰鬥。</CardDescription></CardHeader></Card>
+            <>
+              <Card className="flex flex-col items-center justify-center"><CardHeader className="text-center py-8"><CardTitle className="font-headline text-2xl">共鬥尚未開放</CardTitle><CardDescription>請等待管理員開啟下一場戰鬥。</CardDescription></CardHeader></Card>
+              {user && <BattleHistoryViewer userId={user.uid} />}
+            </>
           )}
         </div>
         <div className="lg:col-span-1 space-y-6">

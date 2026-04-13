@@ -37,32 +37,43 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
     const batch = db.batch();
     let archivedCount = 0;
     
-    // Process logs for damage stats
-    const damageByUser: { [userId: string]: { damage: number, faction: string, roleName: string } } = {};
 
-    for (const key in logsData) {
-      const log = logsData[key] as CombatLog;
-      
-      // Archive log to Firestore
-      const firestoreLogRef = db.collection('combatEncounters').doc(battleId).collection('combatLogs').doc();
-      batch.set(firestoreLogRef, {
-        ...log,
-        id: firestoreLogRef.id,
-        originalTimestamp: log.timestamp,  // 保留原始行動時間
-        timestamp: FieldValue.serverTimestamp(), // 封存時間（用於排序）
-      });
-      archivedCount++;
-      
-      // Calculate damage for stats from the data just read from RTDB
-      if (log.userId && log.damage && log.damage > 0) {
+    // Process logs for damage stats (per-user summary)
+   const damageByUser: { [userId: string]: { totalDamage: number; actionCount: number; roleName: string; factionId: string } } = {};
+
+  for (const key in logsData) {
+    const log = logsData[key] as CombatLog;
+    
+    const firestoreLogRef = db.collection('combatEncounters').doc(battleId).collection('combatLogs').doc();
+    batch.set(firestoreLogRef, {
+      ...log,
+      id: firestoreLogRef.id,
+      timestamp: new Date(log.timestamp),
+      archivedAt: FieldValue.serverTimestamp(),
+    });
+    archivedCount++;
+    
+    // 累加每個玩家的統計
+    if (log.userId) {
         if (!damageByUser[log.userId]) {
-            // This is the first time we see this user, we might not know their roleName yet.
-            // We'll fill it later if possible, or just use ID.
-            damageByUser[log.userId] = { damage: 0, faction: log.userFaction, roleName: 'Unknown' };
+            damageByUser[log.userId] = {
+                totalDamage: 0,
+                actionCount: 0,
+                roleName: log.roleName || '未知玩家',
+                factionId: log.userOriginalFaction || log.userFaction || 'wanderer',
+            };
         }
-        damageByUser[log.userId].damage += log.damage;
-      }
+        if (log.damage && log.damage > 0) {
+            damageByUser[log.userId].totalDamage += log.damage;
+        }
+        damageByUser[log.userId].actionCount += 1;
     }
+}
+
+// 把摘要寫到 combatEncounters 主 document
+batch.update(db.collection('combatEncounters').doc(battleId), {
+    damageSummary: damageByUser,
+});
 
     await batch.commit();
 
@@ -71,8 +82,10 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
 
     const damageStats = Object.entries(damageByUser).map(([userId, data]) => ({
       userId,
-      ...data,
-    })).sort((a, b) => b.damage - a.damage);
+      roleName: data.roleName,
+      factionId: data.factionId,
+      totalDamage: data.totalDamage,
+  })).sort((a, b) => b.totalDamage - a.totalDamage);
 
 
     return { 

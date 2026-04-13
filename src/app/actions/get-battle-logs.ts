@@ -13,7 +13,8 @@ interface GetBattleLogsResult {
 export async function getBattleLogs(
   battleId: string, 
   pageSize: number = 50,
-  lastDocId: string | null = null
+  lastDocId: string | null = null,
+  filterUserId: string | null = null
 ): Promise<GetBattleLogsResult> {
   try {
     const db = getAdminDb();
@@ -25,6 +26,11 @@ export async function getBattleLogs(
     let q: FirebaseFirestore.Query = logsRef
         .orderBy('timestamp', 'desc')
         .limit(pageSize);
+
+        if (filterUserId) {
+          console.log('Filtering by userId:', filterUserId);
+          q = q.where('userId', '==', filterUserId);
+        }
 
     if (lastDocId) {
       const lastDocSnap = await logsRef.doc(lastDocId).get();

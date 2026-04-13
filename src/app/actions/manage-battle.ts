@@ -67,7 +67,10 @@ export async function startBattle(battleId: string): Promise<{ success: boolean;
     
     const db = getAdminDb();
     const battleRef = db.collection('combatEncounters').doc(battleId);
-    await battleRef.update({ status: 'active' });
+
+    await battleRef.update({ 
+      status: 'active',
+    });
     
     revalidatePath('/dashboard/admin');
 
@@ -200,4 +203,61 @@ export async function addMonstersToBattle(battleId: string, monstersData: Omit<M
         console.error('Failed to add monsters to battle with Admin SDK:', error);
         return { success: false, error: error.message || '增加災獸失敗。' };
     }
+}
+
+export async function removeDefeatedMonsters(battleId: string): Promise<{ success: boolean; error?: string; removedCount?: number }> {
+  try {
+      if (!battleId) throw new Error('缺少戰場 ID。');
+
+      const db = getAdminDb();
+      const rtdb = getAdminRtdb();
+      const battleRef = db.collection('combatEncounters').doc(battleId);
+      const battleSnap = await battleRef.get();
+
+      if (!battleSnap.exists) throw new Error('找不到指定的戰場。');
+      const battleData = battleSnap.data() as CombatEncounter;
+
+      // 從 RTDB 讀取所有怪物的即時 HP
+      const monstersSnap = await rtdb.ref(`battle_state/${battleId}/monsters`).get();
+      const rtdbMonsters = monstersSnap.exists() ? monstersSnap.val() : {};
+
+      // 找出還活著的怪物
+      const aliveMonsters = battleData.monsters.filter(m => {
+          const currentHp = rtdbMonsters[m.monsterId] ?? m.hp;
+          return currentHp > 0;
+      });
+
+      const removedCount = battleData.monsters.length - aliveMonsters.length;
+      if (removedCount === 0) {
+          return { success: true, removedCount: 0 };
+      }
+
+      // 更新 Firestore：只保留活著的怪物
+      const deadMonsters = battleData.monsters.filter(m => {
+        const currentHp = rtdbMonsters[m.monsterId] ?? m.hp;
+        return currentHp <= 0;
+    });
+    
+    await battleRef.update({ 
+        monsters: aliveMonsters,
+        defeatedMonsters: FieldValue.arrayUnion(...deadMonsters),
+    });
+
+      // 清理 RTDB：刪除已死亡怪物的 HP 節點
+      const deadMonsterIds = battleData.monsters
+          .filter(m => (rtdbMonsters[m.monsterId] ?? m.hp) <= 0)
+          .map(m => m.monsterId);
+
+      const rtdbUpdates: Record<string, null> = {};
+      deadMonsterIds.forEach(id => {
+          rtdbUpdates[`battle_state/${battleId}/monsters/${id}`] = null;
+      });
+      await rtdb.ref().update(rtdbUpdates);
+
+      revalidatePath('/dashboard/admin');
+      return { success: true, removedCount };
+  } catch (error: any) {
+      console.error('Failed to remove defeated monsters:', error);
+      return { success: false, error: error.message || '清除失敗。' };
+  }
 }

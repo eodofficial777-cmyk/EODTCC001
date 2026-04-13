@@ -58,7 +58,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { createBattle, startBattle, endBattle, addMonstersToBattle } from '@/app/actions/manage-battle';
+import { createBattle, startBattle, endBattle, addMonstersToBattle, removeDefeatedMonsters } from '@/app/actions/manage-battle';
 import { getBattleLogs } from '@/app/actions/get-battle-logs';
 import { awardBattleDamageRewards } from '@/app/actions/award-battle-damage-rewards';
 import { archiveAndProcessBattleLogs } from '@/app/actions/archive-battle-logs';
@@ -795,6 +795,30 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                                 </div>
                              </ScrollArea>
                         </div>
+                        <Button 
+                            variant="outline" 
+                            className="mr-2"
+                            onClick={async () => {
+                                setIsActionLoading(true);
+                                try {
+                                    const result = await removeDefeatedMonsters(currentBattle.id);
+                                    if (result.error) throw new Error(result.error);
+                                    if (result.removedCount === 0) {
+                                        toast({ title: '提示', description: '目前沒有已消滅的災獸。' });
+                                    } else {
+                                        toast({ title: '成功', description: `已清除 ${result.removedCount} 隻已消滅的災獸。` });
+                                    }
+                                    await fetchEncounters();
+                                } catch (e: any) {
+                                    toast({ variant: 'destructive', title: '清除失敗', description: e.message });
+                                } finally {
+                                    setIsActionLoading(false);
+                                }
+                            }} 
+                            disabled={isActionLoading}
+                        >
+                            <X className="h-4 w-4 mr-2"/>清除已消滅災獸
+                        </Button>
                          {/* Live Add Dialog */}
                          <Dialog onOpenChange={(open) => { if (open && galleryImages.length === 0) fetchGalleryImages(); }}>
                             <DialogTrigger asChild>
@@ -802,7 +826,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                             </DialogTrigger>
                             <DialogContent>
                                 <DialogHeader><DialogTitle>新增災獸至目前戰場</DialogTitle></DialogHeader>
-                                <div className="space-y-4 py-4">
+                                <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto pr-2">
                                     <div className="space-y-2"><Label>災獸名稱</Label><Input value={newMonster.name} onChange={e => setNewMonster({...newMonster, name: e.target.value})}/></div>
                                     <div className="space-y-2"><Label>數量</Label><Input type="number" value={newMonster.quantity} onChange={e => setNewMonster({...newMonster, quantity: parseInt(e.target.value) || 1})}/></div>
                                     
@@ -950,7 +974,7 @@ export default function BattleManagement({ allItems, allTitles }: { allItems: It
                         </div>
 
                         <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2"><Label>HP</Label><Input type="number" value={batchMonsterData.hp} onChange={e => setBatchMonsterData({...batchMonsterData, hp: parseInt(e.target.value)})}/></div>
+                            <div className="space-y-2"><Label>HP</Label><Input type="number" value={batchMonsterData.hp} onChange={e => setBatchMonsterData({...batchMonsterData, hp: parseInt(e.target.value) || 0})}/></div>
                             <div className="space-y-2"><Label>ATK</Label><Input value={batchMonsterData.atk} onChange={e => setBatchMonsterData({...batchMonsterData, atk: e.target.value})}/></div>
                         </div>
                     </div>
