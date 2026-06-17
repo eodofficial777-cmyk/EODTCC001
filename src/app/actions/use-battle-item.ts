@@ -232,6 +232,10 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
         lastBattleActionTime: FieldValue.serverTimestamp(),
     };
     if (zeroDamageOccurred) userUpdateData[`stats.item_zero_damage_count.${itemId}`] = currentZeroDmgCount;
+    if (totalDamageDealtThisAction > 0) {
+        userUpdateData['stats.combat_total_damage'] = FieldValue.increment(totalDamageDealtThisAction);
+        userUpdateData['stats.combat_action_count'] = FieldValue.increment(1);
+    }
 
     await db.collection('users').doc(userId).update(userUpdateData);
     
@@ -252,6 +256,10 @@ export async function useBattleItem(payload: UseItemPayload): Promise<UseItemRes
     if (!updatedUserDataForCheck.stats!.item_zero_damage_count) updatedUserDataForCheck.stats!.item_zero_damage_count = {};
     updatedUserDataForCheck.stats!.item_usage_count[itemId] = currentUsageCount;
     if(zeroDamageOccurred) updatedUserDataForCheck.stats!.item_zero_damage_count[itemId] = currentZeroDmgCount;
+    if (totalDamageDealtThisAction > 0) {
+        updatedUserDataForCheck.stats!.combat_total_damage = (user.stats?.combat_total_damage || 0) + totalDamageDealtThisAction;
+        updatedUserDataForCheck.stats!.combat_action_count = (user.stats?.combat_action_count || 0) + 1;
+    }
 
     const unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
     

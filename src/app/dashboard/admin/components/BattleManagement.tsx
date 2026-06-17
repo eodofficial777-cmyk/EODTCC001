@@ -103,8 +103,8 @@ function BattleLogViewer({ battleId, battleName }: { battleId: string, battleNam
                 setLastDocId(result.lastDocId || null);
                 setHasMore(!!result.lastDocId);
             }
-        } catch (err) {
-            setError("載入失敗");
+        } catch (err: any) {
+            setError(err?.message || "載入失敗");
         } finally {
             setIsLoading(false);
         }

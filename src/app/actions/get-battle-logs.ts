@@ -43,11 +43,23 @@ export async function getBattleLogs(
     
     const logs: CombatLog[] = snapshot.docs.map(doc => {
       const data = doc.data();
+      let ts: string;
+      try {
+        ts = data.timestamp?.toDate?.()?.toISOString?.() 
+          || (typeof data.timestamp === 'string' ? data.timestamp : null)
+          || data.originalTimestamp 
+          || new Date().toISOString();
+      } catch {
+        ts = data.originalTimestamp || new Date().toISOString();
+      }
+      
       return {
         id: doc.id,
         ...data,
-        timestamp: data.timestamp?.toDate().toISOString() || new Date().toISOString(),
-      } as CombatLog
+        timestamp: ts,
+        archivedAt: data.archivedAt?.toDate?.()?.toISOString?.() || null,
+        originalTimestamp: data.originalTimestamp || null,
+      } as CombatLog;
     });
 
     const nextCursor = snapshot.docs.length === pageSize ? snapshot.docs[snapshot.docs.length - 1].id : null;
@@ -59,6 +71,6 @@ export async function getBattleLogs(
 
   } catch (error: any) {
     console.error('Error fetching battle logs:', error);
-    return { logs: [], error: error.message };
+    return { logs: [], error: `讀取失敗: ${error.code || ''} ${error.message || '未知錯誤'}` };
   }
 }

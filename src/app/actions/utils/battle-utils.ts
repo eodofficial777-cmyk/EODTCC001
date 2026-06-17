@@ -40,9 +40,9 @@ export async function calculateStatsFromEquipment(user: User, equippedItemIds: s
                         }
                         if (attrEffect.operator === '*') {
                             const val = Number(attrEffect.value);
-                            if (attrEffect.attribute === 'atk') atkMultiplier *= val;
-                            if (attrEffect.attribute === 'def') defMultiplier *= val;
-                            if (attrEffect.attribute === 'hp') hpMultiplier *= val;
+                            if (attrEffect.attribute === 'atk') atkMultiplier += (val - 1);
+                            if (attrEffect.attribute === 'def') defMultiplier += (val - 1);
+                            if (attrEffect.attribute === 'hp') hpMultiplier += (val - 1);
                         }
                     }
                 });

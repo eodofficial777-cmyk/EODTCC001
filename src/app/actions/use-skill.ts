@@ -240,11 +240,16 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     await participantRtdbRef.update(updates);
     
     const currentSkillUsage = (user.stats?.skill_usage_count?.[skillId] || 0) + 1;
-    await db.collection('users').doc(userId).update({
-        [`stats.skill_usage_count.${skillId}`]: currentSkillUsage,
-        battleLock: battle.id,
-        lastBattleActionTime: FieldValue.serverTimestamp(),
-    });
+    const skillUserUpdate: {[key: string]: any} = {
+      [`stats.skill_usage_count.${skillId}`]: currentSkillUsage,
+      battleLock: battle.id,
+      lastBattleActionTime: FieldValue.serverTimestamp(),
+  };
+  if (totalDamageDealtThisAction > 0) {
+      skillUserUpdate['stats.combat_total_damage'] = FieldValue.increment(totalDamageDealtThisAction);
+      skillUserUpdate['stats.combat_action_count'] = FieldValue.increment(1);
+  }
+  await db.collection('users').doc(userId).update(skillUserUpdate);
     
     const finalLogMessage = logMessages.join(' ');
     const logEntry: any = {
@@ -262,6 +267,10 @@ export async function useSkill(payload: UseSkillPayload): Promise<UseSkillResult
     if (!updatedUserDataForCheck.stats) updatedUserDataForCheck.stats = {};
     if (!updatedUserDataForCheck.stats.skill_usage_count) updatedUserDataForCheck.stats.skill_usage_count = {};
     updatedUserDataForCheck.stats.skill_usage_count[skillId] = currentSkillUsage;
+    if (totalDamageDealtThisAction > 0) {
+        updatedUserDataForCheck.stats.combat_total_damage = (user.stats?.combat_total_damage || 0) + totalDamageDealtThisAction;
+        updatedUserDataForCheck.stats.combat_action_count = (user.stats?.combat_action_count || 0) + 1;
+    }
     
     const unlockedTitles = await checkAndAwardAchievements(userId, updatedUserDataForCheck);
     

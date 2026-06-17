@@ -5,6 +5,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -155,11 +156,11 @@ const BattleTimer = ({ battle, onRefresh }: { battle: CombatEncounter | null, on
 
 const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: { userData: User; rtdbParticipant: RtdbParticipant | null; fsEquippedItems: string[] | undefined; allItems: Item[] | null }) => {
     
-    const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, incomingDamagePercent, finalHP, isSnapshot, breakdownAtk, breakdownDef, diceAtkStr, diceDefStr } = useMemo(() => {
+  const { finalAtk, baseAtk, equipAtk, diceAtkString, atkBuffPercent, finalDef, baseDef, equipDef, diceDefString, defBuffPercent, finalHP, isSnapshot, breakdownAtk, breakdownDef, diceAtkStr, diceDefStr } = useMemo(() => {
         if (!userData || !allItems) {
-            return { 
-                finalAtk: 0, baseAtk: 0, equipAtk: 0, diceAtkString: '', atkBuffPercent: 0, 
-                finalDef: 0, baseDef: 0, equipDef: 0, diceDefString: '', incomingDamagePercent: 0, 
+          return { 
+            finalAtk: 0, baseAtk: 0, equipAtk: 0, diceAtkString: '', atkBuffPercent: 0, 
+            finalDef: 0, baseDef: 0, equipDef: 0, diceDefString: '', defBuffPercent: 0,
                 finalHP: 0, isSnapshot: false, breakdownAtk: '', breakdownDef: '', diceAtkStr: '', diceDefStr: '' 
             };
         }
@@ -169,16 +170,16 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
             const snap = rtdbParticipant.snapshotStats;
             
             let atkMultiplier = 1.0;
-            let incomingDamageMultiplier = 1.0;
+            let defBuffMultiplier = 1.0;
             (rtdbParticipant.buffs || []).forEach(buff => {
                 if (buff.effectType === 'ATK_BUFF') atkMultiplier += Number(buff.value);
                 if (buff.effectType === 'ATK_DEBUFF') atkMultiplier -= Number(buff.value);
-                if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
-                if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
+                if (buff.effectType === 'DEF_BUFF') defBuffMultiplier += Number(buff.value);
+                if (buff.effectType === 'DEF_DEBUFF') defBuffMultiplier -= Number(buff.value);
             });
 
             const finalAtk = Math.round(snap.atk * atkMultiplier);
-            const finalDef = snap.def;
+            const finalDef = Math.round(snap.def * Math.max(0, defBuffMultiplier));
             
             const safeDiceAtk = snap.diceAtk || [];
             const safeDiceDef = snap.diceDef || [];
@@ -196,40 +197,44 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
                 breakdownDef: `(${snap.baseDef} + ${snap.equipDef})`,
                 
                 atkBuffPercent: (atkMultiplier - 1) * 100,
-                incomingDamagePercent: (incomingDamageMultiplier - 1) * 100
+                defBuffPercent: (defBuffMultiplier - 1) * 100
             };
         } 
         // B. 預覽狀態 (Preview Mode) - 讀取 Firestore / User Data
         else {
-            let baseAtk = userData.attributes.atk;
-            let baseDef = userData.attributes.def;
-            let baseHP = userData.attributes.hp;
-            let equipHp = 0, equipAtk = 0, equipDef = 0;
-            let diceAtkParts: string[] = [];
-            let diceDefParts: string[] = [];
-            
-            const equippedItems = fsEquippedItems || userData.equipment || [];
-            
-            equippedItems.forEach(itemId => {
-                const item = allItems.find(i => i.id === itemId);
-                if (item) {
-                    item.effects?.forEach(effect => {
-                        if ('attribute' in effect) {
-                            const ae = effect as AttributeEffect;
-                            if (ae.attribute === 'atk' && ae.operator === '+') equipAtk += Number(ae.value);
-                            if (ae.attribute === 'def' && ae.operator === '+') equipDef += Number(ae.value);
-                            if (ae.attribute === 'hp' && ae.operator === '+') equipHp += Number(ae.value);
-                            if (ae.attribute === 'atk' && ae.operator === 'd') diceAtkParts.push(String(ae.value));
-                            if (ae.attribute === 'def' && ae.operator === 'd') diceDefParts.push(String(ae.value));
-                        }
-                    });
-                }
-            });
+          let baseAtk = userData.attributes.atk;
+          let baseDef = userData.attributes.def;
+          let baseHP = userData.attributes.hp;
+          let equipHp = 0, equipAtk = 0, equipDef = 0;
+          let atkMult = 1.0, defMult = 1.0, hpMult = 1.0;
+          let diceAtkParts: string[] = [];
+          let diceDefParts: string[] = [];
+          
+          const equippedItems = fsEquippedItems || userData.equipment || [];
+          
+          equippedItems.forEach(itemId => {
+              const item = allItems.find(i => i.id === itemId);
+              if (item) {
+                  item.effects?.forEach(effect => {
+                    if ('attribute' in effect) {
+                      const ae = effect as AttributeEffect;
+                      if (ae.attribute === 'atk' && ae.operator === '+') equipAtk += Number(ae.value);
+                      if (ae.attribute === 'def' && ae.operator === '+') equipDef += Number(ae.value);
+                      if (ae.attribute === 'hp' && ae.operator === '+') equipHp += Number(ae.value);
+                      if (ae.attribute === 'atk' && ae.operator === 'd') diceAtkParts.push(String(ae.value));
+                      if (ae.attribute === 'def' && ae.operator === 'd') diceDefParts.push(String(ae.value));
+                      if (ae.attribute === 'atk' && ae.operator === '*') atkMult += (Number(ae.value) - 1);
+                      if (ae.attribute === 'def' && ae.operator === '*') defMult += (Number(ae.value) - 1);
+                      if (ae.attribute === 'hp' && ae.operator === '*') hpMult += (Number(ae.value) - 1);
+                  }
+                  });
+              }
+          });
 
-            return {
-                finalAtk: baseAtk + equipAtk,
-                finalDef: baseDef + equipDef,
-                finalHP: baseHP + equipHp,
+          return {
+              finalAtk: Math.round((baseAtk + equipAtk) * atkMult),
+              finalDef: Math.round((baseDef + equipDef) * defMult),
+              finalHP: Math.round((baseHP + equipHp) * hpMult),
                 baseAtk, equipAtk, diceAtkString: '', diceDefString: '',
                 isSnapshot: false,
 
@@ -239,7 +244,7 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
                 breakdownDef: `(${baseDef} + ${equipDef})`,
                 
                 atkBuffPercent: 0,
-                incomingDamagePercent: 0
+                defBuffPercent: 0
             };
         }
     }, [userData, rtdbParticipant, allItems, fsEquippedItems]);
@@ -295,9 +300,9 @@ const PlayerStatus = ({ userData, rtdbParticipant, fsEquippedItems, allItems }: 
                         <div className="font-mono text-lg font-bold flex flex-wrap items-baseline gap-2">
                             <span>{finalDef}{diceDefStr}</span>
                             <span className="text-sm font-normal text-muted-foreground">{breakdownDef}</span>
-                            {incomingDamagePercent !== 0 && (
-                                <span className={cn("text-xs font-normal", incomingDamagePercent > 0 ? "text-red-400" : "text-green-400")}>
-                                    (受傷 {incomingDamagePercent > 0 ? `+${incomingDamagePercent.toFixed(0)}%` : `${incomingDamagePercent.toFixed(0)}%`})
+                            {defBuffPercent !== 0 && (
+                                <span className={cn("text-xs font-normal", defBuffPercent > 0 ? "text-green-400" : "text-red-400")}>
+                                    {defBuffPercent > 0 ? `+${defBuffPercent.toFixed(0)}%` : `${defBuffPercent.toFixed(0)}%`}
                                 </span>
                             )}
                         </div>
@@ -632,7 +637,7 @@ function BattleHistoryViewer({ userId }: { userId: string }) {
                                                     { id: 'association', label: '協會', color: 'text-blue-400', borderColor: 'border-blue-400/30' },
                                                     { id: 'wanderer', label: '流浪者', color: 'text-lime-400', borderColor: 'border-lime-400/30' },
                                                 ].map(faction => {
-                                                    const players = selectedDetail.topPlayers.filter(p => p.factionId === faction.id);
+                                                  const players = selectedDetail.topPlayers.filter(p => p.factionId === faction.id).slice(0, 3);
                                                     if (players.length === 0) return null;
                                                     return (
                                                         <div key={faction.id} className={cn("border rounded-md p-2", faction.borderColor)}>
@@ -884,30 +889,23 @@ export default function BattlegroundPage() {
     }
 
     const monstersRef = ref(database, `battle_state/${currentBattleId}/monsters`);
-    setRtdbMonstersState({}); // Initialize as empty object to prevent null checks
 
-    const handleError = (error: Error) => {
+    const listener = onValue(monstersRef, (snapshot) => {
+        if (snapshot.exists()) {
+            setRtdbMonstersState(snapshot.val());
+        } else {
+            setRtdbMonstersState({});
+        }
+    }, (error) => {
         console.error("RTDB Read Error (Monsters):", error);
         toast({
             title: "讀取災獸狀態失敗",
             description: "無法獲取即時災獸狀態，可能是權限或網路問題。",
             variant: "destructive"
         });
-    };
+    });
 
-    const handleChildAddedOrChanged = (snapshot: DataSnapshot) => {
-        if (snapshot.key) {
-            setRtdbMonstersState(prev => prev ? { ...prev, [snapshot.key!]: snapshot.val() } : { [snapshot.key!]: snapshot.val() });
-        }
-    };
-
-    const addedListener = onChildAdded(monstersRef, handleChildAddedOrChanged, handleError);
-    const changedListener = onChildChanged(monstersRef, handleChildAddedOrChanged, handleError);
-
-    return () => {
-        off(monstersRef, 'child_added', addedListener);
-        off(monstersRef, 'child_changed', changedListener);
-    };
+    return () => off(monstersRef, 'value', listener);
 }, [database, currentBattleId, toast, battleStaticData?.status]);
   
   useEffect(() => {
@@ -1232,6 +1230,14 @@ export default function BattlegroundPage() {
         toast({ title: '稱號解鎖！', description: `獲得稱號：${unlockedTitles.join(', ')}` });
       }
       toast({ title: '道具已使用', description: logMessage });
+      // 樂觀更新：立即從本地移除已使用的道具
+      setUserData(prev => {
+          if (!prev) return prev;
+          const updatedItems = [...(prev.items || [])];
+          const idx = updatedItems.indexOf(item.id);
+          if (idx !== -1) updatedItems.splice(idx, 1);
+          return { ...prev, items: updatedItems };
+      });
       fetchUserData();
       setLocalCooldownTarget(Date.now() + BATTLE_COOLDOWN_SECONDS * 1000);
       setIsOnCooldown(true);
@@ -1378,15 +1384,15 @@ export default function BattlegroundPage() {
         const snap = rtdbParticipantState.snapshotStats;
         let atkMult = 1.0, dmgMult = 1.0;
         (rtdbParticipantState.buffs || []).forEach(buff => {
-            if (buff.effectType === 'ATK_BUFF') atkMult += Number(buff.value);
-            if (buff.effectType === 'ATK_DEBUFF') atkMult -= Number(buff.value);
-            if (buff.effectType === 'DEF_BUFF') dmgMult -= Number(buff.value);
-            if (buff.effectType === 'DEF_DEBUFF') dmgMult += Number(buff.value);
-        });
-        return {
-            hp: rtdbParticipantState.currentHp ?? snap.maxHp,
-            atk: Math.round(snap.atk * atkMult),
-            def: snap.def,
+          if (buff.effectType === 'ATK_BUFF') atkMult += Number(buff.value);
+          if (buff.effectType === 'ATK_DEBUFF') atkMult -= Number(buff.value);
+          if (buff.effectType === 'DEF_BUFF') dmgMult += Number(buff.value);
+          if (buff.effectType === 'DEF_DEBUFF') dmgMult -= Number(buff.value);
+      });
+      return {
+          hp: rtdbParticipantState.currentHp ?? snap.maxHp,
+          atk: Math.round(snap.atk * atkMult),
+          def: Math.round(snap.def * Math.max(0, dmgMult)),
             diceAtk: (snap.diceAtk || []).length > 0 ? `+${snap.diceAtk.map((d: number) => `1D${d}`).join('+')}` : '',
             diceDef: (snap.diceDef || []).length > 0 ? `+${snap.diceDef.map((d: number) => `1D${d}`).join('+')}` : '',
             atkBuff: Math.round((atkMult - 1) * 100),
@@ -1395,6 +1401,7 @@ export default function BattlegroundPage() {
     }
     
     let equipHp = 0, equipAtk = 0, equipDef = 0;
+    let atkMult = 1.0, defMult = 1.0, hpMult = 1.0;
     const diceAtkParts: string[] = [];
     const diceDefParts: string[] = [];
     (userData.equipment || []).forEach(itemId => {
@@ -1407,14 +1414,17 @@ export default function BattlegroundPage() {
                 if (ae.attribute === 'def' && ae.operator === '+') equipDef += Number(ae.value);
                 if (ae.attribute === 'atk' && ae.operator === 'd') diceAtkParts.push(`1D${ae.value}`);
                 if (ae.attribute === 'def' && ae.operator === 'd') diceDefParts.push(`1D${ae.value}`);
+                if (ae.attribute === 'atk' && ae.operator === '*') atkMult += (Number(ae.value) - 1);
+                if (ae.attribute === 'def' && ae.operator === '*') defMult += (Number(ae.value) - 1);
+                if (ae.attribute === 'hp' && ae.operator === '*') hpMult += (Number(ae.value) - 1);
             }
         });
     });
     
     return {
-        hp: userData.attributes.hp + equipHp,
-        atk: userData.attributes.atk + equipAtk,
-        def: userData.attributes.def + equipDef,
+        hp: Math.round((userData.attributes.hp + equipHp) * hpMult),
+        atk: Math.round((userData.attributes.atk + equipAtk) * atkMult),
+        def: Math.round((userData.attributes.def + equipDef) * defMult),
         diceAtk: diceAtkParts.length > 0 ? `+${diceAtkParts.join('+')}` : '',
         diceDef: diceDefParts.length > 0 ? `+${diceDefParts.join('+')}` : '',
         atkBuff: 0,
@@ -1627,7 +1637,7 @@ export default function BattlegroundPage() {
                   </span>
                   <span className="flex items-center gap-1 text-blue-400">
                         <Shield className="h-3 w-3" /> {quickStats.def}{quickStats.diceDef}
-                        {quickStats.defBuff !== 0 && <span className={quickStats.defBuff > 0 ? 'text-red-400' : 'text-green-400'}>({quickStats.defBuff > 0 ? '+' : ''}{quickStats.defBuff}%)</span>}
+                        {quickStats.defBuff !== 0 && <span className={quickStats.defBuff > 0 ? 'text-green-400' : 'text-red-400'}>({quickStats.defBuff > 0 ? '+' : ''}{quickStats.defBuff}%)</span>}
                   </span>
               </CardContent>
               </Card>
@@ -1643,6 +1653,23 @@ export default function BattlegroundPage() {
                     <DropdownMenu open={itemMenuOpen} onOpenChange={setItemMenuOpen}><DropdownMenuTrigger asChild><Button type="button" size="lg" variant="outline" disabled={battleStaticData?.status !== 'active' || hasFallen || isOnCooldown || isProcessingAction || isBattleTimeOver|| attackableMonsters.length === 0}>道具</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuLabel>選擇戰鬥道具</DropdownMenuLabel><DropdownMenuSeparator />{[...inventoryConsumables.values()].length > 0 ? [...inventoryConsumables.values()].map(({ item, count }) => (<TooltipProvider key={item.id}><Tooltip><TooltipTrigger asChild><DropdownMenuItem onSelect={() => handleItemClick(item)} disabled={hasFallen || isOnCooldown || isProcessingAction || battleStaticData?.status !== 'active' || isBattleTimeOver} className="justify-between"><span>{item.name}</span><span className="text-xs text-muted-foreground font-mono">x{count}</span></DropdownMenuItem></TooltipTrigger><TooltipContent side="left" className="max-w-xs"><p className="font-bold">{item.name}</p><p className="text-xs text-muted-foreground mb-2">{item.description}</p><div className="border-t pt-2 mt-2">{item.effects.map((effect, i) => (<p key={i} className="text-xs">{formatEffect(effect)}</p>))}</div></TooltipContent></Tooltip></TooltipProvider>)) : <DropdownMenuItem disabled>沒有可用的戰鬥道具。</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
                     <ActionCooldown targetTime={cooldownTargetTime} onCooldownEnd={handleCooldownEnd} />
                 </CardContent>
+                {rtdbParticipantState?.cooldowns && Object.values(rtdbParticipantState.cooldowns).some(v => v > 0) && (
+                    <CardFooter className="pt-0">
+                        <div className="flex flex-wrap gap-2 w-full">
+                            {availableSkills?.map(skill => {
+                                const cd = rtdbParticipantState?.cooldowns?.[skill.id] || 0;
+                                if (cd <= 0) return null;
+                                const customName = userData?.customSkillNames?.[skill.id];
+                                const displayName = customName && customName.trim() !== '' ? customName : skill.name;
+                                return (
+                                    <Badge key={skill.id} variant="outline" className="text-xs text-muted-foreground">
+                                        {displayName}: {cd} 回合
+                                    </Badge>
+                                );
+                            })}
+                        </div>
+                    </CardFooter>
+                )}
               </Card>
               <Card>
                 <CardHeader>

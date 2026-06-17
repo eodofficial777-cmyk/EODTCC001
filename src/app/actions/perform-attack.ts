@@ -2,7 +2,7 @@
 'use server';
 
 import { getAdminDb, getAdminRtdb } from '@/lib/firebase-admin-config';
-import type { User, CombatEncounter, Monster } from '@/lib/types';
+import type { User, CombatEncounter, Monster, ActiveBuff } from '@/lib/types';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkAndAwardAchievements } from './utils/achievement-checker';
 import { initializeParticipantInRtdb, calculateStatsFromEquipment } from './utils/battle-utils';
@@ -156,49 +156,121 @@ export async function performAttack(payload: PerformAttackPayload): Promise<Perf
     const totalDiceDamage = (finalSnapshotStats.diceAtk || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
     const finalPlayerDamage = Math.round((finalSnapshotStats.atk + totalDiceDamage) * Math.max(0, atkMultiplier));
 
-    // Incoming Damage Calculation
-    let incomingDamageMultiplier = 1.0;
-    (rtdbParticipant.buffs || []).forEach(buff => {
-        if (buff.effectType === 'DEF_BUFF') incomingDamageMultiplier -= Number(buff.value);
-        if (buff.effectType === 'DEF_DEBUFF') incomingDamageMultiplier += Number(buff.value);
-    });
-
-    const totalDiceDef = (finalSnapshotStats.diceDef || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
-    const monsterRawDamage = parseMonsterAtk(targetMonster.atk);
-    const finalMonsterDamage = Math.round(Math.max(0, monsterRawDamage - (finalSnapshotStats.def + totalDiceDef)) * Math.max(0, incomingDamageMultiplier));
-    
-    let newPlayerHp = rtdbParticipant.currentHp - finalMonsterDamage;
-
-    // Update Buffs and Cooldowns
-    const updatedBuffs = (rtdbParticipant.buffs || [])
-        .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
-        .filter(buff => buff.turnsLeft > 0);
-        
-    const updatedCooldowns = { ...(rtdbParticipant.cooldowns || {}) };
-    for (const skillId in updatedCooldowns) {
-        updatedCooldowns[skillId] = Math.max(0, updatedCooldowns[skillId] - 1);
-    }
-    
-    // Prepare updates
-    const logMessage = `${finalRoleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
-
-    const updates: Record<string, any> = {
-      'currentHp': newPlayerHp,
-      'buffs': updatedBuffs,
-      'cooldowns': updatedCooldowns,
-    };
-    
-    if (isFirstAction) {
-      updates['isLocked'] = true;
-      updates['snapshotStats'] = finalSnapshotStats;
-    }
-
-    await participantRtdbRef.update(updates);
-    const txResult = await monsterRtdbRef.transaction((currentHp) => {
-        if (currentHp === null || currentHp <= 0) return currentHp;
-        return Math.max(0, currentHp - finalPlayerDamage);
-  });
-    const newMonsterHP = txResult.snapshot.val();
+        // ===== 1. 先扣怪物血（玩家傷害），並更新怒氣 =====
+        const txResult = await monsterRtdbRef.transaction((currentHp) => {
+          if (currentHp === null || currentHp <= 0) return currentHp;
+          return Math.max(0, currentHp - finalPlayerDamage);
+      });
+      const newMonsterHP = txResult.snapshot.val();
+  
+      // ===== 2. 累積怒氣值（被攻擊一次 +1，滿門檻則本次反擊觸發並歸零）=====
+      let isRageTriggered = false;
+      if (targetMonster.rageThreshold && targetMonster.rageThreshold > 0) {
+          const rageRef = rtdb.ref(`battle_state/${battleId}/monster_rage/${targetMonsterId}`);
+          const rageResult = await rageRef.transaction((currentCount) => {
+              const newCount = (currentCount || 0) + 1;
+              if (newCount >= targetMonster.rageThreshold!) return 0; // 達標歸零
+              return newCount;
+          });
+          if (rageResult.snapshot.val() === 0) isRageTriggered = true;
+      }
+  
+      // ===== 3. 計算反擊傷害 =====
+      let defBuffMultiplier = 1.0;
+      (rtdbParticipant.buffs || []).forEach(buff => {
+          if (buff.effectType === 'DEF_BUFF') defBuffMultiplier += Number(buff.value);
+          if (buff.effectType === 'DEF_DEBUFF') defBuffMultiplier -= Number(buff.value);
+      });
+      const effectiveDef = Math.round(finalSnapshotStats.def * Math.max(0, defBuffMultiplier));
+      const totalDiceDef = (finalSnapshotStats.diceDef || []).reduce((sum, diceString) => sum + parseDice(diceString), 0);
+  
+      // 3a. 怪物原始攻擊（含浮動骰）
+      let monsterRawDamage = parseMonsterAtk(targetMonster.atk);
+  
+      // 3b. HP 多階段倍率（依攻擊前血量，套用符合條件中最低門檻的倍率）
+      let phaseMultiplier = 1;
+      let phaseLog = '';
+      if (targetMonster.phases && targetMonster.phases.length > 0) {
+          const maxHp = targetMonster.originalHp || targetMonster.hp;
+          const hpPercent = (currentMonsterHp / maxHp) * 100; // 用攻擊前血量判斷
+          // 找出所有已突破的門檻中，門檻值最低的那個（最深的階段）
+          const matched = targetMonster.phases
+              .filter(p => hpPercent <= p.hpPercent)
+              .sort((a, b) => a.hpPercent - b.hpPercent)[0];
+          if (matched) {
+              phaseMultiplier = matched.multiplier;
+              phaseLog = ` ⚠️${targetMonster.name} 已進入 ${matched.hpPercent}% 階段，反擊 x${matched.multiplier}！`;
+          }
+      }
+  
+      // 3c. 怒氣倍率
+      const rageMultiplier = isRageTriggered ? (targetMonster.rageMultiplier || 2) : 1;
+  
+      // 3d. 暴擊（先確定加完倍率的傷害，再判定暴擊）
+      let critMultiplier = 1;
+      let isCrit = false;
+      if (targetMonster.critChance && targetMonster.critChance > 0) {
+          if (Math.random() * 100 < targetMonster.critChance) {
+              isCrit = true;
+              critMultiplier = 1 + (targetMonster.critBonus || 0.5);
+          }
+      }
+  
+      // 3e. 套用所有倍率後扣除防禦
+      const boostedRawDamage = monsterRawDamage * phaseMultiplier * rageMultiplier * critMultiplier;
+      const finalMonsterDamage = Math.max(0, Math.round(boostedRawDamage - (effectiveDef + totalDiceDef)));
+  
+      let newPlayerHp = rtdbParticipant.currentHp - finalMonsterDamage;
+  
+      // ===== 4. Debuff 反擊（獨立機率判定，掛在玩家身上）=====
+      const counterDebuffs: ActiveBuff[] = [];
+      let debuffLog = '';
+      if (targetMonster.counterDebuff && targetMonster.counterDebuff.chance > 0) {
+          const cd = targetMonster.counterDebuff;
+          if (Math.random() * 100 < cd.chance) {
+              counterDebuffs.push({
+                  effectType: cd.debuffType,
+                  value: cd.value,
+                  duration: cd.duration,
+                  turnsLeft: cd.duration,
+              });
+              const label = cd.debuffType === 'ATK_DEBUFF' ? '攻擊力下降' : '防禦力下降';
+              debuffLog = ` 💀 受到「${label} ${Math.round(cd.value * 100)}%」效果！`;
+          }
+      }
+  
+      // ===== 5. 更新 Buffs / Cooldowns =====
+      const updatedBuffs = [
+          ...(rtdbParticipant.buffs || [])
+              .map(buff => ({ ...buff, turnsLeft: buff.turnsLeft - 1 }))
+              .filter(buff => buff.turnsLeft > 0),
+          ...counterDebuffs,
+      ];
+  
+      const updatedCooldowns = { ...(rtdbParticipant.cooldowns || {}) };
+      for (const skillId in updatedCooldowns) {
+          updatedCooldowns[skillId] = Math.max(0, updatedCooldowns[skillId] - 1);
+      }
+  
+      // ===== 6. 組合 log 訊息 =====
+      let logMessage = `${finalRoleName} 對 ${targetMonster.name} 造成 ${finalPlayerDamage} 點傷害，並受到 ${finalMonsterDamage} 點反擊傷害。`;
+      if (isCrit) logMessage += ` ★暴擊！`;
+      if (isRageTriggered) logMessage += ` ⚡${targetMonster.name} 怒氣爆發 x${rageMultiplier}！`;
+      if (phaseLog) logMessage += phaseLog;
+      if (debuffLog) logMessage += debuffLog;
+  
+      const updates: Record<string, any> = {
+        'currentHp': newPlayerHp,
+        'buffs': updatedBuffs,
+        'cooldowns': updatedCooldowns,
+      };
+  
+      if (isFirstAction) {
+        updates['isLocked'] = true;
+        updates['snapshotStats'] = finalSnapshotStats;
+      }
+  
+      await participantRtdbRef.update(updates);
     
     // Log entry for RTDB buffer
     const logEntry = {

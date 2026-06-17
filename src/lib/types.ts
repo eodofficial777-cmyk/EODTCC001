@@ -190,14 +190,38 @@ export interface RegistrationStatus {
   isOpen: boolean;
 }
 
+export interface MonsterPhase {
+  hpPercent: number;      // 血量低於此百分比時觸發，例如 50
+  multiplier: number;     // 反擊傷害倍率，例如 2
+}
+
+export interface MonsterCounterDebuff {
+  chance: number;         // 觸發機率 0-100
+  debuffType: 'ATK_DEBUFF' | 'DEF_DEBUFF';
+  value: number;          // 數值，例如 0.2 = 20%
+  duration: number;       // 持續回合數
+}
+
 export interface Monster {
-    monsterId: string;
-    name: string;
-    factionId: 'yelu' | 'association' | 'common';
-    imageUrl: string;
-    hp: number;
-    originalHp: number;
-    atk: string; // e.g. "20+1D10"
+  monsterId: string;
+  name: string;
+  factionId: 'yelu' | 'association' | 'common';
+  imageUrl: string;
+  hp: number;
+  originalHp: number;
+  atk: string; // e.g. "20+1D10"
+
+  // === 進階機制（全部選填，不設定就跟普通怪物一樣）===
+  // 暴擊
+  critChance?: number;        // 暴擊機率 0-100
+  critBonus?: number;         // 暴擊加成，例如 0.5 = +50%
+  // Debuff 反擊
+  counterDebuff?: MonsterCounterDebuff;
+  // 累積怒氣
+  rageThreshold?: number;     // 集滿幾點觸發，例如 10
+  rageMultiplier?: number;    // 觸發時反擊傷害倍率，例如 2
+  // HP 多階段（依攻擊前血量，套用符合條件中最低門檻的倍率）
+  phases?: MonsterPhase[];
 }
 
 export interface ActiveBuff extends CombatEffect {

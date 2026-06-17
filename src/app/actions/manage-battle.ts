@@ -130,12 +130,7 @@ export async function endBattle(battleId: string): Promise<{ success: boolean; e
                 participatedBattleIds: FieldValue.arrayUnion(battleId),
                 battleLock: FieldValue.delete(),
             };
-            
-            // 優先用 RTDB 的 currentHp 判斷陣亡（更即時），fallback 到 Firestore
-            const currentHp = rtdbParticipantData?.currentHp ?? fsParticipantData?.hp;
-            if (currentHp !== undefined && currentHp <= 0) {
-                updates['stats.combat_death_count'] = FieldValue.increment(1);
-            }
+          
             
             batch.update(userRef, updates);
         });

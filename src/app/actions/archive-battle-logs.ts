@@ -34,26 +34,18 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
     }
 
     const logsData = snapshot.val();
-    const batch = db.batch();
     let archivedCount = 0;
-    
+const BATCH_LIMIT = 490; // 留一點餘量給 damageSummary 更新
 
-    // Process logs for damage stats (per-user summary)
-   const damageByUser: { [userId: string]: { totalDamage: number; actionCount: number; roleName: string; factionId: string } } = {};
+const damageByUser: { [userId: string]: { totalDamage: number; actionCount: number; roleName: string; factionId: string } } = {};
 
-  for (const key in logsData) {
+// 先收集所有 log 資料和統計
+const logEntries: { log: CombatLog }[] = [];
+
+for (const key in logsData) {
     const log = logsData[key] as CombatLog;
-    
-    const firestoreLogRef = db.collection('combatEncounters').doc(battleId).collection('combatLogs').doc();
-    batch.set(firestoreLogRef, {
-      ...log,
-      id: firestoreLogRef.id,
-      timestamp: new Date(log.timestamp),
-      archivedAt: FieldValue.serverTimestamp(),
-    });
-    archivedCount++;
-    
-    // 累加每個玩家的統計
+    logEntries.push({ log });
+
     if (log.userId) {
         if (!damageByUser[log.userId]) {
             damageByUser[log.userId] = {
@@ -70,12 +62,31 @@ export async function archiveAndProcessBattleLogs(battleId: string): Promise<Arc
     }
 }
 
-// 把摘要寫到 combatEncounters 主 document
-batch.update(db.collection('combatEncounters').doc(battleId), {
-    damageSummary: damageByUser,
-});
+// 分批寫入
+for (let i = 0; i < logEntries.length; i += BATCH_LIMIT) {
+    const batch = db.batch();
+    const chunk = logEntries.slice(i, i + BATCH_LIMIT);
+
+    for (const entry of chunk) {
+        const firestoreLogRef = db.collection('combatEncounters').doc(battleId).collection('combatLogs').doc();
+        batch.set(firestoreLogRef, {
+            ...entry.log,
+            id: firestoreLogRef.id,
+            timestamp: new Date(entry.log.timestamp),
+            archivedAt: FieldValue.serverTimestamp(),
+        });
+        archivedCount++;
+    }
+
+    // 最後一批加上 damageSummary 更新
+    if (i + BATCH_LIMIT >= logEntries.length) {
+        batch.update(db.collection('combatEncounters').doc(battleId), {
+            damageSummary: damageByUser,
+        });
+    }
 
     await batch.commit();
+}
 
     // After successful commit to Firestore, clear the RTDB buffer
     await rtdbRef.remove();

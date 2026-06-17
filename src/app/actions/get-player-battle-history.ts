@@ -59,14 +59,19 @@ export async function getPlayerBattleDetail(battleId: string, userId: string): P
             ? { totalDamage: damageSummary[userId].totalDamage, actionCount: damageSummary[userId].actionCount }
             : null;
 
-        const topPlayers = Object.entries(damageSummary)
+            const allPlayers = Object.entries(damageSummary)
             .map(([uid, s]: [string, any]) => ({
                 roleName: s.roleName,
                 factionId: s.factionId,
                 totalDamage: s.totalDamage,
             }))
-            .sort((a, b) => b.totalDamage - a.totalDamage)
-            .slice(0, 10);
+            .sort((a, b) => b.totalDamage - a.totalDamage);
+
+        const topPlayers = [
+            ...allPlayers.filter(p => p.factionId === 'yelu').slice(0, 3),
+            ...allPlayers.filter(p => p.factionId === 'association').slice(0, 3),
+            ...allPlayers.filter(p => p.factionId === 'wanderer').slice(0, 3),
+        ];
 
         return {
             detail: {
